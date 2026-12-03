@@ -5,10 +5,10 @@ export const CATALOG = {
     { id: 'ace', name: 'Ace', unlock: 1, desc: 'Classic golfer' },
     { id: 'bree', name: 'Bree', unlock: 1, desc: 'Sun-kissed pro' },
     { id: 'cole', name: 'Cole', unlock: 1, desc: 'Smooth swinger' },
-    { id: 'robot', name: 'Bolt-9', unlock: 2, desc: 'Precision droid' },
-    { id: 'bear', name: 'Bruno', unlock: 4, desc: 'Big hugs, bigger drives' },
-    { id: 'cat', name: 'Whiskers', unlock: 6, desc: 'Lands on its feet' },
-    { id: 'alien', name: 'Zorp', unlock: 9, desc: 'Not from around here' },
+    { id: 'maya', name: 'Maya', unlock: 2, desc: 'Fearless off the tee' },
+    { id: 'kenji', name: 'Kenji', unlock: 4, desc: 'Surgical with irons' },
+    { id: 'rosa', name: 'Rosa', unlock: 6, desc: 'Silky short game' },
+    { id: 'gus', name: 'Gus', unlock: 9, desc: 'Forty years of course knowledge' },
   ],
   hat: [
     { id: 'none', name: 'No Hat', unlock: 1 },
@@ -92,6 +92,9 @@ export function loadProfile() {
     };
   }
   p.cosmetics = { ...DEFAULT_COSMETICS, ...p.cosmetics };
+  // characters from before the realistic golfers
+  const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
+  if (LEGACY[p.cosmetics.character]) p.cosmetics.character = LEGACY[p.cosmetics.character];
   p.stats = { matches: 0, wins: 0, holes: 0, holeInOnes: 0, eagles: 0, birdies: 0, bestToPar: null, ...p.stats };
   return p;
 }
@@ -101,7 +104,7 @@ export function saveProfile(p) {
 }
 
 // Chromebooks and low-core laptops start on medium graphics (changeable in Settings)
-const LIGHT_DEVICE = typeof navigator !== 'undefined' && (/CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4);
+export const LIGHT_DEVICE = typeof navigator !== 'undefined' && (/CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4);
 export const DEFAULT_SETTINGS = { master: 0.8, music: 0.5, sfx: 0.9, quality: LIGHT_DEVICE ? 'medium' : 'high', sensitivity: 1, aimGuide: true, cameraShake: true, showFps: false };
 export function loadSettings() {
   try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return { ...DEFAULT_SETTINGS }; }

@@ -5,10 +5,10 @@ import { Game } from './game.js';
 import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
-import { Character } from './character.js';
+import { Character, setCharacterQuality } from './character.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
-import { loadProfile, loadSettings, saveProfile, awardMatch, PLAYER_COLORS } from './cosmetics.js';
+import { loadProfile, loadSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +18,7 @@ class App {
     this.settings = loadSettings();
     this.audio = new AudioEngine(this.settings);
     const canvas = $('c');
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !(LIGHT_DEVICE && this.settings.quality !== 'high'), powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -35,6 +35,7 @@ class App {
     this.clock = new THREE.Clock();
     this.menuT = 0;
     this._fps = { n: 0, t: 0 };
+    this._perf = { n: 0, t: 0 };
     window.addEventListener('resize', () => this.resize());
     this.resize();
     // audio needs a user gesture
@@ -57,7 +58,10 @@ class App {
 
   applyQuality(initial) {
     const q = this.settings.quality;
+    setCharacterQuality(q);
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1);
+    this._basePR = pr;
+    this._prScale = 1;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = q !== 'low';
     this.world.setQuality(q);
@@ -66,6 +70,26 @@ class App {
       this.world.scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => (m.needsUpdate = true)); } });
       this.resize();
       if (!this.game) this.buildMenuScene();
+    }
+  }
+
+  // Dynamic resolution: if frames get slow (e.g. on a Chromebook), render fewer pixels until it's smooth again.
+  _adaptResolution() {
+    const now = performance.now(), p = this._perf;
+    const dt = p.last ? (now - p.last) / 1000 : 0;
+    p.last = now;
+    if (document.hidden || dt <= 0 || dt > 0.3) return; // ignore hitches from tab switches and loading
+    p.n++; p.t += dt;
+    if (p.t < 2) return;
+    const fps = p.n / p.t;
+    p.n = 0; p.t = 0;
+    let s = this._prScale;
+    if (fps < 45) s = Math.max(0.55, s - (fps < 30 ? 0.15 : 0.08));
+    else if (fps > 57 && s < 1) s = Math.min(1, s + 0.05);
+    if (s !== this._prScale) {
+      this._prScale = s;
+      this.renderer.setPixelRatio(this._basePR * s);
+      this.resize();
     }
   }
 
@@ -320,7 +344,11 @@ class App {
     } else if (this.menuField) {
       this.menuT += dt;
       const f = this.menuField;
-      if (this.screenId === 'scr-custom' && this.previewChar) {
+      if (this.debugCam) {
+        // test hook: fixed camera for close-up screenshots
+        this.camera.position.set(...this.debugCam.pos);
+        this.camera.lookAt(...this.debugCam.look);
+      } else if (this.screenId === 'scr-custom' && this.previewChar) {
         const ch = this.previewChar.root.position;
         // sway gently in front of the golfer (never behind)
         const a = this.previewChar.root.rotation.y + Math.sin(this.menuT * 0.35) * 0.75;
@@ -344,6 +372,7 @@ class App {
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);
     this.renderer.render(this.world.scene, this.camera);
+    this._adaptResolution();
     if (this.settings.showFps) {
       this._fps.n++; this._fps.t += dt;
       if (this._fps.t > 0.5) { $('fps').textContent = `${Math.round(this._fps.n / this._fps.t)} FPS`; this._fps.n = 0; this._fps.t = 0; }

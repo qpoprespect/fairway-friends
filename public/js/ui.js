@@ -384,7 +384,7 @@ function avatarEmoji(ch) {
 
 function itemIcon(cat, id) {
   const icons = {
-    character: { ace: '🏌️', bree: '🏌️‍♀️', cole: '🏌🏿', robot: '🤖', bear: '🐻', cat: '🐱', alien: '👽' },
+    character: { ace: '🏌️', bree: '🏌️‍♀️', cole: '🏌🏿', maya: '🏌🏿‍♀️', kenji: '🏌🏻', rosa: '🏌🏼‍♀️', gus: '🏌🏼' },
     hat: { none: '🚫', cap: '🧢', visor: '🕶️', bucket: '👒', beanie: '🚁', cowboy: '🤠', party: '🥳', tophat: '🎩', viking: '⚔️', crown: '👑', halo: '😇' },
     pattern: { solid: '👕', stripes: '〰️', argyle: '🔷', polka: '⚪', plaid: '🟥', hawaiian: '🌺', tuxedo: '🤵' },
     club: { classic: '🏌️', black: '🖤', wood: '🪵', candy: '🍬', neon: '⚡', lava: '🌋', gold: '🏆' },

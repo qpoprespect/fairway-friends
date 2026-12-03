@@ -137,18 +137,29 @@ function treeGeometry(type) {
 }
 
 function grassTuftGeo() {
-  const arr = [];
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI;
-    const dx = Math.cos(a) * 0.12, dz = Math.sin(a) * 0.12;
-    const tx = Math.cos(a + 0.6) * 0.05;
-    arr.push(-dx, 0, -dz, dx, 0, dz, tx, 0.45, Math.sin(a + 0.6) * 0.05);
+  // a clump of thin, curved blades; vertex colors darken the base so tufts blend into the ground
+  const pos = [], col = [];
+  const B = 7;
+  for (let i = 0; i < B; i++) {
+    const a = (i / B) * Math.PI * 2 + Math.sin(i * 7.3) * 0.5;
+    const r = 0.03 + (Math.sin(i * 3.1) * 0.5 + 0.5) * 0.05;
+    const bx = Math.cos(a) * r, bz = Math.sin(a) * r;
+    const h = 0.2 + (Math.sin(i * 5.7) * 0.5 + 0.5) * 0.14;
+    const lean = 0.06 + (Math.sin(i * 2.3) * 0.5 + 0.5) * 0.06;
+    const tx = bx + Math.cos(a) * lean, tz = bz + Math.sin(a) * lean;
+    const w = 0.016, px = -Math.sin(a) * w, pz = Math.cos(a) * w;
+    const mx = bx + Math.cos(a) * lean * 0.35, mz = bz + Math.sin(a) * lean * 0.35;
+    // two quads tapering into a tip
+    const v = [[bx - px, 0, bz - pz, 0.55], [bx + px, 0, bz + pz, 0.55], [mx + px * 0.7, h * 0.55, mz + pz * 0.7, 0.85], [mx - px * 0.7, h * 0.55, mz - pz * 0.7, 0.85], [tx, h, tz, 1.1]];
+    const tri = [0, 1, 2, 0, 2, 3, 3, 2, 4];
+    for (const k of tri) { pos.push(v[k][0], v[k][1], v[k][2]); col.push(v[k][3], v[k][3], v[k][3]); }
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-  g.computeVertexNormals();
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0); // light like ground
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const nrm = new Float32Array(pos.length);
+  for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1; // light like the ground
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
   return g;
 }
 
@@ -578,9 +589,14 @@ export class World {
     const b = field.bounds;
     const q = this.quality;
     // grass tufts
-    const tuftN = Math.round((q === 'high' ? 9000 : q === 'medium' ? 4000 : 0) * (field.style === 'desert' ? 0.25 : 1));
+    const tuftN = Math.round((q === 'high' ? 9000 : q === 'medium' ? 3000 : 0) * (field.style === 'desert' ? 0.25 : 1));
     if (tuftN) {
-      const mat = addSway(new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide }), 0.12, 0.0);
+      const mat = addSway(new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, side: THREE.DoubleSide }), 0.25, 0.0);
+      const swayCompile = mat.onBeforeCompile;
+      mat.onBeforeCompile = (sh) => { // keep the up-facing normal on back faces so blades aren't black from behind
+        swayCompile(sh);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+      };
       const mesh = new THREE.InstancedMesh(grassTuftGeo(), mat, tuftN);
       const m4 = new THREE.Matrix4(), col = new THREE.Color(), base = C(field.style === 'desert' ? '#8a9a48' : field.course.colors.rough);
       let n = 0;
@@ -592,15 +608,14 @@ export class World {
         const s = field.surface(x, z);
         if (s !== 'rough' && s !== 'deep') continue;
         const h = field.height(x, z);
-        const sc = 0.7 + rnd() * 0.9;
-        m4.makeRotationY(rnd() * 6.28).scale(new THREE.Vector3(sc, sc * (0.8 + rnd() * 0.6), sc)).setPosition(x, h - 0.03, z);
+        const sc = 0.8 + rnd() * 0.8;
+        m4.makeRotationY(rnd() * 6.28).scale(new THREE.Vector3(sc, sc * (0.8 + rnd() * 0.6), sc)).setPosition(x, h - 0.02, z);
         mesh.setMatrixAt(n, m4);
-        col.copy(base).multiplyScalar(0.8 + rnd() * 0.45);
+        col.copy(base).multiplyScalar(0.95 + rnd() * 0.35);
         mesh.setColorAt(n, col);
         n++;
       }
       mesh.count = n;
-      mesh.receiveShadow = true;
       g.add(mesh);
     }
     // flowers
