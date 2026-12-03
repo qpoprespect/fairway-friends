@@ -1,0 +1,395 @@
+// Menu screens, lobby, customization, settings, pause & results UI.
+import { COURSES, COURSE_MAP } from '/shared/courses.js';
+import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar } from './cosmetics.js';
+import { escapeHtml, renderScorecard } from './game.js';
+
+const $ = (id) => document.getElementById(id);
+const COURSE_ART = {
+  tropical: 'linear-gradient(160deg,#2b86e3 0%,#7fd7ff 45%,#3fd6d0 62%,#f4e7c0 75%,#5cbf3a 100%)',
+  mountain: 'linear-gradient(170deg,#3c78c9 0%,#dbe8f2 40%,#7d7a76 55%,#3d7f2a 75%,#5aae3c 100%)',
+  desert: 'linear-gradient(170deg,#2f7fd6 0%,#f6dcb8 42%,#d48a52 58%,#ddb27a 75%,#7cbf45 100%)',
+  country: 'linear-gradient(170deg,#4a8fe0 0%,#dceefa 42%,#3e8a2b 60%,#5fba3e 80%,#73d050 100%)',
+  night: 'linear-gradient(170deg,#050a1f 0%,#1b2a52 45%,#22561f 70%,#3f9a3a 100%)',
+  mini: 'linear-gradient(160deg,#ff4f81 0%,#ffb020 35%,#3fa9ff 65%,#2fb85a 100%)',
+};
+const COURSE_ICON = { tropical: '🏝️', mountain: '🏔️', desert: '🏜️', country: '🌳', night: '🌙', mini: '🎡' };
+const MODE_NAMES = { friends: 'Standard', quick: 'Quick Match', tournament: 'Tournament', practice: 'Practice', mini: 'Mini Golf' };
+const HOLES_NAMES = { short: 'Quick (3 holes)', front: 'Standard', full: 'Full course' };
+
+export class UI {
+  constructor(app) {
+    this.app = app;
+    this.stack = [];
+    this.current = null;
+    this._bindStatic();
+    this._renderProfileChip();
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest('button, .card, .item');
+      if (b && !b.disabled) app.audio.click();
+    }, true);
+    document.addEventListener('pointerover', (e) => { if (e.target.closest?.('button:not(:disabled), .card')) app.audio.hover(); });
+  }
+
+  show(id, push = true) {
+    if (this.current && push) this.stack.push(this.current);
+    for (const el of document.querySelectorAll('.screen')) el.classList.toggle('active', el.id === id);
+    this.current = id;
+    this.app.onScreen(id);
+  }
+  back() {
+    const prev = this.stack.pop() || 'scr-title';
+    this.app.audio.back();
+    this.show(prev, false);
+  }
+  hideAll() {
+    for (const el of document.querySelectorAll('.screen')) el.classList.remove('active');
+    this.current = null;
+    this.stack = [];
+  }
+
+  toast(msg, kind = '') {
+    const d = document.createElement('div');
+    d.className = 'toast ' + kind;
+    d.textContent = msg;
+    $('toasts').appendChild(d);
+    if (kind === 'error') this.app.audio.error();
+    setTimeout(() => d.classList.add('out'), 3200);
+    setTimeout(() => d.remove(), 3800);
+  }
+
+  modal(title, body, buttons) {
+    const m = $('modal');
+    m.querySelector('.modal-title').textContent = title;
+    m.querySelector('.modal-body').innerHTML = body;
+    const bb = m.querySelector('.modal-buttons');
+    bb.innerHTML = '';
+    for (const [label, fn, cls] of buttons) {
+      const b = document.createElement('button');
+      b.className = 'btn ' + (cls || '');
+      b.textContent = label;
+      b.onclick = () => { m.classList.add('hidden'); fn && fn(); };
+      bb.appendChild(b);
+    }
+    m.classList.remove('hidden');
+  }
+
+  _bindStatic() {
+    const app = this.app;
+    document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', () => this.back()));
+    document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => {
+      const id = b.dataset.goto;
+      if (id === 'scr-custom') this.openCustomize();
+      else if (id === 'scr-settings') this.openSettings();
+      else this.show(id);
+    }));
+    // play modes
+    $('mode-quick').onclick = () => app.quickMatch();
+    $('mode-friends').onclick = () => this.show('scr-friends');
+    $('mode-tournament').onclick = () => this.show('scr-tournament');
+    $('mode-practice').onclick = () => this.pickCourse({ title: 'Practice Range', subtitle: 'Play solo, no shot clock. R resets your ball, N skips the hole.', startHole: true, mini: true, cta: 'Start Practice', onPick: (courseId, holes, startHole) => app.startLocal({ mode: 'practice', courseId, holes, startHole }) });
+    $('mode-mini').onclick = () => this.modal('Mini Golf', '<p>Crazy Putt Park: 9 holes of windmills, spinners, bumpers and portals.</p>', [
+      ['Play Solo', () => app.startLocal({ mode: 'mini', courseId: 'mini', holes: 'front' }), 'primary'],
+      ['Host for Friends', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
+      ['Cancel', null, 'ghost'],
+    ]);
+    // friends
+    $('btn-create').onclick = () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front' });
+    const joinInput = $('join-code');
+    joinInput.addEventListener('input', () => { joinInput.value = joinInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); });
+    joinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
+    $('btn-join').onclick = () => {
+      const code = joinInput.value.trim();
+      if (code.length < 4) { this.toast('Enter the 5-letter room code from your friend', 'error'); return; }
+      app.joinLobby(code);
+    };
+    // tournament
+    $('tour-solo').onclick = () => app.startLocal({ mode: 'tournament', holes: $('tour-len').value });
+    $('tour-host').onclick = () => app.createLobby({ mode: 'tournament', holes: $('tour-len').value, courseId: 'country' });
+    // lobby
+    $('lobby-copy').onclick = () => this._copy(app.lobby?.code || '');
+    $('lobby-link').onclick = () => this._copy(`${location.origin}/?join=${app.lobby?.code || ''}`);
+    $('lobby-start').onclick = () => app.net?.send({ t: 'start' });
+    $('lobby-leave').onclick = () => app.leaveLobby();
+    $('lobby-course').onclick = () => {
+      if (!this.isHost()) return;
+      this.pickCourse({ title: 'Choose a Course', mini: true, cta: 'Select', holesValue: app.lobby.settings.holes, onPick: (courseId, holes) => { app.net.send({ t: 'settings', settings: { courseId, holes, mode: courseId === 'mini' ? 'mini' : app.lobby.settings.mode === 'mini' ? 'friends' : app.lobby.settings.mode } }); this.show('scr-lobby', false); this.stack.pop(); } });
+    };
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) {
+      $(id).onchange = () => {
+        const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value };
+        if (s.mode === 'mini') s.courseId = 'mini';
+        else if (app.lobby.settings.courseId === 'mini') s.courseId = 'country';
+        app.net.send({ t: 'settings', settings: s });
+      };
+    }
+    const lchat = $('lobby-chat-input');
+    lchat.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && lchat.value.trim()) { app.net.send({ t: 'chat', text: lchat.value.trim() }); lchat.value = ''; }
+    });
+    // pause
+    $('pause-resume').onclick = () => this.closePause();
+    $('pause-score').onclick = () => { if (app.game) { $('pause-scorecard').innerHTML = renderScorecard(app.game.snap, app.game.myId, (p) => app.game.playerColor(p)); $('pause-scorecard').classList.toggle('hidden'); } };
+    $('pause-settings').onclick = () => { this.closePause(); this.openSettings(true); };
+    $('pause-help').onclick = () => $('pause-controls').classList.toggle('hidden');
+    $('pause-leave').onclick = () => this.modal('Leave match?', '<p>You will leave the match. Your friends can keep playing.</p>', [['Leave', () => { this.closePause(); app.leaveMatch(); }, 'danger'], ['Stay', null, 'ghost']]);
+    // results
+    $('res-lobby').onclick = () => app.backToLobby();
+    $('res-again').onclick = () => app.playAgain();
+    $('res-menu').onclick = () => app.toMenu();
+    // title name
+    $('profile-chip').onclick = () => this.openCustomize();
+  }
+
+  _copy(text) {
+    navigator.clipboard?.writeText(text).then(() => this.toast('Copied to clipboard!', 'ok'), () => this.toast(text));
+  }
+
+  _renderProfileChip() {
+    const p = this.app.profile;
+    $('pc-name').textContent = p.name;
+    $('pc-level').textContent = p.level;
+    $('pc-xp').style.width = `${Math.min(100, (p.xp / xpForLevel(p.level)) * 100)}%`;
+    $('pc-xptext').textContent = `${p.xp} / ${xpForLevel(p.level)} XP`;
+  }
+  refreshProfile() { this._renderProfileChip(); }
+
+  setServerStatus(s) {
+    const el = $('server-status');
+    el.className = 'server-status ' + s;
+    el.textContent = s === 'online' ? 'Online servers connected' : s === 'connecting' ? 'Connecting…' : 'Offline – online modes unavailable';
+  }
+
+  // ---------------------------------------------------------------- course picker
+  pickCourse({ title, subtitle = '', startHole = false, mini = true, cta = 'Play', onPick, holesValue = 'front' }) {
+    $('courses-title').textContent = title;
+    $('courses-sub').textContent = subtitle;
+    const grid = $('course-grid');
+    let selected = this._lastCourse || 'country';
+    if (!mini && selected === 'mini') selected = 'country';
+    const list = COURSES.filter((c) => mini || c.kind !== 'mini');
+    grid.innerHTML = list.map((c) => `
+      <div class="card course-card ${c.id === selected ? 'selected' : ''}" data-id="${c.id}">
+        <div class="course-art" style="background:${COURSE_ART[c.id]}"><span class="course-icon">${COURSE_ICON[c.id]}</span><span class="course-holes">${c.holes.length} holes • Par ${c.holes.reduce((a, h) => a + h.par, 0)}</span></div>
+        <div class="course-info"><div class="course-name">${c.name}</div><div class="course-subtitle">${c.subtitle}</div><div class="course-desc">${c.desc}</div></div>
+      </div>`).join('');
+    const holesSel = $('courses-holes');
+    holesSel.value = holesValue;
+    const shWrap = $('courses-starthole-wrap');
+    shWrap.classList.toggle('hidden', !startHole);
+    const fillHoles = () => {
+      const c = COURSE_MAP[selected];
+      $('courses-starthole').innerHTML = c.holes.map((h, i) => `<option value="${i}">Hole ${i + 1} – ${escapeHtml(h.name)} (Par ${h.par})</option>`).join('');
+    };
+    fillHoles();
+    grid.querySelectorAll('.course-card').forEach((el) => {
+      el.onclick = () => {
+        selected = el.dataset.id;
+        grid.querySelectorAll('.course-card').forEach((x) => x.classList.toggle('selected', x === el));
+        fillHoles();
+      };
+      el.ondblclick = () => $('courses-go').click();
+    });
+    $('courses-go').textContent = cta;
+    $('courses-go').onclick = () => {
+      this._lastCourse = selected;
+      onPick(selected, holesSel.value, startHole ? +$('courses-starthole').value : undefined);
+    };
+    this.show('scr-courses');
+  }
+
+  // ---------------------------------------------------------------- lobby
+  isHost() { return this.app.lobby && this.app.net && this.app.lobby.hostId === this.app.net.playerId; }
+
+  renderLobby(room) {
+    const app = this.app;
+    const host = room.hostId === app.net.playerId;
+    $('lobby-code').textContent = room.code;
+    $('lobby-title').textContent = room.isPublic ? 'Quick Match' : 'Private Lobby';
+    $('lobby-sub').textContent = room.isPublic ? 'Matching you with other golfers… the match starts automatically once 2+ players are in.' : 'Share the room code with friends so they can join from the main menu, or send the invite link.';
+    const slots = [];
+    for (let i = 0; i < room.maxPlayers; i++) {
+      const p = room.players[i];
+      if (p) {
+        const char = CATALOG.character.find((c) => c.id === p.cosmetics?.character)?.name || 'Golfer';
+        slots.push(`<div class="pslot filled ${p.id === app.net.playerId ? 'me' : ''}" style="--pc:${PLAYER_COLORS[i % 8]}">
+          <div class="pavatar" style="background:${p.cosmetics?.shirt || '#3a7bff'}">${avatarEmoji(p.cosmetics?.character)}</div>
+          <div class="pname">${escapeHtml(p.name)}${p.id === room.hostId ? ' <span class="crown" title="Host">👑</span>' : ''}</div>
+          <div class="pmeta">${char}${p.id === app.net.playerId ? ' • You' : ''}${p.connected ? '' : ' • reconnecting'}</div></div>`);
+      } else slots.push(`<div class="pslot empty"><div class="pavatar">+</div><div class="pname">Waiting…</div></div>`);
+    }
+    $('lobby-players').innerHTML = slots.join('');
+    $('lobby-count').textContent = `${room.players.length}/${room.maxPlayers} players`;
+    const s = room.settings;
+    const c = COURSE_MAP[s.courseId];
+    $('lobby-course').innerHTML = s.mode === 'tournament'
+      ? `<div class="course-art mini" style="background:linear-gradient(90deg,#2b86e3,#3c78c9,#f6dcb8,#5fba3e,#050a1f)"><span class="course-icon">🏆</span></div><div><b>Tour Championship</b><br><small>All 5 golf courses</small></div>`
+      : `<div class="course-art mini" style="background:${COURSE_ART[c.id]}"><span class="course-icon">${COURSE_ICON[c.id]}</span></div><div><b>${c.name}</b><br><small>${c.subtitle}${host ? ' • click to change' : ''}</small></div>`;
+    $('lobby-course').classList.toggle('clickable', host && s.mode !== 'tournament');
+    $('lobby-mode').value = s.mode === 'quick' ? 'friends' : s.mode;
+    $('lobby-holes').value = s.holes;
+    $('lobby-clock').value = String(s.shotClock);
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) $(id).disabled = !host;
+    $('lobby-holes-label').textContent = s.mode === 'tournament' ? 'Holes per course' : 'Length';
+    $('lobby-holes').querySelectorAll('option').forEach((o) => {
+      o.textContent = s.mode === 'tournament' ? { short: '1 per course (5)', front: '2 per course (10)', full: '3 per course (15)' }[o.value] : { short: 'Quick – 3 holes', front: `Standard – ${c.kind === 'mini' ? 9 : 6} holes`, full: `Full – ${c.holes.length} holes` }[o.value];
+    });
+    const start = $('lobby-start');
+    start.classList.toggle('hidden', !host);
+    start.disabled = room.state !== 'lobby';
+    start.textContent = room.players.length < 2 ? 'Start (solo)' : `Start Match (${room.players.length} players)`;
+    $('lobby-wait').classList.toggle('hidden', host);
+    $('lobby-wait').textContent = room.state === 'lobby' ? 'Waiting for the host to start the match…' : 'Match in progress…';
+    if (room.autoStartAt) {
+      const left = Math.max(0, Math.ceil((room.autoStartAt - app.net.serverNow()) / 1000));
+      $('lobby-auto').textContent = `Auto-starting in ${left}s`;
+      $('lobby-auto').classList.remove('hidden');
+    } else $('lobby-auto').classList.add('hidden');
+  }
+
+  lobbyChat(m) {
+    const log = $('lobby-chat-log');
+    const d = document.createElement('div');
+    d.className = 'chat-line' + (m.system ? ' sys' : '');
+    if (m.system) d.textContent = m.text;
+    else d.innerHTML = `<b>${escapeHtml(m.name)}</b> ${escapeHtml(m.text)}`;
+    log.appendChild(d);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------------------------------------------------------------- customization
+  openCustomize() {
+    this.custTab = this.custTab || 'character';
+    this.show('scr-custom');
+    this.renderCustomize();
+  }
+
+  renderCustomize() {
+    const app = this.app, p = app.profile, c = p.cosmetics;
+    const tabs = [['character', 'Character'], ['outfit', 'Outfit'], ['hat', 'Hats'], ['club', 'Clubs'], ['ball', 'Balls'], ['victory', 'Victory']];
+    $('cust-tabs').innerHTML = tabs.map(([id, n]) => `<button class="tab ${this.custTab === id ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('');
+    $('cust-tabs').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { this.custTab = b.dataset.tab; this.renderCustomize(); }));
+    const grid = $('cust-grid');
+    const items = (cat, key) => CATALOG[cat].map((it) => {
+      const unlocked = isUnlocked(p, cat, it.id);
+      const sel = c[key] === it.id;
+      const sw = cat === 'ball' ? `<span class="ball-sw" style="background:${it.color};box-shadow:0 0 ${it.glow ? 12 : 0}px ${it.color}"></span>` : `<span class="item-ico">${itemIcon(cat, it.id)}</span>`;
+      return `<div class="item ${sel ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-cat="${cat}" data-key="${key}" data-id="${it.id}">${sw}<div class="item-name">${it.name}</div>${unlocked ? (it.desc ? `<div class="item-desc">${it.desc}</div>` : '') : `<div class="item-lock">🔒 Level ${it.unlock}</div>`}</div>`;
+    }).join('');
+    const swatches = (label, key, list) => `<div class="sw-label">${label}</div><div class="swatches">${list.map((col) => `<button class="swatch ${c[key] === col ? 'selected' : ''}" data-key="${key}" data-col="${col}" style="background:${col}"></button>`).join('')}</div>`;
+    let html = '';
+    switch (this.custTab) {
+      case 'character': html = `<div class="items">${items('character', 'character')}</div>`; break;
+      case 'outfit': html = swatches('Shirt color', 'shirt', SHIRT_COLORS) + `<div class="sw-label">Shirt style</div><div class="items">${items('pattern', 'pattern')}</div>` + swatches('Pants color', 'pants', PANTS_COLORS); break;
+      case 'hat': html = `<div class="items">${items('hat', 'hat')}</div>` + swatches('Hat color', 'hatColor', HAT_COLORS); break;
+      case 'club': html = `<div class="items">${items('club', 'club')}</div>`; break;
+      case 'ball': html = `<div class="items">${items('ball', 'ball')}</div>`; break;
+      case 'victory': html = `<p class="hint">Your victory animation plays on the podium when you finish in the top 3.</p><div class="items">${items('victory', 'victory')}</div>`; break;
+    }
+    grid.innerHTML = html;
+    grid.querySelectorAll('.item').forEach((el) => (el.onclick = () => {
+      if (el.classList.contains('locked')) { this.toast(`Reach level ${CATALOG[el.dataset.cat].find((i) => i.id === el.dataset.id).unlock} to unlock`, 'error'); return; }
+      c[el.dataset.key] = el.dataset.id;
+      this._saveCosmetics();
+    }));
+    grid.querySelectorAll('.swatch').forEach((el) => (el.onclick = () => { c[el.dataset.key] = el.dataset.col; this._saveCosmetics(); }));
+    $('cust-name').value = p.name;
+    $('cust-name').onchange = () => {
+      p.name = $('cust-name').value.replace(/[<>&"'`]/g, '').trim().slice(0, 16) || p.name;
+      $('cust-name').value = p.name;
+      this._saveCosmetics();
+    };
+    $('cust-level').innerHTML = `Level <b>${p.level}</b> • ${p.xp}/${xpForLevel(p.level)} XP • ${p.stats.wins} wins • ${p.stats.holeInOnes} aces`;
+    const unlockedCount = Object.entries(CATALOG).reduce((a, [cat, l]) => a + l.filter((i) => i.unlock <= p.level).length, 0);
+    const total = Object.values(CATALOG).reduce((a, l) => a + l.length, 0);
+    $('cust-unlocks').textContent = `${unlockedCount}/${total} items unlocked — play matches to earn XP and unlock more!`;
+    if (this.custTab === 'victory') app.previewVictory(true); else app.previewVictory(false);
+  }
+
+  _saveCosmetics() {
+    const app = this.app;
+    saveProfile(app.profile);
+    app.onProfileChanged();
+    this.renderCustomize();
+    this._renderProfileChip();
+  }
+
+  // ---------------------------------------------------------------- settings
+  openSettings(inGame = false) {
+    const s = this.app.settings;
+    this.settingsInGame = inGame;
+    const set = (id, v) => { $(id).value = v; };
+    set('set-master', s.master); set('set-music', s.music); set('set-sfx', s.sfx);
+    set('set-quality', s.quality); set('set-sens', s.sensitivity);
+    $('set-guide').checked = s.aimGuide; $('set-shake').checked = s.cameraShake; $('set-fps').checked = s.showFps;
+    $('set-name').value = this.app.profile.name;
+    const apply = () => {
+      s.master = +$('set-master').value; s.music = +$('set-music').value; s.sfx = +$('set-sfx').value;
+      s.sensitivity = +$('set-sens').value; s.aimGuide = $('set-guide').checked; s.cameraShake = $('set-shake').checked; s.showFps = $('set-fps').checked;
+      const q = $('set-quality').value;
+      if (q !== s.quality) { s.quality = q; this.app.applyQuality(); }
+      saveSettings(s);
+      this.app.audio.applyVolumes();
+      $('fps').classList.toggle('hidden', !s.showFps);
+    };
+    document.querySelectorAll('#scr-settings input, #scr-settings select').forEach((el) => (el.oninput = el.onchange = apply));
+    $('set-name').onchange = () => {
+      const n = $('set-name').value.replace(/[<>&"'`]/g, '').trim().slice(0, 16);
+      if (n) { this.app.profile.name = n; saveProfile(this.app.profile); this.app.onProfileChanged(); this._renderProfileChip(); }
+    };
+    $('set-reset').onclick = () => this.modal('Reset progress?', '<p>This resets your level, XP and stats. This cannot be undone.</p>', [['Reset', () => { localStorage.removeItem('fairwayFriends.profile.v1'); location.reload(); }, 'danger'], ['Cancel', null, 'ghost']]);
+    this.show('scr-settings');
+  }
+
+  // ---------------------------------------------------------------- pause
+  openPause() {
+    if (!this.app.game) return;
+    this.app.game.paused = true;
+    $('pause-scorecard').classList.add('hidden');
+    $('pause-controls').classList.add('hidden');
+    $('scr-pause').classList.add('active');
+  }
+  closePause() {
+    $('scr-pause').classList.remove('active');
+    if (this.app.game) this.app.game.paused = false;
+  }
+
+  // ---------------------------------------------------------------- results
+  showResults(standings, snap, myId, award, isOnline) {
+    const me = standings.find((r) => r.id === myId);
+    const medals = ['🥇', '🥈', '🥉'];
+    $('res-title').textContent = me && me.rank === 1 && standings.length > 1 ? 'Victory!' : standings.length > 1 ? 'Match Complete' : 'Round Complete';
+    $('res-sub').textContent = `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
+    $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
+      <span class="rk">${medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
+      <span class="nm">${escapeHtml(r.name)}</span><span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`).join('');
+    const p = this.app.profile;
+    $('res-xp').innerHTML = award ? `
+      <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>+${v}</b></div>`).join('')}</div>
+      <div class="xp-total">+${award.xp} XP</div>
+      <div class="lvl">Level ${p.level}${award.levelUp ? ' <span class="lvlup">LEVEL UP!</span>' : ''}</div>
+      <div class="xpbar"><div style="width:${(p.xp / xpForLevel(p.level)) * 100}%"></div></div>
+      ${award.unlocked.length ? `<div class="unlocks"><div class="sw-label">New unlocks</div>${award.unlocked.map((u) => `<span class="unlock">${itemIcon(u.cat, u.id)} ${u.name}</span>`).join('')}</div>` : ''}` : '';
+    $('res-lobby').classList.toggle('hidden', !isOnline);
+    $('res-again').classList.toggle('hidden', !!isOnline);
+    $('res-card').innerHTML = renderScorecard(snap, myId, (pid) => PLAYER_COLORS[snap.players.findIndex((p) => p.id === pid) % 8]);
+    this.hideAll();
+    this.show('scr-results', false);
+    this._renderProfileChip();
+  }
+}
+
+function avatarEmoji(ch) {
+  return { robot: '🤖', bear: '🐻', cat: '🐱', alien: '👽', bree: '🏌️‍♀️', cole: '🏌🏿', ace: '🏌️' }[ch] || '🏌️';
+}
+
+function itemIcon(cat, id) {
+  const icons = {
+    character: { ace: '🏌️', bree: '🏌️‍♀️', cole: '🏌🏿', robot: '🤖', bear: '🐻', cat: '🐱', alien: '👽' },
+    hat: { none: '🚫', cap: '🧢', visor: '🕶️', bucket: '👒', beanie: '🚁', cowboy: '🤠', party: '🥳', tophat: '🎩', viking: '⚔️', crown: '👑', halo: '😇' },
+    pattern: { solid: '👕', stripes: '〰️', argyle: '🔷', polka: '⚪', plaid: '🟥', hawaiian: '🌺', tuxedo: '🤵' },
+    club: { classic: '🏌️', black: '🖤', wood: '🪵', candy: '🍬', neon: '⚡', lava: '🌋', gold: '🏆' },
+    victory: { jump: '🙌', dance: '💃', spin: '🌀', flex: '💪', twirl: '🎪', backflip: '🤸' },
+    ball: {},
+  };
+  return icons[cat]?.[id] || '⛳';
+}

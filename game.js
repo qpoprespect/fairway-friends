@@ -1,0 +1,1205 @@
+// In-match controller: turn flow, aiming & shooting input, trajectory playback, cameras, HUD, effects.
+import * as THREE from 'three';
+import { getField } from '/shared/field.js';
+import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES, estimatePutt } from '/shared/physics.js';
+import { COURSE_MAP } from '/shared/courses.js';
+import { Character } from './character.js';
+import { makeTextSprite, radialTexture } from './world.js';
+import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
+
+const WINDUP = 0.38;
+const BALL_VIS_R = 0.09;
+const CLUB_RANGE = { driver: 235, iron: 175, wedge: 100, putter: 25 };
+const $ = (id) => document.getElementById(id);
+const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const damp = (k, dt) => 1 - Math.exp(-k * dt);
+
+class Particles {
+  constructor(scene, size, max = 1500, additive = false) {
+    this.max = max;
+    this.pos = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 3);
+    this.vel = new Float32Array(max * 3);
+    this.life = new Float32Array(max);
+    this.grav = new Float32Array(max);
+    this.drag = new Float32Array(max);
+    this.n = 0;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    this.geo = g;
+    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, alphaTest: 0.05 }));
+    this.points.frustumCulled = false;
+    scene.add(this.points);
+  }
+  emit(p, count, { speed = 3, up = 3, colors = ['#ffffff'], life = 1.5, gravity = 9.8, drag = 0.5, spread = 1 } = {}) {
+    const c = new THREE.Color();
+    for (let k = 0; k < count; k++) {
+      const i = this.n < this.max ? this.n++ : Math.floor(Math.random() * this.max);
+      this.pos[i * 3] = p.x + (Math.random() - 0.5) * 0.2 * spread; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.2 * spread;
+      const a = Math.random() * Math.PI * 2, r = Math.random() * speed;
+      this.vel[i * 3] = Math.cos(a) * r; this.vel[i * 3 + 1] = up * (0.5 + Math.random()); this.vel[i * 3 + 2] = Math.sin(a) * r;
+      c.set(colors[Math.floor(Math.random() * colors.length)]);
+      this.col[i * 3] = c.r; this.col[i * 3 + 1] = c.g; this.col[i * 3 + 2] = c.b;
+      this.life[i] = life * (0.6 + Math.random() * 0.6);
+      this.grav[i] = gravity; this.drag[i] = drag;
+    }
+  }
+  update(dt) {
+    let w = 0;
+    for (let i = 0; i < this.n; i++) {
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) continue;
+      const k = Math.exp(-this.drag[i] * dt);
+      this.vel[i * 3] *= k; this.vel[i * 3 + 2] *= k; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * k - this.grav[i] * dt;
+      for (let a = 0; a < 3; a++) this.pos[w * 3 + a] = this.pos[i * 3 + a] + this.vel[i * 3 + a] * dt, this.vel[w * 3 + a] = this.vel[i * 3 + a], this.col[w * 3 + a] = this.col[i * 3 + a];
+      this.life[w] = this.life[i]; this.grav[w] = this.grav[i]; this.drag[w] = this.drag[i];
+      w++;
+    }
+    this.n = w;
+    this.geo.setDrawRange(0, w);
+    this.geo.attributes.position.needsUpdate = true;
+    this.geo.attributes.color.needsUpdate = true;
+  }
+  dispose() { this.points.parent?.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
+}
+
+export class Game {
+  constructor(app, net) {
+    this.app = app;
+    this.net = net;
+    this.myId = net.playerId;
+    this.world = app.world;
+    this.camera = app.camera;
+    this.scene = app.world.scene;
+    this.queue = [];
+    this.holdUntil = 0;
+    this.playback = null;
+    this.balls = new Map();
+    this.chars = new Map();
+    this.remoteAim = {};
+    this.emotes = [];
+    this.aim = { yaw: 0, club: 'driver', spin: 0, power: 0, charging: false, phase: 0 };
+    this.keys = {};
+    this.camMode = 'aim';
+    this.camPos = new THREE.Vector3(0, 30, -30);
+    this.camLook = new THREE.Vector3();
+    this.zoom = 1;
+    this.overview = false;
+    this.shake = 0;
+    this.holeKey = null;
+    this.paused = false;
+    this.lastAimSent = 0;
+    this.finished = false;
+    this.particles = new Particles(this.scene, 0.22, 2500);
+    this.fireworks = new Particles(this.scene, 3.5, 1500, true);
+    this._buildAimVisuals();
+    this.unsubs = [
+      net.on('match', (m) => this.queue.push(m)),
+      net.on('shot', (m) => this.queue.push(m)),
+      net.on('aim', (m) => { this.remoteAim[m.playerId] = { ...m, t: performance.now() }; }),
+      net.on('chat', (m) => this.addChat(m)),
+      net.on('emote', (m) => this.showEmote(m.playerId, m.emote)),
+    ];
+    this._bindInput();
+    $('hud').classList.remove('hidden');
+    $('hud-chat-log').innerHTML = '';
+  }
+
+  // ---------------------------------------------------------------- setup helpers
+  _buildAimVisuals() {
+    const N = 48;
+    this.arcGeo = new THREE.BufferGeometry();
+    this.arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    this.arc = new THREE.Points(this.arcGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 7, sizeAttenuation: false, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, opacity: 0.9 }));
+    this.arc.frustumCulled = false;
+    this.arc.renderOrder = 5;
+    this.landRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+    this.landRing.renderOrder = 5;
+    this.scene.add(this.arc, this.landRing);
+    this.arc.visible = this.landRing.visible = false;
+  }
+
+  _bindInput() {
+    const canvas = this.app.renderer.domElement;
+    this.onKeyDown = (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+        if (e.key === 'Escape') { e.target.blur(); this._closeChat(); }
+        return;
+      }
+      if (e.code === 'Tab') { e.preventDefault(); this.showScorecard(true); return; }
+      if (this.paused) { if (e.code === 'Escape') this.app.ui.closePause(); return; }
+      if (e.code === 'Escape') {
+        if (this.aim.charging) { this.aim.charging = false; this.aim.power = 0; return; }
+        this.app.ui.openPause(); return;
+      }
+      if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
+      this.keys[e.code] = true;
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this._startCharge(); }
+      const mine = this.isMyTurn();
+      if (mine && !this.aim.charging) {
+        if (e.code === 'KeyQ') this._cycleClub(-1);
+        if (e.code === 'KeyE') this._cycleClub(1);
+        const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+        if (idx >= 0) this._setClub(CLUB_ORDER[idx]);
+        if (e.code === 'KeyW') this._setSpin(this.aim.spin + 1);
+        if (e.code === 'KeyS') this._setSpin(this.aim.spin - 1);
+      }
+      if (e.code === 'KeyV') this.overview = !this.overview;
+      const em = ['Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].indexOf(e.code);
+      if (em >= 0) this.sendEmote(['👍', '😂', '😮', '🔥', '👏'][em]);
+      if (this.snap?.mode === 'practice') {
+        if (e.code === 'KeyR' && mine) this.net.send({ t: 'resetBall' });
+        if (e.code === 'KeyN') this.net.send({ t: 'skipHole' });
+      }
+    };
+    this.onKeyUp = (e) => {
+      this.keys[e.code] = false;
+      if (e.code === 'Tab') this.showScorecard(false);
+      if (e.code === 'Space') this._release();
+    };
+    this.onPointerDown = (e) => {
+      if (this.paused) return;
+      if (e.button === 0) this._startCharge();
+      if (e.button === 2) { this.dragging = true; this.dragX = e.clientX; if (this.aim.charging) { this.aim.charging = false; this.aim.power = 0; } }
+    };
+    this.onPointerMove = (e) => {
+      if (this.dragging && this.isMyTurn() && !this.aim.charging) {
+        const dx = e.clientX - this.dragX;
+        this.dragX = e.clientX;
+        this.aim.yaw -= dx * 0.0035 * this.app.settings.sensitivity * (this.field?.kind === 'mini' ? 0.7 : 1);
+      }
+    };
+    this.onPointerUp = (e) => {
+      if (e.button === 0) this._release();
+      if (e.button === 2) this.dragging = false;
+    };
+    this.onWheel = (e) => { this.zoom = THREE.MathUtils.clamp(this.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.55, 2.6); };
+    this.onContext = (e) => e.preventDefault();
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerUp);
+    canvas.addEventListener('wheel', this.onWheel, { passive: true });
+    canvas.addEventListener('contextmenu', this.onContext);
+    // HUD buttons
+    this.hudClicks = [];
+    const bind = (el, fn) => { el.addEventListener('click', fn); this.hudClicks.push([el, fn]); };
+    document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => bind(el, () => { if (this.isMyTurn() && !this.aim.charging) this._setClub(el.dataset.club); }));
+    document.querySelectorAll('#hud-emotes [data-emote]').forEach((el) => bind(el, () => this.sendEmote(el.dataset.emote)));
+    bind($('hud-menu-btn'), () => this.app.ui.openPause());
+    bind($('hud-spin'), () => { if (this.isMyTurn()) this._setSpin(this.aim.spin >= 1 ? -1 : this.aim.spin + 1); });
+    const input = $('hud-chat-input');
+    this.onChatKey = (e) => {
+      if (e.key === 'Enter') {
+        const text = input.value.trim();
+        if (text) this.net.send({ t: 'chat', text });
+        input.value = '';
+        input.blur();
+        this._closeChat();
+        e.preventDefault();
+      }
+    };
+    input.addEventListener('keydown', this.onChatKey);
+  }
+
+  _openChat() { $('hud-chat').classList.add('open'); $('hud-chat-input').focus(); }
+  _closeChat() { $('hud-chat').classList.remove('open'); }
+
+  isMyTurn() {
+    return this.snap && this.snap.state === 'playing' && this.snap.turn === this.myId && !this.playback && !this.shotSent && performance.now() >= this.holdUntil && !this.finished;
+  }
+
+  playerColor(pid) {
+    const idx = this.snap ? this.snap.players.findIndex((p) => p.id === pid) : 0;
+    return PLAYER_COLORS[Math.max(0, idx) % PLAYER_COLORS.length];
+  }
+  playerName(pid) { return this.snap?.players.find((p) => p.id === pid)?.name || 'Player'; }
+
+  // ---------------------------------------------------------------- message flow
+  _pump() {
+    while (this.queue.length && !this.playback && performance.now() >= this.holdUntil) {
+      const m = this.queue.shift();
+      if (m.t === 'shot') this._startPlayback(m.playerId, m.shot);
+      else this._onMatch(m);
+    }
+  }
+
+  _onMatch(msg) {
+    const ev = msg.event || {};
+    this.snap = msg.match;
+    const cur = this.snap.schedule[this.snap.holeNum];
+    const key = cur ? cur.courseId + ':' + cur.hole + ':' + this.snap.holeNum : null;
+    if (key && key !== this.holeKey && ev.type !== 'matchEnd') this._loadHole(ev.type === 'holeStart');
+    this._syncPlayers();
+    switch (ev.type) {
+      case 'holeStart':
+        $('hole-summary').classList.add('hidden');
+        break;
+      case 'turn':
+        this._beginTurn(ev.playerId);
+        break;
+      case 'shotResult': {
+        this._placeBalls();
+        const name = ev.playerId === this.myId ? 'You' : this.playerName(ev.playerId);
+        if (ev.penalty === 'water') this.flash(`${name === 'You' ? 'Splash!' : name + ' found the water'} +1 penalty`, 'bad');
+        else if (ev.penalty === 'ob') this.flash(`${name === 'You' ? 'Out of bounds!' : name + ' went out of bounds'} +1 penalty`, 'bad');
+        if (ev.pickedUp) this.flash(`${name} picked up (max strokes)`, 'bad');
+        break;
+      }
+      case 'timeout':
+        this._placeBalls();
+        if (ev.playerId === this.myId) { this.aim.charging = false; this.flash('Shot clock expired! +1 stroke', 'bad'); }
+        break;
+      case 'holeEnd':
+        this._showHoleSummary();
+        break;
+      case 'matchEnd':
+        this.finished = true;
+        this._teardownHud();
+        this.app.showResults(ev.standings, this.snap, this.myId, this.net);
+        return;
+      case 'reset':
+        this._placeBalls();
+        break;
+      case 'resync':
+        this._placeBalls();
+        if (this.snap.turn) this._beginTurn(this.snap.turn);
+        break;
+      default:
+        this._placeBalls();
+    }
+    this._refreshHud();
+  }
+
+  _loadHole(intro) {
+    const cur = this.snap.schedule[this.snap.holeNum];
+    this.holeKey = cur.courseId + ':' + cur.hole + ':' + this.snap.holeNum;
+    this.app.fade(true);
+    const field = (this.field = getField(cur.courseId, cur.hole));
+    this.course = COURSE_MAP[cur.courseId];
+    this.world.build(field);
+    this.world.flagRotate?.(this.snap.wind);
+    this.app.audio.setAmbient(this.course.ambient);
+    for (const [, b] of this.balls) { b.mesh.parent?.remove(b.mesh); b.trail.parent?.remove(b.trail); }
+    this.balls.clear();
+    for (const [, c] of this.chars) c.dispose();
+    this.chars.clear();
+    for (const e of this.emotes) e.sprite.parent?.remove(e.sprite);
+    this.emotes = [];
+    this.scene.add(this.arc, this.landRing);
+    this._syncPlayers();
+    this._placeBalls();
+    this._buildMinimap();
+    this.turn = null;
+    const def = field.hole;
+    const len = Math.round(field.kind === 'mini' ? field.length : Math.hypot(field.pin.x - field.tee.x, field.pin.z - field.tee.z) * 0.4 + field.length * 0.6);
+    $('hole-card-num').textContent = `Hole ${this.snap.holeNum + 1}`;
+    $('hole-card-name').textContent = def.name;
+    $('hole-card-info').textContent = `Par ${def.par} • ${len} m • ${this.course.name}`;
+    const card = $('hole-card');
+    card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+    // camera intro flyover
+    this.camMode = 'intro';
+    this.introT = 0;
+    this.introDur = field.kind === 'mini' ? 2.6 : 3.6;
+    this.holdUntil = performance.now() + (intro ? this.introDur * 1000 : 0);
+    if (!intro) this.camMode = 'aim';
+    setTimeout(() => this.app.fade(false), 60);
+  }
+
+  _syncPlayers() {
+    if (!this.snap || !this.field) return;
+    for (const p of this.snap.players) {
+      if (!this.snap.order.includes(p.id)) continue;
+      let ch = this.chars.get(p.id);
+      const key = JSON.stringify(p.cosmetics);
+      if (ch && ch._key !== key) { ch.dispose(); this.chars.delete(p.id); ch = null; }
+      if (!ch) {
+        ch = new Character(p.cosmetics);
+        ch._key = key;
+        const tag = makeTextSprite(p.name + (p.id === this.myId ? ' (you)' : ''), { color: '#fff', border: this.playerColor(p.id), size: 34, scale: 0.035 });
+        tag.position.y = 2.35;
+        ch.root.add(tag);
+        ch.tag = tag;
+        this.scene.add(ch.root);
+        this.chars.set(p.id, ch);
+      }
+      ch.connected = p.connected;
+      ch.tag.material.opacity = p.connected ? 1 : 0.4;
+      if (!this.balls.has(p.id)) this._makeBall(p.id, p.cosmetics);
+    }
+    for (const [pid, ch] of this.chars) if (!this.snap.order.includes(pid)) { ch.dispose(); this.chars.delete(pid); const b = this.balls.get(pid); if (b) { b.mesh.parent?.remove(b.mesh); this.balls.delete(pid); } }
+  }
+
+  _makeBall(pid, cos) {
+    const skin = CATALOG.ball.find((b) => b.id === cos.ball) || CATALOG.ball[0];
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_VIS_R, 20, 14), new THREE.MeshStandardMaterial({ color: skin.color, roughness: 0.3, emissive: skin.glow ? skin.color : '#000000', emissiveIntensity: skin.glow ? 0.7 : 0 }));
+    mesh.castShadow = true;
+    const marker = makeTextSprite('●', { color: this.playerColor(pid), bg: 'rgba(0,0,0,0)', size: 40, scale: 0.03 });
+    marker.position.y = 0.9;
+    mesh.add(marker);
+    const N = 70;
+    const tg = new THREE.BufferGeometry();
+    tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    const trail = new THREE.Points(tg, new THREE.PointsMaterial({ color: skin.trail, size: 0.28, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
+    trail.frustumCulled = false;
+    trail.visible = false;
+    this.scene.add(mesh, trail);
+    this.balls.set(pid, { mesh, trail, trailPts: [], marker, skin });
+  }
+
+  _ballPhysPos(pid) {
+    const b = this.snap?.balls[pid];
+    if (b && b.pos) return v3(b.pos);
+    const f = this.field;
+    return new THREE.Vector3(f.tee.x, f.tee.y, f.tee.z);
+  }
+
+  _placeBalls() {
+    if (!this.snap || !this.field) return;
+    for (const pid of this.snap.order) {
+      const b = this.balls.get(pid);
+      const sb = this.snap.balls[pid];
+      if (!b || !sb) continue;
+      if (this.playback && this.playback.pid === pid) continue;
+      const p = this._ballPhysPos(pid);
+      b.mesh.position.set(p.x, p.y + BALL_VIS_R + (sb.pos ? 0 : 0.05), p.z);
+      b.mesh.visible = !sb.holed && (!!sb.pos || this.snap.turn === pid) && !sb.done;
+      b.trail.visible = false;
+    }
+  }
+
+  _beginTurn(pid) {
+    this.turn = pid;
+    this.shotSent = false;
+    this.turnShotDone = null;
+    this.camMode = 'aim';
+    this.overview = false;
+    this._placeBalls();
+    const pos = this._ballPhysPos(pid);
+    const surf = this.snap.balls[pid]?.pos ? this.field.surface(pos.x, pos.z) : 'tee';
+    const club = this._autoClub(pos, surf);
+    const yaw = this._autoYaw(pos, club);
+    if (pid === this.myId) {
+      Object.assign(this.aim, { club, yaw, spin: 0, power: 0, charging: false, phase: 0 });
+      this.app.audio.turnChime();
+      this.banner('Your turn!', 'mine');
+    } else {
+      this.remoteAim[pid] = { yaw, club, power: 0, charging: false, spin: 0 };
+      this.banner(`${this.playerName(pid)} is up`, '');
+    }
+    this.camYawSmooth = yaw;
+    const ch = this.chars.get(pid);
+    if (ch) { ch.setClub(club); ch.setState('address'); ch.setBackswing(0); }
+  }
+
+  _autoClub(pos, surf) {
+    if (this.field.kind === 'mini') return 'putter';
+    const f = this.field;
+    const d = Math.hypot(f.pin.x - pos.x, f.pin.z - pos.z);
+    if (surf === 'green') return 'putter';
+    if (surf === 'fringe' && d < 18) return 'putter';
+    if (d > 200) return surf === 'sand' ? 'iron' : 'driver';
+    if (d > 110) return 'iron';
+    return 'wedge';
+  }
+
+  _autoYaw(pos, club) {
+    const t = this.field.aimTarget(pos.x, pos.z, CLUB_RANGE[club]);
+    return Math.atan2(t.x - pos.x, t.z - pos.z);
+  }
+
+  _setClub(c) {
+    if (c === this.aim.club || this.field.kind === 'mini') return;
+    this.aim.club = c;
+    this.app.audio.clubSwitch();
+    this.chars.get(this.myId)?.setClub(c);
+    this._refreshHud();
+  }
+  _cycleClub(d) {
+    if (this.field.kind === 'mini') return;
+    const i = CLUB_ORDER.indexOf(this.aim.club);
+    this._setClub(CLUB_ORDER[(i + d + CLUB_ORDER.length) % CLUB_ORDER.length]);
+  }
+  _setSpin(s) {
+    if (this.aim.club === 'putter') return;
+    this.aim.spin = THREE.MathUtils.clamp(s, -1, 1);
+    this.app.audio.click();
+    this._refreshHud();
+  }
+
+  _startCharge() {
+    if (!this.isMyTurn() || this.aim.charging || this.paused) return;
+    this.aim.charging = true;
+    this.aim.phase = 0;
+    this.aim.power = 0;
+  }
+
+  _release() {
+    if (!this.aim.charging) return;
+    this.aim.charging = false;
+    if (this.aim.power < 0.025 || !this.isMyTurn()) { this.aim.power = 0; return; }
+    this._shoot(this.aim.power);
+  }
+
+  _shoot(power) {
+    const pos = this._ballPhysPos(this.myId);
+    const t0 = this.net.serverNow() / 1000 + WINDUP;
+    const res = simulateShot(this.field, {
+      start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club: this.aim.club, power, spin: this.aim.spin,
+      wind: this.snap.wind, t0, seed: (Math.random() * 1e9) | 0,
+    });
+    const shot = { frames: res.frames, events: res.events, final: res.final, club: this.aim.club, power: Math.round(power * 1000) / 1000, yaw: this.aim.yaw, spin: this.aim.spin, t0, windup: WINDUP, carry: Math.round(res.carry) };
+    this.shotSent = true;
+    this.net.send({ t: 'shot', shot });
+    this._startPlayback(this.myId, shot);
+  }
+
+  // ---------------------------------------------------------------- playback
+  _startPlayback(pid, shot) {
+    const b = this.balls.get(pid);
+    const ch = this.chars.get(pid);
+    const start = this._ballPhysPos(pid);
+    this.turnShotDone = pid;
+    this.playback = { pid, shot, t: 0, ev: 0, impact: false, n: shot.frames.length / 3, start, celebrated: false, hidden: false, lastPos: start.clone() };
+    this.playback.endT = (shot.windup || WINDUP) + (this.playback.n - 1) * FRAME_DT;
+    if (b) { b.mesh.visible = true; b.trailPts = []; b.trail.visible = true; }
+    if (ch) {
+      this._placeCharAtBall(ch, start, shot.yaw);
+      ch.setClub(shot.club);
+      ch.setState('address');
+      ch.setBackswing(shot.power);
+      ch.swing = -shot.power * (shot.club === 'putter' ? 0.75 : 2.5);
+      ch.playSwing(shot.power, null, shot.windup || WINDUP);
+    }
+    this.camMode = 'shot';
+    this.flightCamT = 0;
+    this.arc.visible = this.landRing.visible = false;
+    this.app.audio.swing(shot.power);
+    const fin = shot.final.pos;
+    this.playback.greenCam = this.field.kind !== 'mini' && !shot.final.penalty && Math.hypot(fin[0] - this.field.pin.x, fin[2] - this.field.pin.z) < 22 && shot.club !== 'putter';
+  }
+
+  _updatePlayback(dt) {
+    const pb = this.playback;
+    if (!pb) return;
+    pb.t += dt;
+    const sh = pb.shot;
+    const wind = sh.windup || WINDUP;
+    const b = this.balls.get(pb.pid);
+    const fr = sh.frames;
+    const field = this.field;
+    if (pb.t >= wind && !pb.impact) {
+      pb.impact = true;
+      this.app.audio.hit(sh.club, sh.power);
+      const surf = field.surface(pb.start.x, pb.start.z);
+      if (sh.club !== 'putter') {
+        const cols = surf === 'sand' || surf === 'beach' || surf === 'waste' ? ['#e9d7a5', '#d8c08a'] : ['#5a3d24', '#6bbf4a', '#4a8f34'];
+        this.particles.emit(pb.start, surf === 'sand' ? 40 : 14, { speed: 2, up: surf === 'sand' ? 4 : 3, colors: cols, life: 1 });
+        if (sh.power > 0.92 && this.app.settings.cameraShake) this.shake = 0.25;
+      }
+    }
+    if (pb.t >= wind) {
+      const ft = Math.min(pb.n - 1, (pb.t - wind) / FRAME_DT);
+      const i = Math.floor(ft), k = ft - i;
+      const j = Math.min(pb.n - 1, i + 1);
+      const x = fr[i * 3] + (fr[j * 3] - fr[i * 3]) * k;
+      const y = fr[i * 3 + 1] + (fr[j * 3 + 1] - fr[i * 3 + 1]) * k;
+      const z = fr[i * 3 + 2] + (fr[j * 3 + 2] - fr[i * 3 + 2]) * k;
+      const pos = new THREE.Vector3(x, y, z);
+      const vel = pos.clone().sub(pb.lastPos).divideScalar(Math.max(dt, 1e-3));
+      pb.vel = pb.vel ? pb.vel.lerp(vel, 0.3) : vel;
+      pb.lastPos.copy(pos);
+      pb.pos = pos;
+      if (b && !pb.hidden) {
+        b.mesh.position.set(x, y + BALL_VIS_R, z);
+        b.trailPts.push(x, y + BALL_VIS_R, z);
+        if (b.trailPts.length > 70 * 3) b.trailPts.splice(0, 3);
+        const arr = b.trail.geometry.attributes.position.array;
+        arr.set(b.trailPts);
+        b.trail.geometry.setDrawRange(0, b.trailPts.length / 3);
+        b.trail.geometry.attributes.position.needsUpdate = true;
+      }
+      const gh = field.height(x, z);
+      const onGround = y - gh < 0.15;
+      this.app.audio.setRoll(onGround ? pb.vel.length() : 0);
+      // events
+      const et = pb.t - wind;
+      while (pb.ev < sh.events.length && sh.events[pb.ev][0] <= et) {
+        this._playEvent(sh.events[pb.ev], pos, pb);
+        pb.ev++;
+      }
+    }
+    if (pb.t >= pb.endT + (sh.final.holed ? 0.3 : 0.5)) this._finishPlayback();
+  }
+
+  _playEvent([, type, val], pos, pb) {
+    const a = this.app.audio;
+    switch (type) {
+      case 'bounce': a.bounce(val, 'grass'); break;
+      case 'sand': a.bounce(val, 'sand'); this.particles.emit(pos, 25, { colors: ['#eedfb3', '#d8c08a'], speed: 1.5, up: 2.5, life: 0.9 }); break;
+      case 'splash':
+        a.splash();
+        this.particles.emit(new THREE.Vector3(pos.x, this.field.waterLevelAt(pos.x, pos.z) + 0.05, pos.z), 60, { colors: ['#ffffff', '#bfefff', '#7fd3ff'], speed: 2.5, up: 6, life: 1.2 });
+        pb.hidden = true;
+        this.balls.get(pb.pid).mesh.visible = false;
+        setTimeout(() => a.groan(), 300);
+        break;
+      case 'wood': a.wood(val); break;
+      case 'leaves': a.leaves(); this.particles.emit(pos, 18, { colors: ['#3f8a2e', '#5aa83c', '#8cc04a'], speed: 2, up: 1, life: 1.6, gravity: 2 }); break;
+      case 'pole': a.pole(); this.flash('Off the pin!', ''); break;
+      case 'lip': a.lip(); setTimeout(() => a.ooh(), 150); this.flash('Lipped out!', 'bad'); break;
+      case 'wall': a.wall(val); break;
+      case 'bumper': a.bumper(); this.world.pulseBumperNear(pos.x, pos.z); break;
+      case 'portal': a.portal(); this.particles.emit(pos, 40, { colors: ['#ff8a1f', '#3fa9ff', '#ffffff'], speed: 2, up: 2, life: 0.8, gravity: 0 }); break;
+      case 'cup': this._celebrateHole(pb); break;
+      default: break;
+    }
+  }
+
+  _celebrateHole(pb) {
+    if (pb.celebrated) return;
+    pb.celebrated = true;
+    const a = this.app.audio;
+    a.cup();
+    const prev = this.snap.balls[pb.pid]?.strokes || 0;
+    const strokes = prev + 1;
+    const par = this.snap.par;
+    const name = scoreName(strokes, par);
+    const rel = strokes - par;
+    const who = pb.pid === this.myId ? '' : this.playerName(pb.pid) + ': ';
+    const pin = new THREE.Vector3(this.field.pin.x, this.field.pin.y + 0.3, this.field.pin.z);
+    const confetti = ['#ff5a5f', '#ffd23f', '#3aa0ff', '#4cd964', '#b36bff', '#ffffff'];
+    if (strokes === 1) {
+      this.bigText('HOLE IN ONE!', 'epic', who);
+      a.fanfare(true); setTimeout(() => a.cheer(1), 200);
+      this.particles.emit(pin, 300, { colors: confetti, speed: 5, up: 9, life: 3, gravity: 4, drag: 1.2 });
+      for (let k = 0; k < 8; k++) setTimeout(() => this._firework(), 300 + k * 350);
+    } else if (rel <= -1) {
+      this.bigText(name, rel <= -2 ? 'epic' : 'great', who);
+      a.fanfare(rel <= -2); setTimeout(() => a.cheer(rel <= -2 ? 1 : 0.7), 150);
+      this.particles.emit(pin, 160, { colors: confetti, speed: 4, up: 7, life: 2.5, gravity: 4, drag: 1.2 });
+      if (rel <= -2) for (let k = 0; k < 4; k++) setTimeout(() => this._firework(), 300 + k * 400);
+    } else {
+      this.bigText(name, rel === 0 ? 'good' : 'meh', who);
+      a.cheer(rel === 0 ? 0.45 : 0.2);
+      this.particles.emit(pin, 50, { colors: confetti, speed: 2.5, up: 5, life: 2, gravity: 5, drag: 1 });
+    }
+    this.camMode = 'celebrate';
+    this.celebT = 0;
+    const ch = this.chars.get(pb.pid);
+    if (ch) setTimeout(() => ch.setState(rel <= 0 ? 'celebrate' : 'sad'), 300);
+    this.holdUntil = Math.max(this.holdUntil, performance.now() + 2600);
+  }
+
+  _firework() {
+    const f = this.field;
+    const p = new THREE.Vector3(f.pin.x + (Math.random() - 0.5) * 40, f.pin.y + 25 + Math.random() * 20, f.pin.z + (Math.random() - 0.5) * 40);
+    const hue = Math.random();
+    const cols = [new THREE.Color().setHSL(hue, 1, 0.6).getStyle(), new THREE.Color().setHSL((hue + 0.1) % 1, 1, 0.7).getStyle(), '#ffffff'];
+    this.fireworks.emit(p, 90, { colors: cols, speed: 14, up: 0.5, life: 1.6, gravity: 3, drag: 1.6, spread: 0 });
+    this.app.audio.firework();
+  }
+
+  _finishPlayback() {
+    const pb = this.playback;
+    this.playback = null;
+    this.app.audio.setRoll(0);
+    const fin = pb.shot.final;
+    const b = this.balls.get(pb.pid);
+    if (b) {
+      b.trail.visible = false;
+      if (fin.holed) b.mesh.visible = false;
+    }
+    if (!fin.holed && !fin.penalty) {
+      const d = Math.hypot(fin.pos[0] - this.field.pin.x, fin.pos[2] - this.field.pin.z);
+      if (d < 1.2 && pb.shot.club !== 'putter') this.app.audio.ooh();
+      else if (d < 0.8) this.app.audio.ooh();
+      const dist = Math.hypot(fin.pos[0] - pb.start.x, fin.pos[2] - pb.start.z);
+      if (pb.shot.club === 'driver' && dist > 250) { this.flash(`Monster drive! ${Math.round(dist)} m`, 'good'); this.app.audio.cheer(0.35); }
+      else if (pb.pid === this.myId && this.field.kind !== 'mini') this.flash(`${Math.round(dist)} m • ${SURFACES[fin.surface]?.label || fin.surface}`, '');
+      if (fin.surface === 'sand' && pb.pid === this.myId) this.flash('In the bunker!', 'bad');
+    }
+    const ch = this.chars.get(pb.pid);
+    if (ch && ch.state === 'swinging') ch.setState('idle');
+    if (this.camMode !== 'celebrate') this.holdUntil = Math.max(this.holdUntil, performance.now() + 500);
+  }
+
+  // ---------------------------------------------------------------- characters placement
+  _placeCharAtBall(ch, ball, yaw) {
+    const fx = -Math.cos(yaw), fz = Math.sin(yaw);
+    const off = ch.clubType === 'putter' ? 0.68 : ch.clubType === 'driver' ? 0.8 : 0.74;
+    const x = ball.x - fx * off, z = ball.z - fz * off;
+    ch.root.position.set(x, this.field.height(x, z), z);
+    ch.root.rotation.y = yaw - Math.PI / 2;
+  }
+
+  _updateCharacters(dt) {
+    if (!this.snap || !this.field) return;
+    const f = this.field;
+    const order = this.snap.order;
+    const teeDir = f.pointAt(1);
+    const waiting = order.filter((pid) => !this.snap.balls[pid]?.pos && this.turn !== pid && !this.snap.balls[pid]?.done);
+    order.forEach((pid) => {
+      const ch = this.chars.get(pid);
+      const sb = this.snap.balls[pid];
+      if (!ch || !sb) return;
+      ch.update(dt);
+      const pb = this.playback;
+      if (pb && pb.pid === pid) return; // swing in progress, stay put
+      if (this.turn === pid && this.snap.state === 'playing' && !sb.done && this.turnShotDone !== pid) {
+        const aim = pid === this.myId ? this.aim : this.remoteAim[pid] || { yaw: 0, club: 'driver', power: 0 };
+        if (pid !== this.myId) {
+          ch._yaw = ch._yaw == null ? aim.yaw : lerpAngle(ch._yaw, aim.yaw, damp(10, dt));
+        } else ch._yaw = aim.yaw;
+        ch.setClub(aim.club);
+        if (ch.state !== 'address' && ch.state !== 'swinging') ch.setState('address');
+        ch.setBackswing(aim.charging ? aim.power : 0);
+        this._placeCharAtBall(ch, this._ballPhysPos(pid), ch._yaw);
+        return;
+      }
+      ch._yaw = null;
+      if (ch.state === 'address') ch.setState('idle');
+      let x, z, face;
+      const mini = f.kind === 'mini';
+      if (sb.done) {
+        const idx = order.indexOf(pid);
+        const a = (idx / Math.max(1, order.length)) * Math.PI * 2 + 0.6;
+        const r = mini ? 2.6 : Math.max(f.hole.green ? f.hole.green[0] : 4, 6) + 2;
+        x = f.pin.x + Math.cos(a) * r; z = f.pin.z + Math.sin(a) * r;
+        face = Math.atan2(f.pin.x - x, f.pin.z - z);
+      } else if (!sb.pos) {
+        const k = waiting.indexOf(pid);
+        const lat = -((mini ? f.laneHalf + 1.4 : 4.5) + k * 1.4);
+        const back = mini ? -0.5 : 2.5;
+        x = f.tee.x - teeDir.dx * back + teeDir.nx * lat; z = f.tee.z - teeDir.dz * back + teeDir.nz * lat;
+        face = Math.atan2(f.tee.x - x, f.tee.z - z);
+      } else {
+        const bp = sb.pos;
+        const to = Math.atan2(f.pin.x - bp[0], f.pin.z - bp[2]);
+        const side = mini ? 0.7 : 1.6;
+        x = bp[0] + Math.cos(to) * side - Math.sin(to) * 0.6;
+        z = bp[2] - Math.sin(to) * side - Math.cos(to) * 0.6;
+        face = to;
+      }
+      // face direction: character local +z is forward
+      ch.root.position.set(x, f.height(x, z), z);
+      ch.root.rotation.y = face;
+    });
+  }
+
+  // ---------------------------------------------------------------- camera
+  _updateCamera(dt) {
+    const f = this.field;
+    if (!f) return;
+    const cam = this.camera;
+    const mini = f.kind === 'mini';
+    let desired = null, look = null, k = 4;
+    const pid = this.playback ? this.playback.pid : this.turn;
+    if (this.camMode === 'intro') {
+      this.introT += dt;
+      const u = Math.min(1, this.introT / this.introDur);
+      const e = u * u * (3 - 2 * u);
+      if (mini) {
+        const c = new THREE.Vector3((f.bounds.minX + f.bounds.maxX) / 2, 0, (f.bounds.minZ + f.bounds.maxZ) / 2);
+        const span = Math.max(f.bounds.maxX - f.bounds.minX, f.bounds.maxZ - f.bounds.minZ);
+        const a = -Math.PI / 2 + e * 1.2;
+        desired = c.clone().add(new THREE.Vector3(Math.cos(a) * span * 0.6, span * 0.75, Math.sin(a) * span * 0.6));
+        look = c;
+      } else {
+        const s = e * f.length;
+        const p = f.pointAt(Math.max(0, s - 40));
+        const ahead = f.pointAt(Math.min(f.length, s + 60));
+        desired = new THREE.Vector3(p.x, f.height(p.x, p.z) + 32 - e * 8, p.z);
+        look = new THREE.Vector3(ahead.x, f.height(ahead.x, ahead.z), ahead.z);
+        if (u > 0.85) look.lerp(new THREE.Vector3(f.pin.x, f.pin.y, f.pin.z), (u - 0.85) / 0.15);
+      }
+      k = this.introT < 0.05 ? 1000 : 6;
+      if (u >= 1 && performance.now() >= this.holdUntil - 50) this.camMode = 'aim';
+    } else if (this.camMode === 'celebrate') {
+      this.celebT += dt;
+      const r = mini ? 3 : 7;
+      const a = this.celebT * 0.5 + (this.celebA ??= Math.random() * 6);
+      desired = new THREE.Vector3(f.pin.x + Math.cos(a) * r, f.pin.y + (mini ? 1.8 : 3), f.pin.z + Math.sin(a) * r);
+      look = new THREE.Vector3(f.pin.x, f.pin.y + 0.5, f.pin.z);
+      k = 2.5;
+      if (this.celebT > 2.8 && !this.playback) { this.camMode = 'aim'; this.celebA = null; }
+    } else if (this.camMode === 'shot' && this.playback) {
+      const pb = this.playback;
+      this.flightCamT += dt;
+      const bp = pb.pos || pb.start;
+      const sh = pb.shot;
+      const yaw = sh.yaw;
+      const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const remaining = pb.endT - pb.t;
+      if (pb.greenCam && remaining < 2.6 && !pb.hidden) {
+        const fin = sh.final.pos;
+        const inc = new THREE.Vector3(fin[0] - pb.start.x, 0, fin[2] - pb.start.z).normalize();
+        const side = new THREE.Vector3(-inc.z, 0, inc.x);
+        desired = new THREE.Vector3(f.pin.x, f.pin.y, f.pin.z).addScaledVector(inc, 9).addScaledVector(side, 4).add(new THREE.Vector3(0, 3, 0));
+        look = bp.clone();
+        k = 2.2;
+      } else if (sh.club === 'putter' || mini) {
+        desired = bp.clone().addScaledVector(dir, -(mini ? 4.2 : 4.5) * this.zoom).add(new THREE.Vector3(0, (mini ? 2.8 : 2.2) * this.zoom, 0));
+        look = bp.clone().addScaledVector(dir, 2);
+        k = 3;
+      } else {
+        const hv = pb.vel ? new THREE.Vector3(pb.vel.x, 0, pb.vel.z) : dir.clone();
+        const hs = hv.length();
+        const fdir = hs > 2 ? hv.normalize() : dir;
+        const dist = 9 + Math.min(14, hs * 0.18);
+        desired = bp.clone().addScaledVector(fdir, -dist).add(new THREE.Vector3(0, 3.5 + Math.min(6, hs * 0.05), 0));
+        look = bp.clone();
+        k = this.flightCamT < 0.5 ? 0.6 : 2.6;
+      }
+    } else if (pid) {
+      // aiming (mine or spectating)
+      const aim = pid === this.myId ? this.aim : this.remoteAim[pid] || { yaw: 0, club: 'driver' };
+      this.camYawSmooth = lerpAngle(this.camYawSmooth ?? aim.yaw, aim.yaw, damp(12, dt));
+      const yaw = this.camYawSmooth;
+      const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const bp = this._ballPhysPos(pid);
+      const putt = aim.club === 'putter';
+      if (this.overview && !mini) {
+        const d = putt ? 12 : Math.min(CLUB_RANGE[aim.club] * 0.75, Math.hypot(f.pin.x - bp.x, f.pin.z - bp.z));
+        const c = bp.clone().addScaledVector(dir, d);
+        c.y = f.height(c.x, c.z);
+        desired = c.clone().addScaledVector(dir, -d * 0.55).add(new THREE.Vector3(0, putt ? 14 : d * 0.75 + 20, 0));
+        look = c;
+        k = 3;
+      } else if (this.overview && mini) {
+        const c = new THREE.Vector3((f.bounds.minX + f.bounds.maxX) / 2, 0, (f.bounds.minZ + f.bounds.maxZ) / 2);
+        desired = c.clone().add(new THREE.Vector3(0, 16, -4));
+        look = c;
+      } else {
+        const z = this.zoom * (this.aim.charging && pid === this.myId ? 0.92 : 1);
+        const back = (mini ? 5.2 : putt ? 4.6 : 6.5) * z;
+        const up = (mini ? 3.0 : putt ? 2.0 : 2.4) * z;
+        desired = bp.clone().addScaledVector(dir, -back).add(new THREE.Vector3(0, up, 0));
+        look = bp.clone().addScaledVector(dir, mini ? 2.5 : putt ? 3 : 10).add(new THREE.Vector3(0, mini ? 0 : 1.0, 0));
+        k = 6;
+      }
+    } else {
+      // idle: look at the hole from the tee
+      const p = f.pointAt(0);
+      desired = new THREE.Vector3(f.tee.x - p.dx * 8, f.tee.y + 4, f.tee.z - p.dz * 8);
+      look = new THREE.Vector3(f.pin.x, f.pin.y, f.pin.z);
+      k = 2;
+    }
+    const a = Math.min(1, damp(k, dt));
+    this.camPos.lerp(desired, a);
+    this.camLook.lerp(look, Math.min(1, damp(k * 1.4, dt)));
+    const minY = f.height(this.camPos.x, this.camPos.z) + (mini ? 0.5 : 1.0);
+    if (this.camPos.y < minY) this.camPos.y = minY;
+    cam.position.copy(this.camPos);
+    if (this.shake > 0) {
+      this.shake = Math.max(0, this.shake - dt);
+      cam.position.x += (Math.random() - 0.5) * this.shake * 0.6;
+      cam.position.y += (Math.random() - 0.5) * this.shake * 0.6;
+    }
+    cam.lookAt(this.camLook);
+    const fp = this.playback?.pos || (pid ? this._ballPhysPos(pid) : new THREE.Vector3(f.tee.x, f.tee.y, f.tee.z));
+    this.world.setFocus(fp.x, fp.y, fp.z);
+  }
+
+  // ---------------------------------------------------------------- per-frame
+  update(dt) {
+    this._pump();
+    if (!this.field) return;
+    const mine = this.isMyTurn();
+    // aim input
+    if (mine && !this.paused) {
+      const rate = (this.field.kind === 'mini' ? 0.9 : 1.1) * this.app.settings.sensitivity * (this.keys.ShiftLeft || this.keys.ShiftRight ? 0.2 : 1);
+      if (!this.aim.charging) {
+        if (this.keys.KeyA || this.keys.ArrowLeft) this.aim.yaw += rate * dt;
+        if (this.keys.KeyD || this.keys.ArrowRight) this.aim.yaw -= rate * dt;
+      }
+      if (this.aim.charging) {
+        this.aim.phase += dt / 1.15;
+        if (this.aim.phase >= 2) this.aim.phase -= 2;
+        this.aim.power = this.aim.phase < 1 ? this.aim.phase : 2 - this.aim.phase;
+      }
+      const now = performance.now();
+      if (this.net.online && now - this.lastAimSent > 110) {
+        this.lastAimSent = now;
+        this.net.send({ t: 'aim', yaw: Math.round(this.aim.yaw * 1000) / 1000, club: this.aim.club, power: Math.round(this.aim.power * 100) / 100, charging: this.aim.charging, spin: this.aim.spin });
+      }
+    } else if (this.aim.charging && !this.paused) {
+      this.aim.charging = false;
+    }
+    this._updatePlayback(dt);
+    this._updateCharacters(dt);
+    this._updateAimVisuals(mine);
+    this._updateCamera(dt);
+    this.particles.update(dt);
+    this.fireworks.update(dt);
+    // emotes
+    const now = performance.now();
+    this.emotes = this.emotes.filter((e) => {
+      const age = (now - e.t) / 1000;
+      e.sprite.position.y = 2.9 + age * 0.3;
+      e.sprite.material.opacity = Math.min(1, 3 - age);
+      if (age > 3) { e.sprite.parent?.remove(e.sprite); return false; }
+      return true;
+    });
+    // HUD per-frame
+    this._updateHudFrame();
+    if (!this._mmT || now - this._mmT > 120) { this._mmT = now; this._drawMinimap(); }
+    const obsTime = this.playback && this.playback.shot.t0 ? this.playback.shot.t0 + (this.playback.t - (this.playback.shot.windup || WINDUP)) : this.net.serverNow() / 1000;
+    return obsTime;
+  }
+
+  _updateAimVisuals(mine) {
+    const show = mine && this.app.settings.aimGuide && !this.overview;
+    if (!show) { this.arc.visible = this.landRing.visible = false; return; }
+    const f = this.field;
+    const pos = this._ballPhysPos(this.myId);
+    const club = this.aim.club;
+    const power = this.aim.charging ? Math.max(0.02, this.aim.power) : 1;
+    const arr = this.arcGeo.attributes.position.array;
+    const dir = new THREE.Vector3(Math.sin(this.aim.yaw), 0, Math.cos(this.aim.yaw));
+    let n = 0;
+    if (club === 'putter') {
+      const surf = f.surface(pos.x, pos.z);
+      const est = estimatePutt(this.aim.charging ? this.aim.power : 0.25, surf === 'green' || surf === 'fringe' || surf === 'carpet' ? surf : 'fairway', f.kind === 'mini');
+      const len = Math.min(est, f.kind === 'mini' ? 30 : 40);
+      const N = 48;
+      for (let i = 0; i < N; i++) {
+        const d = (i / (N - 1)) * len;
+        const x = pos.x + dir.x * d, z = pos.z + dir.z * d;
+        arr[n++] = x; arr[n++] = f.height(x, z) + 0.06; arr[n++] = z;
+      }
+      this.landRing.visible = false;
+      this.estText = `≈ ${est.toFixed(1)} m roll`;
+    } else {
+      const res = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club, power, spin: this.aim.spin, preview: true });
+      const a = res.arc;
+      const cnt = Math.min(48, a.length / 3);
+      const step = a.length / 3 / Math.max(1, cnt);
+      for (let i = 0; i < cnt; i++) {
+        const j = Math.floor(i * step) * 3;
+        arr[n++] = a[j]; arr[n++] = a[j + 1]; arr[n++] = a[j + 2];
+      }
+      const L = res.land;
+      this.landRing.position.set(L[0], L[1] + 0.08, L[2]);
+      const carry = Math.hypot(L[0] - pos.x, L[2] - pos.z);
+      const s = Math.max(1.2, carry * 0.03) * (1 + Math.sin(performance.now() / 200) * 0.06);
+      this.landRing.scale.setScalar(s);
+      this.landRing.visible = true;
+      this.estText = `Carry ≈ ${Math.round(carry)} m`;
+    }
+    this.arcGeo.setDrawRange(0, n / 3);
+    this.arcGeo.attributes.position.needsUpdate = true;
+    this.arc.visible = true;
+  }
+
+  // ---------------------------------------------------------------- HUD
+  banner(text, cls) {
+    const el = $('hud-turn');
+    el.textContent = text;
+    el.className = 'hud-turn show ' + (cls || '');
+    clearTimeout(this._bannerT);
+    this._bannerT = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  flash(text, cls) {
+    const box = $('hud-flash');
+    const d = document.createElement('div');
+    d.className = 'flash ' + (cls || '');
+    d.textContent = text;
+    box.appendChild(d);
+    setTimeout(() => d.remove(), 3200);
+  }
+
+  bigText(text, cls, who = '') {
+    const el = $('hud-big');
+    el.innerHTML = `<div class="who">${escapeHtml(who.replace(/: $/, ''))}</div><div class="txt">${escapeHtml(text)}</div>`;
+    el.className = 'hud-big show ' + cls;
+    clearTimeout(this._bigT);
+    this._bigT = setTimeout(() => (el.className = 'hud-big'), 2600);
+  }
+
+  addChat(m) {
+    const log = $('hud-chat-log');
+    const d = document.createElement('div');
+    d.className = 'chat-line' + (m.system ? ' sys' : '');
+    if (m.system) d.textContent = m.text;
+    else d.innerHTML = `<b style="color:${this.playerColor(m.playerId)}">${escapeHtml(m.name)}</b> ${escapeHtml(m.text)}`;
+    log.appendChild(d);
+    while (log.children.length > 8) log.firstChild.remove();
+    setTimeout(() => d.classList.add('fade'), 9000);
+  }
+
+  sendEmote(em) {
+    const now = performance.now();
+    if (this._lastEmote && now - this._lastEmote < 900) return;
+    this._lastEmote = now;
+    this.net.send({ t: 'emote', emote: em });
+    if (!this.net.online) this.showEmote(this.myId, em);
+  }
+
+  showEmote(pid, em) {
+    const ch = this.chars.get(pid);
+    if (!ch) return;
+    const sp = makeTextSprite(em, { bg: 'rgba(255,255,255,0.92)', size: 56, scale: 0.06 });
+    sp.position.y = 2.9;
+    ch.root.add(sp);
+    this.emotes.push({ sprite: sp, t: performance.now() });
+    this.app.audio.click();
+  }
+
+  _refreshHud() {
+    if (!this.snap || !this.field) return;
+    const s = this.snap, f = this.field;
+    $('hud-hole').textContent = `Hole ${s.holeNum + 1}/${s.schedule.length}`;
+    $('hud-course').textContent = `${this.course.name} — ${f.hole.name}`;
+    $('hud-par').textContent = `Par ${s.par}`;
+    const me = s.balls[this.myId];
+    $('hud-stroke').textContent = me ? (me.holed ? `Holed in ${me.strokes}` : `Stroke ${me.strokes + 1}`) : 'Spectating';
+    // wind
+    const ws = Math.hypot(s.wind.x, s.wind.z);
+    $('hud-wind-speed').textContent = f.kind === 'mini' ? '—' : `${ws.toFixed(1)} m/s`;
+    // clubs
+    document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => {
+      el.classList.toggle('active', el.dataset.club === (this.isMyTurn() || this.turn === this.myId ? this.aim.club : this.remoteAim[this.turn]?.club));
+      el.classList.toggle('disabled', f.kind === 'mini' && el.dataset.club !== 'putter');
+    });
+    const spinNames = { '-1': 'Topspin', 0: 'Normal', 1: 'Backspin' };
+    $('hud-spin').textContent = `Spin: ${spinNames[this.aim.spin]}`;
+    // leaderboard
+    const rows = s.order.map((pid) => {
+      let tot = 0, par = 0;
+      s.scores[pid]?.forEach((sc, i) => { if (sc != null) { tot += sc; const e = s.schedule[i]; par += COURSE_MAP[e.courseId].holes[e.hole].par; } });
+      const b = s.balls[pid];
+      const curRel = b ? (b.done ? 0 : 0) : 0;
+      return { pid, toPar: tot - par + curRel, strokes: b?.strokes || 0, holed: b?.holed, done: b?.done, total: tot };
+    });
+    rows.sort((a, b) => a.toPar - b.toPar);
+    $('hud-board').innerHTML = rows.map((r) => {
+      const p = s.players.find((q) => q.id === r.pid);
+      const turn = s.turn === r.pid;
+      return `<div class="row ${turn ? 'turn' : ''} ${r.pid === this.myId ? 'me' : ''} ${p && !p.connected ? 'dc' : ''}">
+        <span class="dot" style="background:${this.playerColor(r.pid)}"></span>
+        <span class="nm">${escapeHtml(p?.name || '?')}</span>
+        <span class="hs">${r.holed ? '⛳ ' + r.strokes : r.done ? '✖ ' + r.strokes : r.strokes ? r.strokes : '–'}</span>
+        <span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`;
+    }).join('');
+    $('hud-practice').classList.toggle('hidden', s.mode !== 'practice');
+  }
+
+  _updateHudFrame() {
+    const s = this.snap;
+    if (!s || !this.field) return;
+    const mine = this.isMyTurn();
+    const pid = this.turn;
+    const f = this.field;
+    const aim = pid === this.myId ? this.aim : this.remoteAim[pid];
+    const showMeter = !!(aim && pid && s.state === 'playing' && !this.playback);
+    const pm = $('hud-power');
+    pm.classList.toggle('hidden', !showMeter);
+    if (showMeter) {
+      $('hud-power-fill').style.width = `${(aim.power || 0) * 100}%`;
+      $('hud-power-pct').textContent = `${Math.round((aim.power || 0) * 100)}%`;
+      pm.classList.toggle('mine', mine);
+    }
+    $('hud-shot').classList.toggle('dim', !mine);
+    // distance to pin & lie
+    if (pid) {
+      const bp = this._ballPhysPos(pid);
+      const d = Math.hypot(f.pin.x - bp.x, f.pin.z - bp.z);
+      const elev = f.pin.y - bp.y;
+      $('hud-topin').textContent = `${d < 10 ? d.toFixed(1) : Math.round(d)} m to pin${Math.abs(elev) > 1.5 && f.kind !== 'mini' ? ` (${elev > 0 ? '▲' : '▼'}${Math.abs(Math.round(elev))} m)` : ''}`;
+      const surf = s.balls[pid]?.pos ? f.surface(bp.x, bp.z) : 'tee';
+      const S = SURFACES[surf];
+      const club = aim?.club || 'driver';
+      $('hud-lie').textContent = `Lie: ${S?.label || surf}${S && S.lie < 1 && club !== 'putter' ? ` (${Math.round(S.lie * 100)}% power)` : ''}`;
+      $('hud-est').textContent = mine ? this.estText || '' : `${this.playerName(pid)}: ${CLUBS[club]?.name || ''}`;
+    }
+    // shot clock
+    const clk = $('hud-clock');
+    if (s.turnEndsAt && !this.playback && s.state === 'playing') {
+      const rem = Math.max(0, (s.turnEndsAt - this.net.serverNow()) / 1000);
+      clk.classList.remove('hidden');
+      clk.textContent = `⏱ ${Math.ceil(rem)}`;
+      clk.classList.toggle('urgent', rem < 10);
+      if (mine && rem < 5.5 && Math.ceil(rem) !== this._lastTick) { this._lastTick = Math.ceil(rem); this.app.audio.tick(); }
+    } else clk.classList.add('hidden');
+    // wind arrow relative to camera
+    const cd = new THREE.Vector3();
+    this.camera.getWorldDirection(cd);
+    const camYaw = Math.atan2(cd.x, cd.z);
+    const wy = Math.atan2(s.wind.x, s.wind.z);
+    $('hud-wind-arrow').style.transform = `rotate(${(-(wy - camYaw) * 180) / Math.PI}deg)`;
+    document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => el.classList.toggle('active', el.dataset.club === (aim?.club || '')));
+  }
+
+  _buildMinimap() {
+    const f = this.field;
+    const cv = $('minimap');
+    const W = cv.width, H = cv.height;
+    const phi = Math.atan2(f.pin.x - f.tee.x, f.pin.z - f.tee.z);
+    const d = { x: Math.sin(phi), z: Math.cos(phi) }, r = { x: -Math.cos(phi), z: Math.sin(phi) };
+    const pts = f.path.map(([x, z]) => [x, z]);
+    if (f.circles) for (const c of f.circles) pts.push([c[0] + c[2], c[1]], [c[0] - c[2], c[1]], [c[0], c[1] + c[2]], [c[0], c[1] - c[2]]);
+    let minA = Infinity, maxA = -Infinity, minL = Infinity, maxL = -Infinity;
+    for (const [x, z] of pts) {
+      const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z, l = (x - f.tee.x) * r.x + (z - f.tee.z) * r.z;
+      minA = Math.min(minA, a); maxA = Math.max(maxA, a); minL = Math.min(minL, l); maxL = Math.max(maxL, l);
+    }
+    const marg = f.kind === 'mini' ? 2.5 : 40;
+    minA -= marg; maxA += marg; minL -= marg; maxL += marg;
+    const scale = Math.min((H - 10) / (maxA - minA), (W - 10) / (maxL - minL));
+    const cA = (minA + maxA) / 2, cL = (minL + maxL) / 2;
+    this.mm = {
+      toMap: (x, z) => {
+        const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z, l = (x - f.tee.x) * r.x + (z - f.tee.z) * r.z;
+        return [W / 2 + (l - cL) * scale, H / 2 - (a - cA) * scale];
+      },
+      fromMap: (u, v) => {
+        const l = (u - W / 2) / scale + cL, a = -(v - H / 2) / scale + cA;
+        return [f.tee.x + d.x * a + r.x * l, f.tee.z + d.z * a + r.z * l];
+      },
+    };
+    const bg = document.createElement('canvas');
+    bg.width = W; bg.height = H;
+    const g = bg.getContext('2d');
+    const c = this.course.colors;
+    const colorOf = {
+      green: c.green, fringe: c.green, fairway: c.fairway, tee: c.tee, rough: c.rough, sand: c.sand, beach: c.beach, water: this.course.water.shallow,
+      deep: c.deep, waste: c.deep, ob: '#2a2f38', carpet: c.carpet || c.fairway, wall: c.ground || '#6abf4b',
+    };
+    const step = 3;
+    for (let v = 0; v < H; v += step) for (let u = 0; u < W; u += step) {
+      const [x, z] = this.mm.fromMap(u + step / 2, v + step / 2);
+      g.fillStyle = colorOf[f.surface(x, z)] || '#333';
+      g.fillRect(u, v, step, step);
+    }
+    this.mmBg = bg;
+  }
+
+  _drawMinimap() {
+    if (!this.mmBg || !this.snap) return;
+    const cv = $('minimap');
+    const g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(this.mmBg, 0, 0);
+    const f = this.field;
+    // aim line
+    const pid = this.turn;
+    if (pid && !this.playback) {
+      const aim = pid === this.myId ? this.aim : this.remoteAim[pid];
+      if (aim) {
+        const bp = this._ballPhysPos(pid);
+        const len = CLUB_RANGE[aim.club] * (aim.charging ? Math.max(0.1, aim.power) : 1);
+        const [u0, v0] = this.mm.toMap(bp.x, bp.z);
+        const [u1, v1] = this.mm.toMap(bp.x + Math.sin(aim.yaw) * len, bp.z + Math.cos(aim.yaw) * len);
+        g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([4, 3]); g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke(); g.setLineDash([]);
+      }
+    }
+    // pin
+    const [pu, pv] = this.mm.toMap(f.pin.x, f.pin.z);
+    g.fillStyle = '#fff'; g.fillRect(pu - 1, pv - 10, 2, 10);
+    g.fillStyle = '#e8323c'; g.beginPath(); g.moveTo(pu + 1, pv - 10); g.lineTo(pu + 8, pv - 7); g.lineTo(pu + 1, pv - 4); g.fill();
+    // balls
+    for (const id of this.snap.order) {
+      const sb = this.snap.balls[id];
+      if (!sb || sb.holed) continue;
+      let p;
+      if (this.playback && this.playback.pid === id && this.playback.pos) p = this.playback.pos;
+      else if (sb.pos) p = v3(sb.pos);
+      else if (this.turn === id) p = new THREE.Vector3(f.tee.x, 0, f.tee.z);
+      else continue;
+      const [u, v] = this.mm.toMap(p.x, p.z);
+      g.fillStyle = this.playerColor(id);
+      g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+      g.beginPath(); g.arc(u, v, id === this.turn ? 4.5 : 3.5, 0, 7); g.fill(); g.stroke();
+    }
+  }
+
+  _showHoleSummary() {
+    const s = this.snap;
+    const el = $('hole-summary');
+    const rows = s.order.map((pid) => ({ pid, sc: s.scores[pid][s.holeNum] })).sort((a, b) => a.sc - b.sc);
+    const next = s.holeNum + 1 < s.schedule.length;
+    el.innerHTML = `<h2>Hole ${s.holeNum + 1} complete</h2><div class="hs-sub">Par ${s.par}</div>` + rows.map((r) => {
+      const p = s.players.find((q) => q.id === r.pid);
+      const b = s.balls[r.pid];
+      const label = b && !b.holed ? 'Picked up' : scoreName(r.sc, s.par);
+      const rel = r.sc - s.par;
+      return `<div class="hs-row ${r.pid === this.myId ? 'me' : ''}"><span class="dot" style="background:${this.playerColor(r.pid)}"></span><span class="nm">${escapeHtml(p?.name || '?')}</span><span class="lbl ${rel < 0 ? 'neg' : rel > 0 ? 'pos' : ''}">${label}</span><span class="sc">${r.sc}</span></div>`;
+    }).join('') + `<div class="hs-next">${next ? 'Next hole starting…' : 'Final results coming up…'}</div>`;
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 6600);
+  }
+
+  showScorecard(show) {
+    const el = $('scorecard');
+    if (!show || !this.snap) { el.classList.add('hidden'); return; }
+    el.innerHTML = renderScorecard(this.snap, this.myId, (pid) => this.playerColor(pid));
+    el.classList.remove('hidden');
+  }
+
+  _teardownHud() {
+    $('hud').classList.add('hidden');
+    $('hole-summary').classList.add('hidden');
+    $('scorecard').classList.add('hidden');
+  }
+
+  dispose() {
+    this.finished = true;
+    for (const u of this.unsubs) u();
+    const canvas = this.app.renderer.domElement;
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerUp);
+    canvas.removeEventListener('wheel', this.onWheel);
+    canvas.removeEventListener('contextmenu', this.onContext);
+    for (const [el, fn] of this.hudClicks) el.removeEventListener('click', fn);
+    $('hud-chat-input').removeEventListener('keydown', this.onChatKey);
+    for (const [, c] of this.chars) c.dispose();
+    for (const [, b] of this.balls) { b.mesh.parent?.remove(b.mesh); b.trail.parent?.remove(b.trail); }
+    this.scene.remove(this.arc, this.landRing);
+    this.particles.dispose();
+    this.fireworks.dispose();
+    this.app.audio.setRoll(0);
+    this._teardownHud();
+  }
+}
+
+export function renderScorecard(snap, myId, colorOf) {
+  const sched = snap.schedule;
+  const pars = sched.map((e) => COURSE_MAP[e.courseId].holes[e.hole].par);
+  const head = `<tr><th>Hole</th>${sched.map((_, i) => `<th class="${i === snap.holeNum ? 'cur' : ''}">${i + 1}</th>`).join('')}<th>Tot</th><th>±</th></tr>`;
+  const parRow = `<tr class="par"><td>Par</td>${pars.map((p) => `<td>${p}</td>`).join('')}<td>${pars.reduce((a, b) => a + b, 0)}</td><td></td></tr>`;
+  const rows = snap.order.map((pid) => {
+    const p = snap.players.find((q) => q.id === pid);
+    let tot = 0, par = 0;
+    const cells = sched.map((_, i) => {
+      const sc = snap.scores[pid]?.[i];
+      if (sc == null) return `<td class="${i === snap.holeNum ? 'cur' : ''}">${i === snap.holeNum && snap.balls[pid] ? `<i>${snap.balls[pid].strokes || ''}</i>` : ''}</td>`;
+      tot += sc; par += pars[i];
+      const d = sc - pars[i];
+      const cls = sc === 1 ? 'ace' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : 'dbl';
+      return `<td><span class="sc ${cls}">${sc}</span></td>`;
+    }).join('');
+    const tp = tot - par;
+    return `<tr class="${pid === myId ? 'me' : ''}"><td class="nm"><span class="dot" style="background:${colorOf(pid)}"></span>${escapeHtml(p?.name || 'Player')}</td>${cells}<td><b>${tot || '-'}</b></td><td class="${tp < 0 ? 'neg' : tp > 0 ? 'pos' : ''}">${fmtToPar(tp)}</td></tr>`;
+  }).join('');
+  const cname = [...new Set(sched.map((e) => COURSE_MAP[e.courseId].name))].join(' • ');
+  return `<div class="sc-card"><div class="sc-title">Scorecard <small>${escapeHtml(cname)}</small></div><div class="sc-scroll"><table>${head}${parRow}${rows}</table></div><div class="sc-legend"><span class="sc ace">1</span> Ace <span class="sc eagle">2</span> Eagle <span class="sc birdie">3</span> Birdie <span class="sc bogey">5</span> Bogey</div></div>`;
+}
+
+export function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function lerpAngle(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}

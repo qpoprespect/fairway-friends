@@ -1,0 +1,16 @@
+{
+  "name": "golf-party",
+  "version": "1.0.0",
+  "description": "Fairway Friends - a 3D multiplayer golf game you play with friends in the browser",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node tools/sim-test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "three": "0.170.0",
+    "ws": "8.18.0"
+  }
+}

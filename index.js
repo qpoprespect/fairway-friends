@@ -1,0 +1,191 @@
+// Fairway Friends game server: serves the web client and hosts multiplayer rooms over WebSockets.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { Room, makeCode, sanitizeName, cleanSettings } from '../shared/room.js';
+import { GOLF_COURSE_IDS } from '../shared/courses.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const PORT = +process.env.PORT || 3000;
+
+const STATIC = [
+  ['/vendor/three/', path.join(ROOT, 'node_modules/three/build/')],
+  ['/vendor/three-addons/', path.join(ROOT, 'node_modules/three/examples/jsm/')],
+  ['/shared/', path.join(ROOT, 'shared/')],
+  ['/', path.join(ROOT, 'public/')],
+];
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+
+const server = http.createServer((req, res) => {
+  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: clients.size })); return; }
+  for (const [prefix, dir] of STATIC) {
+    if (!url.startsWith(prefix)) continue;
+    let rel = url.slice(prefix.length) || 'index.html';
+    const file = path.resolve(dir, rel);
+    if (!file.startsWith(dir)) break;
+    fs.stat(file, (err, st) => {
+      if (err || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
+      res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': prefix.startsWith('/vendor') ? 'public, max-age=86400' : 'no-cache' });
+      fs.createReadStream(file).pipe(res);
+    });
+    return;
+  }
+  res.writeHead(404); res.end('Not found');
+});
+
+// ------------------------------------------------------------------ rooms & clients
+const rooms = new Map(); // code -> Room
+const clients = new Map(); // playerId -> { ws, token, name, cosmetics, roomCode, dropTimer }
+const tokens = new Map(); // token -> playerId
+
+function send(playerId, msg) {
+  const c = clients.get(playerId);
+  if (c && c.ws && c.ws.readyState === 1) c.ws.send(JSON.stringify(msg));
+}
+
+function createRoom(isPublic, settings) {
+  let code;
+  do code = makeCode(); while (rooms.has(code));
+  const room = new Room({ code, isPublic, send, settings: cleanSettings(settings || {}) });
+  rooms.set(code, room);
+  return room;
+}
+
+function leaveRoom(pid) {
+  const c = clients.get(pid);
+  if (!c || !c.roomCode) return;
+  const room = rooms.get(c.roomCode);
+  c.roomCode = null;
+  if (!room) return;
+  room.removePlayer(pid);
+  if (room.players.size === 0) { room.destroy(); rooms.delete(room.code); }
+}
+
+function joinRoom(pid, room) {
+  const c = clients.get(pid);
+  if (c.roomCode) leaveRoom(pid);
+  const err = room.addPlayer(pid, c.name, c.cosmetics);
+  if (err) { send(pid, { t: 'error', message: err }); if (room.players.size === 0) { room.destroy(); rooms.delete(room.code); } return false; }
+  c.roomCode = room.code;
+  return true;
+}
+
+const wss = new WebSocketServer({ server, maxPayload: 512 * 1024 });
+
+wss.on('connection', (ws) => {
+  let pid = null;
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', (data) => {
+    let msg;
+    try { msg = JSON.parse(data.toString()); } catch { return; }
+    if (!msg || typeof msg.t !== 'string') return;
+
+    if (msg.t === 'ping') { ws.send(JSON.stringify({ t: 'pong', c: msg.c, s: Date.now() })); return; }
+
+    if (msg.t === 'hello') {
+      // resume an existing identity (reconnect) if the token is known
+      const known = msg.token && tokens.get(msg.token);
+      if (known && clients.has(known)) {
+        pid = known;
+        const c = clients.get(pid);
+        if (c.ws && c.ws !== ws) try { c.ws.close(); } catch {}
+        c.ws = ws;
+        clearTimeout(c.dropTimer);
+        c.name = sanitizeName(msg.name || c.name);
+        c.cosmetics = msg.cosmetics || c.cosmetics;
+        ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token: c.token, serverTime: Date.now(), resumed: !!c.roomCode }));
+        const room = c.roomCode && rooms.get(c.roomCode);
+        if (room && room.players.has(pid)) {
+          room.setConnected(pid, true);
+          send(pid, { t: 'room', room: room.lobbySnapshot() });
+        } else c.roomCode = null;
+        return;
+      }
+      pid = 'p' + crypto.randomBytes(5).toString('hex');
+      const token = crypto.randomBytes(16).toString('hex');
+      clients.set(pid, { ws, token, name: sanitizeName(msg.name), cosmetics: msg.cosmetics || {}, roomCode: null, dropTimer: null });
+      tokens.set(token, pid);
+      ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token, serverTime: Date.now() }));
+      return;
+    }
+    if (!pid) return;
+    const c = clients.get(pid);
+    if (!c) return;
+
+    switch (msg.t) {
+      case 'create': {
+        const room = createRoom(false, msg.settings);
+        joinRoom(pid, room);
+        break;
+      }
+      case 'join': {
+        const code = String(msg.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const room = rooms.get(code);
+        if (!room) { send(pid, { t: 'error', message: `No lobby found with code ${code || '(empty)'}.` }); break; }
+        if (c.roomCode === code) { send(pid, { t: 'room', room: room.lobbySnapshot() }); break; }
+        joinRoom(pid, room);
+        break;
+      }
+      case 'quick': {
+        let room = [...rooms.values()].find((r) => r.isPublic && r.state === 'lobby' && r.players.size < 8);
+        if (!room) room = createRoom(true, { mode: 'quick', courseId: GOLF_COURSE_IDS[Math.floor(Math.random() * GOLF_COURSE_IDS.length)], holes: 'short', shotClock: 45 });
+        joinRoom(pid, room);
+        break;
+      }
+      case 'leave':
+        leaveRoom(pid);
+        send(pid, { t: 'left' });
+        break;
+      case 'profile':
+        c.name = sanitizeName(msg.name || c.name);
+        c.cosmetics = msg.cosmetics || c.cosmetics;
+        if (c.roomCode) rooms.get(c.roomCode)?.handle(pid, msg);
+        break;
+      default: {
+        const room = c.roomCode && rooms.get(c.roomCode);
+        if (room) {
+          try { room.handle(pid, msg); } catch (e) { console.error('room error', e); }
+        }
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    if (!pid) return;
+    const c = clients.get(pid);
+    if (!c || c.ws !== ws) return;
+    c.ws = null;
+    const room = c.roomCode && rooms.get(c.roomCode);
+    if (room) room.setConnected(pid, false);
+    // keep identity around for reconnects
+    c.dropTimer = setTimeout(() => {
+      leaveRoom(pid);
+      clients.delete(pid);
+      tokens.delete(c.token);
+    }, room && room.state !== 'lobby' ? 120000 : 15000);
+  });
+});
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    try { ws.ping(); } catch {}
+  }
+}, 10000);
+
+server.listen(PORT, () => {
+  const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
+  console.log('\n  ⛳  Fairway Friends server running');
+  console.log(`     Local:    http://localhost:${PORT}`);
+  for (const ip of ips) console.log(`     Network:  http://${ip}:${PORT}   (share with friends on your network)`);
+  console.log('\n  To play over the internet, expose this port (port-forward, or a tunnel such as `cloudflared tunnel --url http://localhost:' + PORT + '`) or deploy to any Node host.\n');
+});

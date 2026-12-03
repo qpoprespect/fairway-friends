@@ -1,0 +1,129 @@
+# ⛳ Fairway Friends
+
+A 3D multiplayer golf game for the browser. Create a private lobby, send the room code to friends, and play turn by turn with 2–8 players on five themed golf courses and a mini golf park.
+
+- **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
+- **Modes:** Quick Match (public matchmaking), Play With Friends (private room code), Tournament (holes from every course), Practice (solo, no clock, reset/skip) and Mini Golf.
+- **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties. Live leaderboard, scorecard and hole-out celebrations.
+- **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
+- **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
+
+## Requirements
+
+- **Node.js 18 or newer** (https://nodejs.org)
+- A desktop browser with WebGL 2: Chrome, Edge, Firefox or Safari
+- Keyboard and mouse
+
+## Run it
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Then open **http://localhost:3000**. The server prints its addresses at startup:
+
+```
+  ⛳  Fairway Friends server running
+     Local:    http://localhost:3000
+     Network:  http://192.168.1.23:3000   (share with friends on your network)
+```
+
+To use a different port, set the `PORT` variable, for example `PORT=8080 npm start`.
+
+## Playing with friends
+
+One person runs the server. Everyone else just opens a URL in their browser; nobody else needs to install anything.
+
+### Same Wi-Fi / LAN
+Friends open the **Network** URL the server printed, for example `http://192.168.1.23:3000`. If they can't connect, allow Node through your firewall.
+
+### Over the internet
+Choose one of these options:
+
+1. **Tunnel (easiest, no router setup).** Using Cloudflare's free quick tunnel:
+   ```bash
+   cloudflared tunnel --url http://localhost:3000
+   ```
+   It prints a `https://….trycloudflare.com` URL; send that to your friends. `ngrok http 3000` also works. WebSockets go through both.
+2. **Port forwarding.** Forward TCP port 3000 on your router to your computer, and have friends open `http://YOUR_PUBLIC_IP:3000`.
+3. **Host it on Render (free, best for Chromebooks).** Nobody installs anything; everyone just opens the site's link.
+   1. Create a free GitHub account and a new repository. Use **uploading an existing file** to drag in the *contents* of this folder (`package.json` must sit at the top level), then commit.
+   2. Sign up at render.com with GitHub. Choose **New → Blueprint**, pick the repository, and click **Apply**. The included `render.yaml` configures everything. If you'd rather set it up by hand, use **New → Web Service** with build command `npm install`, start command `npm start` and the Free plan.
+   3. When the service shows **Live**, share its `https://….onrender.com` link. Free services sleep after about 15 idle minutes, so the first visit after that takes 30–60 seconds to wake.
+4. **Other hosts.** Any Node host works (Render, Railway, Fly.io, a VPS). The start command is `npm start`, and the server listens on `$PORT`. A `Dockerfile` is included:
+   ```bash
+   docker build -t fairway-friends .
+   ```
+   ```bash
+   docker run -p 3000:3000 fairway-friends
+   ```
+
+### In the game
+1. **Play → Play With Friends → Create Lobby.** You get a 5-character room code. Use **Copy code** or **Copy invite link**.
+2. Friends choose **Join Lobby** and type the code, or simply open the invite link.
+3. The host picks the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
+4. Players take turns. Everyone tees off first, then whoever is farthest from the pin plays next. Everyone sees every ball, golfer, shot and score in real time.
+
+**Quick Match** puts you in a public room with whoever else is searching. It starts automatically 20 seconds after a second player joins.
+
+## Controls
+
+| Action | Input |
+|---|---|
+| Swing | Hold **Space** or **left mouse**, release to hit (the power meter swings back and forth) |
+| Aim | **A / D** or **← / →**, or drag with the right mouse button (hold **Shift** for fine aim) |
+| Change club | **Q / E**, or **1–4** |
+| Spin (backspin / topspin) | **W / S** |
+| Overview camera | **V** |
+| Zoom | Mouse wheel |
+| Scorecard | **Tab** |
+| Chat | **Enter** |
+| Emotes | **5–9**, or the buttons on the right |
+| Pause / menu | **Esc** |
+| Practice only | **R** resets your ball to the tee, **N** skips to the next hole |
+
+Tips: the dotted guide shows the predicted flight. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
+
+## How it works
+
+```
+server/index.js     HTTP static server + WebSocket hub (rooms, reconnects, quick match)
+shared/             Code used by both the server and the browser
+  room.js           Authoritative match logic: lobby, turns, shot clock, strokes, penalties, standings
+  physics.js        Deterministic ball simulation (240 Hz) for every club and surface
+  field.js          Analytic hole terrain: heights, surfaces, ponds, trees, mini golf walls and obstacles
+  courses.js        Course and hole definitions
+public/js/          Browser client (three.js)
+  game.js           In-match controller: input, camera, shot playback, HUD
+  world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
+  character.js      Procedural, customizable golfers with swing and celebration animations
+  audio.js          WebAudio synth for all sound effects, ambience and music
+  net.js            WebSocket client with clock sync and auto-reconnect; LocalClient for offline modes
+  ui.js / main.js   Menus, lobby, customization, settings, results
+tools/              Automated tests (see below)
+```
+
+- **Networking:** all match state lives in the server's `Room`. When it's your turn, your browser runs the shared physics, streams the ball path to everyone (30 frames per second) and reports the final resting position. The server then applies strokes, penalties, turn order, the shot clock and the scoring.
+- **Disconnects:** if a player's connection drops mid-match, the game reconnects them automatically with their session token. A player who is away is skipped and has 2 minutes to return before being removed.
+- **Offline modes:** Practice, solo Mini Golf and solo Tournament run the same `Room` code in the browser, so they don't need the server's WebSocket.
+- **Saved data:** your profile, XP, unlocks and settings are stored in your browser's localStorage.
+
+## Tests
+
+```bash
+npm test
+```
+
+This runs two bot clients through a full online match on the server, checking every shot, turn change, score and the match end. The server must already be running. You can pick the course and length, for example `node tools/sim-test.js tropical full`.
+
+The browser tests (`tools/*.cjs`) drive real Chromium windows with Playwright. They cover a two-browser lobby, chat, a full match and the results screen, plus practice rounds and screenshots of every course.
+
+## Known limitations
+
+- Balls pass through each other; there are no ball-to-ball collisions.
+- The player taking the shot computes it in their own browser, and the server trusts the result. That's fine among friends, but it isn't hardened against cheating.
+- Profiles are stored per browser, not in user accounts.

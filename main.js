@@ -1,0 +1,361 @@
+// App bootstrap: renderer, menu/backdrop scene, mode flows (online lobby, offline), results podium.
+import * as THREE from 'three';
+import { World } from './world.js';
+import { Game } from './game.js';
+import { UI } from './ui.js';
+import { AudioEngine } from './audio.js';
+import { NetClient, LocalClient } from './net.js';
+import { Character } from './character.js';
+import { getField } from '/shared/field.js';
+import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
+import { loadProfile, loadSettings, saveProfile, awardMatch, PLAYER_COLORS } from './cosmetics.js';
+
+const $ = (id) => document.getElementById(id);
+
+class App {
+  constructor() {
+    this.profile = loadProfile();
+    this.settings = loadSettings();
+    this.audio = new AudioEngine(this.settings);
+    const canvas = $('c');
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 9000);
+    this.world = new World(this.settings.quality);
+    this.applyQuality(true);
+    this.ui = new UI(this);
+    this.online = new NetClient();
+    this.net = null;
+    this.game = null;
+    this.lobby = null;
+    this.clock = new THREE.Clock();
+    this.menuT = 0;
+    this._fps = { n: 0, t: 0 };
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+    // audio needs a user gesture
+    const unlock = () => { this.audio.init(); if (!this.game) this.audio.playMusic('menu'); };
+    window.addEventListener('pointerdown', unlock, { once: false });
+    window.addEventListener('keydown', unlock, { once: false });
+    this._wireOnline();
+    this.buildMenuScene();
+    this.ui.show('scr-title', false);
+    $('fps').classList.toggle('hidden', !this.settings.showFps);
+    $('loading').classList.add('done');
+    this.renderer.setAnimationLoop(() => this.frame());
+    // connect to the server in the background so the status indicator is live
+    this.online.connect(this.profile).catch(() => {});
+    // invite link ?join=CODE
+    const join = new URLSearchParams(location.search).get('join');
+    if (join) { history.replaceState(null, '', location.pathname); setTimeout(() => this.joinLobby(join.toUpperCase()), 300); }
+    window.__app = this;
+  }
+
+  applyQuality(initial) {
+    const q = this.settings.quality;
+    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.shadowMap.enabled = q !== 'low';
+    this.world.setQuality(q);
+    if (!initial) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.world.scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => (m.needsUpdate = true)); } });
+      this.resize();
+      if (!this.game) this.buildMenuScene();
+    }
+  }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  fade(on) { $('fade').classList.toggle('on', on); }
+
+  // ---------------------------------------------------------------- networking
+  _wireOnline() {
+    const n = this.online;
+    n.on('status', (s) => this.ui.setServerStatus(s));
+    n.on('error', (m) => this.ui.toast(m.message, 'error'));
+    n.on('room', (m) => {
+      if (this.net !== this.online) return;
+      this.lobby = m.room;
+      if (!this.game && this.ui.current !== 'scr-results' && (m.room.state === 'lobby')) {
+        if (this.ui.current !== 'scr-lobby') { $('lobby-chat-log').innerHTML = ''; this.ui.show('scr-lobby'); }
+        this.ui.renderLobby(m.room);
+      }
+      if (this.ui.current === 'scr-lobby') this.ui.renderLobby(m.room);
+    });
+    n.on('left', () => { this.lobby = null; });
+    n.on('chat', (m) => { if (!this.game) this.ui.lobbyChat(m); });
+    n.on('match', (m) => {
+      if (this.net !== this.online) return;
+      if (!this.game && m.event && m.event.type !== 'matchEnd') this._enterGame(this.online, m);
+    });
+    setInterval(() => { if (this.lobby && this.ui.current === 'scr-lobby' && this.lobby.autoStartAt) this.ui.renderLobby(this.lobby); }, 500);
+  }
+
+  async ensureOnline() {
+    try {
+      await this.online.connect(this.profile);
+      return true;
+    } catch (e) {
+      this.ui.modal('Server unavailable', `<p>Could not reach the multiplayer server.</p><p>Make sure the game was opened from the server address (run <code>npm start</code>, then open <code>http://localhost:3000</code> or the network address it prints).</p><p>Offline modes (Practice, solo Tournament and solo Mini Golf) still work.</p>`, [['OK', null, 'primary']]);
+      return false;
+    }
+  }
+
+  async createLobby(settings) {
+    if (!(await this.ensureOnline())) return;
+    this.net = this.online;
+    this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics });
+    this.online.send({ t: 'create', settings: { shotClock: 60, ...settings } });
+  }
+  async joinLobby(code) {
+    if (!(await this.ensureOnline())) return;
+    this.net = this.online;
+    this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics });
+    this.online.send({ t: 'join', code });
+  }
+  async quickMatch() {
+    if (!(await this.ensureOnline())) return;
+    this.net = this.online;
+    this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics });
+    this.online.send({ t: 'quick' });
+  }
+  leaveLobby() {
+    this.online.send({ t: 'leave' });
+    this.lobby = null;
+    this.net = null;
+    this.ui.hideAll();
+    this.ui.show('scr-title', false);
+  }
+
+  startLocal(settings) {
+    if (this.local) this.local.disconnect();
+    const local = (this.local = new LocalClient(this.profile));
+    this.net = local;
+    this.lastLocalSettings = settings;
+    local.on('match', (m) => { if (!this.game && m.event?.type === 'holeStart') this._enterGame(local, m); });
+    local.send({ t: 'create', settings });
+    local.send({ t: 'start' });
+  }
+
+  _enterGame(net, firstMsg) {
+    this.ui.hideAll();
+    this.audio.stopMusic();
+    this.previewVictory(false);
+    this._clearMenuActors();
+    this.game = new Game(this, net);
+    this.game.queue.push(firstMsg);
+    this.mode = 'game';
+  }
+
+  leaveMatch() {
+    const net = this.net;
+    this._endGame();
+    if (net === this.online) { this.online.send({ t: 'leave' }); this.lobby = null; }
+    else this.local?.disconnect();
+    this.net = null;
+    this.toMenu();
+  }
+
+  _endGame() {
+    if (this.game) { this.game.dispose(); this.game = null; }
+  }
+
+  showResults(standings, snap, myId, net) {
+    const me = standings.find((r) => r.id === myId);
+    let award = null;
+    if (me) {
+      const holes = snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
+      award = awardMatch(this.profile, { holes, won: me.rank === 1, playerCount: standings.length, practice: snap.mode === 'practice' });
+    }
+    this.resultsInfo = { standings, snap, myId };
+    // keep the world (last hole) and build a podium around the pin
+    const game = this.game;
+    this.game = null;
+    game.dispose();
+    this.mode = 'results';
+    this._buildPodium(standings, snap, myId);
+    this.ui.showResults(standings, snap, myId, award, net === this.online);
+    this.audio.victory();
+    if (award?.levelUp) setTimeout(() => { this.audio.levelUp(); this.ui.toast(`Level up! You are now level ${award.newLevel}`, 'ok'); }, 1500);
+    setTimeout(() => this.audio.playMusic('results'), 2600);
+  }
+
+  backToLobby() {
+    this._clearMenuActors();
+    if (this.lobby) { this.ui.hideAll(); this.ui.show('scr-lobby', false); this.ui.renderLobby(this.lobby); this.buildMenuScene(); this.audio.playMusic('menu'); }
+    else this.toMenu();
+  }
+  playAgain() {
+    this._clearMenuActors();
+    if (this.lastLocalSettings) this.startLocal(this.lastLocalSettings);
+    else this.toMenu();
+  }
+
+  toMenu() {
+    this._endGame();
+    if (this.net === this.online && this.lobby) { this.online.send({ t: 'leave' }); this.lobby = null; }
+    this.net = null;
+    this.mode = 'menu';
+    this._clearMenuActors();
+    this.buildMenuScene();
+    this.ui.hideAll();
+    this.ui.show('scr-title', false);
+    this.audio.playMusic('menu');
+    this.ui.refreshProfile();
+  }
+
+  onProfileChanged() {
+    if (this.previewChar) {
+      this.previewChar.setCosmetics(this.profile.cosmetics);
+    }
+    if (this.online.status === 'online') this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics });
+  }
+
+  // ---------------------------------------------------------------- menu backdrop
+  buildMenuScene() {
+    const id = this.menuCourse || GOLF_COURSE_IDS[Math.floor(Math.random() * GOLF_COURSE_IDS.length)];
+    this.menuCourse = id;
+    const field = getField(id, 0);
+    this.menuField = field;
+    this.world.build(field);
+    this.world.flagRotate?.({ x: 1, z: 0.3 });
+    this.audio.setAmbient(field.course.ambient);
+    this._clearMenuActors();
+    // the player's character standing on the tee
+    const ch = new Character(this.profile.cosmetics);
+    const p = field.pointAt(2);
+    const x = field.tee.x + p.nx * 1.5, z = field.tee.z + p.nz * 1.5;
+    ch.root.position.set(x, field.height(x, z), z);
+    ch.root.rotation.y = Math.atan2(-p.dx, -p.dz) + 0.6;
+    ch.setClub('driver');
+    this.world.scene.add(ch.root);
+    this.previewChar = ch;
+    this.menuActors = [ch];
+  }
+
+  _clearMenuActors() {
+    for (const a of this.menuActors || []) a.dispose();
+    for (const o of this.podium || []) o.parent?.remove(o);
+    this.menuActors = [];
+    this.podium = [];
+    this.previewChar = null;
+  }
+
+  previewVictory(on) {
+    if (!this.previewChar) return;
+    this.previewChar.setState(on ? 'victory' : 'idle');
+  }
+
+  _buildPodium(standings, snap, myId) {
+    this._clearMenuActors();
+    const f = this.world.field;
+    const base = new THREE.Vector3(f.pin.x, f.pin.y, f.pin.z);
+    const dir = new THREE.Vector3(f.tee.x - f.pin.x, 0, f.tee.z - f.pin.z).normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const center = base.clone().addScaledVector(dir, f.kind === 'mini' ? 1.5 : 4);
+    // clear mini golf obstacles (windmills etc.) out of the podium shot
+    for (const o of this.world.obstacleMeshes || []) o.visible = false;
+    if (this.world.pinMarker) this.world.pinMarker.visible = false;
+    const heights = [1.2, 0.8, 0.5];
+    const offs = [0, -1.6, 1.6];
+    const cols = ['#ffd23f', '#d9dee6', '#d08a4a'];
+    this.podium = [];
+    standings.forEach((r, i) => {
+      const p = snap.players.find((q) => q.id === r.id);
+      const ch = new Character(p?.cosmetics || r.cosmetics || {});
+      let pos;
+      if (i < 3) {
+        const block = new THREE.Mesh(new THREE.BoxGeometry(1.5, heights[i], 1.5), new THREE.MeshStandardMaterial({ color: cols[i], metalness: 0.3, roughness: 0.4 }));
+        pos = center.clone().addScaledVector(side, offs[i]);
+        const gy = f.height(pos.x, pos.z);
+        block.position.set(pos.x, gy + heights[i] / 2, pos.z);
+        block.castShadow = block.receiveShadow = true;
+        this.world.scene.add(block);
+        this.podium.push(block);
+        pos.y = gy + heights[i];
+        ch.setState('victory');
+        ch.stateT = i * 0.3;
+      } else {
+        pos = center.clone().addScaledVector(dir, -2.2).addScaledVector(side, (i - 3 - (standings.length - 4) / 2) * 1.3);
+        pos.y = f.height(pos.x, pos.z);
+        ch.setState('idle');
+      }
+      ch.root.position.copy(pos);
+      ch.root.rotation.y = Math.atan2(dir.x, dir.z);
+      this.world.scene.add(ch.root);
+      this.menuActors.push(ch);
+    });
+    this.podiumView = { center: center.clone().setY(f.height(center.x, center.z)), dir };
+    this.world.setFocus(center.x, center.y, center.z);
+    const c = PLAYER_COLORS; void c;
+  }
+
+  onScreen(id) {
+    this.screenId = id;
+  }
+
+  // ---------------------------------------------------------------- main loop
+  frame() {
+    const dt = Math.min(0.05, this.clock.getDelta());
+    let obsTime = Date.now() / 1000;
+    if (this.game) {
+      obsTime = this.game.update(dt) ?? obsTime;
+    } else if (this.mode === 'results' && this.podiumView) {
+      this.menuT += dt;
+      const { center, dir } = this.podiumView;
+      const a = Math.sin(this.menuT * 0.25) * 0.35;
+      const d = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+      this.camera.position.copy(center).addScaledVector(d, 8.5).add(new THREE.Vector3(0, 2.2, 0));
+      this.camera.lookAt(center.clone().add(new THREE.Vector3(0, 0.2, 0)));
+    } else if (this.menuField) {
+      this.menuT += dt;
+      const f = this.menuField;
+      if (this.screenId === 'scr-custom' && this.previewChar) {
+        const ch = this.previewChar.root.position;
+        // sway gently in front of the golfer (never behind)
+        const a = this.previewChar.root.rotation.y + Math.sin(this.menuT * 0.35) * 0.75;
+        const target = new THREE.Vector3(ch.x + Math.sin(a) * 4.2, ch.y + 1.6, ch.z + Math.cos(a) * 4.2);
+        if (this.camera.position.distanceTo(target) > 25) this.camera.position.copy(target);
+        else this.camera.position.lerp(target, 1 - Math.exp(-dt * 5));
+        const look = ch.clone().add(new THREE.Vector3(0, 1.0, 0));
+        // shift the character to the right of the screen
+        const right = new THREE.Vector3().subVectors(look, this.camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
+        this.camera.lookAt(look.addScaledVector(right, -1.0));
+      } else {
+        const a = this.menuT * 0.04;
+        const mid = f.pointAt(f.length * 0.55);
+        const R = f.length * 0.55;
+        const target = new THREE.Vector3(mid.x + Math.cos(a) * R, f.height(mid.x, mid.z) + 55 + Math.sin(a * 2) * 10, mid.z + Math.sin(a) * R);
+        this.camera.position.lerp(target, this.menuT < 0.1 ? 1 : 0.02);
+        this.camera.lookAt(mid.x, f.height(mid.x, mid.z), mid.z);
+      }
+      this.world.setFocus(this.previewChar ? this.previewChar.root.position.x : f.tee.x, f.tee.y, this.previewChar ? this.previewChar.root.position.z : f.tee.z);
+    }
+    for (const a of this.menuActors || []) a.update(dt);
+    this.world.update(dt, this.camera, obsTime);
+    this.renderer.render(this.world.scene, this.camera);
+    if (this.settings.showFps) {
+      this._fps.n++; this._fps.t += dt;
+      if (this._fps.t > 0.5) { $('fps').textContent = `${Math.round(this._fps.n / this._fps.t)} FPS`; this._fps.n = 0; this._fps.t = 0; }
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    new App();
+  } catch (e) {
+    console.error(e);
+    $('loading').innerHTML = `<div class="load-err">Failed to start: ${e.message}<br>Your browser needs WebGL support.</div>`;
+  }
+});

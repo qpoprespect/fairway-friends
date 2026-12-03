@@ -1,0 +1,9 @@
+# Render Blueprint: deploys Fairway Friends as a free Node web service.
+services:
+  - type: web
+    name: fairway-friends
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
