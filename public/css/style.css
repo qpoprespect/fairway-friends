@@ -261,8 +261,19 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .hud-power { display: flex; align-items: center; gap: 10px; width: 100%; }
 .pw-track { position: relative; flex: 1; height: 26px; border-radius: 13px; background: rgba(10, 16, 30, 0.75); border: 2px solid rgba(255, 255, 255, 0.35); overflow: hidden; }
 .pw-fill { height: 100%; width: 0; background: linear-gradient(90deg, #6ee26b, #ffd23f 60%, #ff7b3d 85%, #ff3d5a); box-shadow: 0 0 20px rgba(255, 210, 63, 0.5); }
-.pw-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.3); }
-.pw-pct { font: 700 22px Fredoka; width: 60px; text-align: right; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
+.pw-wrap { position: relative; flex: 1; padding-top: 16px; }
+.pw-scale { position: absolute; top: 0; left: 0; right: 0; height: 14px; font: 700 11px Nunito; color: #e3ecff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
+.pw-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.pw-scale .pin-lbl { color: #ffd23f; font-size: 12px; top: -2px; }
+.pw-ticks { position: absolute; inset: 0; pointer-events: none; }
+.pw-ticks i { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(255, 255, 255, 0.28); }
+.pw-zone { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.75) 0 4px, rgba(20, 150, 60, 0.85) 4px 8px); border-left: 2px solid #fff; border-right: 2px solid #fff; box-shadow: 0 0 10px rgba(140, 255, 140, 0.9); }
+.pw-pin { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #ffd23f; box-shadow: 0 0 8px #ffd23f; }
+.pw-needle { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 10px #fff, 0 0 3px #000; }
+.hint-zone { color: #8cf58a; font-weight: 800; }
+.club-dist { font-style: normal; font-size: 11px; opacity: 0.75; margin-left: 2px; }
+.club-dist:empty { display: none; }
+.pw-pct { font: 700 22px Fredoka; width: 86px; white-space: nowrap; text-align: right; text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); }
 .hud-power:not(.mine) .pw-fill { filter: saturate(0.4); }
 .hud-clubs { display: flex; gap: 8px; }
 .hud-clubs button { cursor: pointer; background: var(--bg); color: var(--txt); border: 2px solid var(--line); border-radius: 14px; padding: 8px 14px; font: 600 15px Fredoka; display: flex; gap: 6px; align-items: center; transition: all 0.15s; }

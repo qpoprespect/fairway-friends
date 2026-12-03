@@ -3,6 +3,8 @@
 // The shooting client runs this simulation and broadcasts the resulting trajectory to everyone.
 import { mulberry32 } from './noise.js';
 
+export const SIDE_K = 0.06;
+
 export const CLUBS = {
   driver: { id: 'driver', name: 'Driver', speed: 71, loft: 12.5, spin: 0.9, key: '1' },
   iron: { id: 'iron', name: '7 Iron', speed: 50, loft: 22, spin: 1.35, key: '2' },
@@ -64,6 +66,8 @@ export function simulateShot(field, opts) {
   let py = Math.max(opts.start[1], field.height(px, pz));
   let vx = dx * Math.cos(loft) * speed, vz = dz * Math.cos(loft) * speed, vy = Math.sin(loft) * speed;
   let spin = club.spin * (1 + 0.6 * spinAdj) * (club.id === 'putter' ? 0 : 1);
+  // sidespin from a mistimed swing: > 0 curves right (slice), < 0 curves left (hook)
+  let side = club.id === 'putter' ? 0 : Math.max(-1, Math.min(1, opts.side || 0));
   const wind = opts.preview || mini ? { x: 0, z: 0 } : opts.wind || { x: 0, z: 0 };
   const t0 = opts.t0 || 0;
 
@@ -103,6 +107,14 @@ export function simulateShot(field, opts) {
         const f = LIFT * spin * sp * sp;
         vx += (lx / ll) * f * DT; vy += (ly / ll) * f * DT; vz += (lz / ll) * f * DT;
         spin *= Math.exp(-DT / 6);
+      }
+      if (side) {
+        // sideways Magnus force, perpendicular to the horizontal velocity
+        const vh = Math.hypot(vx, vz) || 1e-6;
+        const f = SIDE_K * side * sp;
+        const ox = vx;
+        vx += (-vz / vh) * f * DT; vz += (ox / vh) * f * DT;
+        side *= Math.exp(-DT / 5);
       }
     }
     vy -= G * DT;

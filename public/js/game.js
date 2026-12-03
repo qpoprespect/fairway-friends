@@ -1,7 +1,7 @@
 // In-match controller: turn flow, aiming & shooting input, trajectory playback, cameras, HUD, effects.
 import * as THREE from 'three';
 import { getField } from '/shared/field.js';
-import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES, estimatePutt } from '/shared/physics.js';
+import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES } from '/shared/physics.js';
 import { COURSE_MAP } from '/shared/courses.js';
 import { Character } from './character.js';
 import { makeTextSprite, radialTexture } from './world.js';
@@ -10,7 +10,31 @@ import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 const WINDUP = 0.38;
 const BALL_VIS_R = 0.09;
 const CLUB_RANGE = { driver: 235, iron: 175, wedge: 100, putter: 25 };
+// accuracy step: seconds for the needle to cross the whole meter, and half-width of the green zone
+const SWEEP = { driver: 0.7, iron: 0.8, wedge: 0.9, putter: 1.05 };
+const ZONE_W = { driver: 0.045, iron: 0.055, wedge: 0.065, putter: 0.08 };
+const ZONE_C = 0.07;
+const LIE_ACC = { rough: 0.8, deep: 0.6, waste: 0.75, beach: 0.75, sand: 0.7 };
 const $ = (id) => document.getElementById(id);
+
+// How far a putt of a given power rolls on flat ground of a surface (real physics, cached).
+const puttCache = new Map();
+function puttDistance(power, surface, mini) {
+  const key = `${surface}|${mini}|${power.toFixed(3)}`;
+  if (puttCache.has(key)) return puttCache.get(key);
+  const big = 1e5;
+  const flat = {
+    kind: mini ? 'mini' : 'golf', trees: [], treesNear: () => [], obstacles: [], portals: [],
+    height: () => 0, surface: () => surface, waterLevelAt: () => -99,
+    normal: (x, z, o) => { o = o || {}; o.x = 0; o.y = 1; o.z = 0; return o; },
+    solid: () => -10, regionSD: () => -1,
+    pin: { x: big, y: 0, z: big }, playBounds: { minX: -big, maxX: big, minZ: -big, maxZ: big },
+  };
+  const r = simulateShot(flat, { start: [0, 0, 0], yaw: 0, club: 'putter', power, seed: 1 });
+  const d = Math.hypot(r.final.pos[0], r.final.pos[2]);
+  puttCache.set(key, d);
+  return d;
+}
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 
@@ -130,14 +154,14 @@ export class Game {
       if (e.code === 'Tab') { e.preventDefault(); this.showScorecard(true); return; }
       if (this.paused) { if (e.code === 'Escape') this.app.ui.closePause(); return; }
       if (e.code === 'Escape') {
-        if (this.aim.charging) { this.aim.charging = false; this.aim.power = 0; return; }
+        if (this._swinging()) { this._cancelSwing(); return; }
         this.app.ui.openPause(); return;
       }
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
       this.keys[e.code] = true;
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this._startCharge(); }
       const mine = this.isMyTurn();
-      if (mine && !this.aim.charging) {
+      if (mine && !this._swinging()) {
         if (e.code === 'KeyQ') this._cycleClub(-1);
         if (e.code === 'KeyE') this._cycleClub(1);
         const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
@@ -161,10 +185,10 @@ export class Game {
     this.onPointerDown = (e) => {
       if (this.paused) return;
       if (e.button === 0) this._startCharge();
-      if (e.button === 2) { this.dragging = true; this.dragX = e.clientX; if (this.aim.charging) { this.aim.charging = false; this.aim.power = 0; } }
+      if (e.button === 2) { this.dragging = true; this.dragX = e.clientX; if (this._swinging()) this._cancelSwing(); }
     };
     this.onPointerMove = (e) => {
-      if (this.dragging && this.isMyTurn() && !this.aim.charging) {
+      if (this.dragging && this.isMyTurn() && !this._swinging()) {
         const dx = e.clientX - this.dragX;
         this.dragX = e.clientX;
         this.aim.yaw -= dx * 0.0035 * this.app.settings.sensitivity * (this.field?.kind === 'mini' ? 0.7 : 1);
@@ -186,7 +210,7 @@ export class Game {
     // HUD buttons
     this.hudClicks = [];
     const bind = (el, fn) => { el.addEventListener('click', fn); this.hudClicks.push([el, fn]); };
-    document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => bind(el, () => { if (this.isMyTurn() && !this.aim.charging) this._setClub(el.dataset.club); }));
+    document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => bind(el, () => { if (this.isMyTurn() && !this._swinging()) this._setClub(el.dataset.club); }));
     document.querySelectorAll('#hud-emotes [data-emote]').forEach((el) => bind(el, () => this.sendEmote(el.dataset.emote)));
     bind($('hud-menu-btn'), () => this.app.ui.openPause());
     bind($('hud-spin'), () => { if (this.isMyTurn()) this._setSpin(this.aim.spin >= 1 ? -1 : this.aim.spin + 1); });
@@ -250,7 +274,7 @@ export class Game {
       }
       case 'timeout':
         this._placeBalls();
-        if (ev.playerId === this.myId) { this.aim.charging = false; this.flash('Shot clock expired! +1 stroke', 'bad'); }
+        if (ev.playerId === this.myId) { this._cancelSwing(); this.flash('Shot clock expired! +1 stroke', 'bad'); }
         break;
       case 'holeEnd':
         this._showHoleSummary();
@@ -383,7 +407,7 @@ export class Game {
     const club = this._autoClub(pos, surf);
     const yaw = this._autoYaw(pos, club);
     if (pid === this.myId) {
-      Object.assign(this.aim, { club, yaw, spin: 0, power: 0, charging: false, phase: 0 });
+      Object.assign(this.aim, { club, yaw, spin: 0, power: 0, charging: false, phase: 0, stage: 'idle' });
       this.app.audio.turnChime();
       this.banner('Your turn!', 'mine');
     } else {
@@ -430,9 +454,20 @@ export class Game {
     this._refreshHud();
   }
 
+  _swinging() { return this.aim.charging || this.aim.stage === 'accuracy'; }
+
+  _cancelSwing() {
+    this.aim.charging = false;
+    this.aim.stage = 'idle';
+    this.aim.power = 0;
+  }
+
   _startCharge() {
-    if (!this.isMyTurn() || this.aim.charging || this.paused) return;
+    if (!this.isMyTurn() || this.paused) return;
+    if (this.aim.stage === 'accuracy') { this._strike(); return; }
+    if (this.aim.charging) return;
     this.aim.charging = true;
+    this.aim.stage = 'power';
     this.aim.phase = 0;
     this.aim.power = 0;
   }
@@ -440,16 +475,140 @@ export class Game {
   _release() {
     if (!this.aim.charging) return;
     this.aim.charging = false;
-    if (this.aim.power < 0.025 || !this.isMyTurn()) { this.aim.power = 0; return; }
-    this._shoot(this.aim.power);
+    if (this.aim.power < 0.025 || !this.isMyTurn()) { this._cancelSwing(); return; }
+    // power is locked: the needle now sweeps back toward the green zone
+    this.aim.stage = 'accuracy';
+    this.aim.needleStart = Math.max(this.aim.power, ZONE_C + 0.25); // short putts still get a fair sweep
+    this.aim.accT = performance.now();
+    this.aim.needle = this.aim.needleStart;
   }
 
-  _shoot(power) {
+  // ---- distance help: carry (or putt roll) for each power, from the ball's current spot
+  _distTable() {
+    const f = this.field, club = this.aim.club;
+    const pos = this._ballPhysPos(this.myId);
+    const posKey = `${pos.x.toFixed(1)},${pos.z.toFixed(1)}`;
+    const key = `${club}|${this.aim.spin}|${posKey}`;
+    const now = performance.now();
+    const old = this._dist;
+    if (old && old.key === key && (Math.abs(old.yaw - this.aim.yaw) < 0.02 || now - old.at < 300)) return old;
+    const surf = this.snap.balls[this.myId]?.pos ? f.surface(pos.x, pos.z) : 'tee';
+    const puttSurf = f.kind === 'mini' ? 'carpet' : surf === 'green' || surf === 'fringe' ? surf : 'fairway';
+    const carry = (c, p) => {
+      if (p <= 0) return 0;
+      if (c === 'putter') return puttDistance(p, puttSurf, f.kind === 'mini');
+      const r = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club: c, power: p, spin: c === club ? this.aim.spin : 0, preview: true });
+      return Math.hypot(r.land[0] - pos.x, r.land[2] - pos.z);
+    };
+    const d = [];
+    for (let i = 0; i <= 10; i++) d.push(carry(club, i / 10));
+    for (let i = 1; i <= 10; i++) d[i] = Math.max(d[i], d[i - 1] + 0.01); // keep it monotonic
+    if (!old || old.posKey !== posKey || !this._clubMax) {
+      this._clubMax = {};
+      for (const c of CLUB_ORDER) if (f.kind !== 'mini' || c === 'putter') this._clubMax[c] = c === club ? d[10] : carry(c, 1);
+      this._clubMaxVer = (this._clubMaxVer || 0) + 1;
+    }
+    this._clubMax[club] = d[10];
+    this._dist = { key, posKey, yaw: this.aim.yaw, at: now, d, ver: (old?.ver || 0) + 1 };
+    return this._dist;
+  }
+
+  _distAt(t, p) {
+    const x = Math.max(0, Math.min(1, p)) * 10, i = Math.min(9, Math.floor(x));
+    return t.d[i] + (t.d[i + 1] - t.d[i]) * (x - i);
+  }
+
+  _powerFor(t, dist) {
+    if (dist > t.d[10]) return null;
+    for (let i = 0; i < 10; i++) if (dist <= t.d[i + 1]) return (i + (dist - t.d[i]) / (t.d[i + 1] - t.d[i])) / 10;
+    return 1;
+  }
+
+  _updateMeterScale(mine) {
+    const scale = $('pw-scale'), ticks = $('pw-ticks'), zone = $('pw-zone'), pin = $('pw-pin'), needle = $('pw-needle');
+    if (!mine) {
+      if (this._scaleVer !== -1) { scale.innerHTML = ticks.innerHTML = ''; this._scaleVer = -1; }
+      zone.style.display = 'none'; pin.classList.add('hidden'); needle.classList.add('hidden');
+      return;
+    }
+    const t = this._distTable();
+    const f = this.field;
+    const pos = this._ballPhysPos(this.myId);
+    const toPin = Math.hypot(f.pin.x - pos.x, f.pin.z - pos.z);
+    const pinKey = `${t.ver}|${Math.round(toPin * 2)}`;
+    if (this._scaleVer !== pinKey) {
+      this._scaleVer = pinKey;
+      const maxD = t.d[10];
+      const step = [1, 2, 5, 10, 25, 50, 100].find((s) => maxD / s <= 6) || 100;
+      const pp = this._powerFor(t, toPin);
+      const pinPct = pp == null ? 100 : pp * 100;
+      let lbl = '', tk = '';
+      for (let v = step; v < maxD - step * 0.3; v += step) {
+        const pct = this._powerFor(t, v) * 100;
+        tk += `<i style="left:${pct}%"></i>`;
+        if (Math.abs(pct - pinPct) > 9) lbl += `<span style="left:${pct}%">${v}</span>`;
+      }
+      const pinTxt = toPin < 10 ? toPin.toFixed(1) : Math.round(toPin);
+      lbl += pp == null
+        ? `<span class="pin-lbl" style="left:auto;right:0;transform:none">⚑ ${pinTxt} m ▶</span>`
+        : `<span class="pin-lbl" style="left:${Math.min(94, Math.max(6, pinPct))}%">⚑ ${pinTxt}</span>`;
+      scale.innerHTML = lbl;
+      ticks.innerHTML = tk;
+      pin.classList.toggle('hidden', pp == null);
+      if (pp != null) pin.style.left = `${pinPct}%`;
+    }
+    const w = this._zoneWidth();
+    zone.style.display = '';
+    zone.style.left = `${(ZONE_C - w) * 100}%`;
+    zone.style.width = `${w * 200}%`;
+    const acc = this.aim.stage === 'accuracy';
+    needle.classList.toggle('hidden', !acc);
+    if (acc) needle.style.left = `${Math.max(0, this.aim.needle) * 100}%`;
+    if (this._clubMaxShown !== this._clubMaxVer) {
+      this._clubMaxShown = this._clubMaxVer;
+      document.querySelectorAll('#hud-clubs [data-dist]').forEach((el) => {
+        const v = this._clubMax[el.dataset.dist];
+        el.textContent = v ? `${v < 10 ? v.toFixed(1) : Math.round(v)}m` : '';
+      });
+    }
+  }
+
+  _moveNeedle() {
+    this.aim.needle = this.aim.needleStart - (performance.now() - this.aim.accT) / 1000 / SWEEP[this.aim.club];
+  }
+
+  _zoneWidth() {
+    const pos = this._ballPhysPos(this.myId);
+    const surf = this.snap.balls[this.myId]?.pos ? this.field.surface(pos.x, pos.z) : 'tee';
+    return ZONE_W[this.aim.club] * (this.aim.club === 'putter' ? 1 : LIE_ACC[surf] || 1);
+  }
+
+  // second press: how far the needle is from the green zone decides hook / slice
+  _strike() {
+    if (this.aim.stage !== 'accuracy') return;
+    this._moveNeedle(); // judged at the moment of the tap, not the last frame
+    this.aim.stage = 'idle';
+    const w = this._zoneWidth();
+    const e = (this.aim.needle - ZONE_C) / w; // > 0 early, < 0 late
+    const a = Math.abs(e);
+    const mag = a <= 1 ? a * 0.12 : Math.min(1, 0.12 + (a - 1) * 0.22);
+    const side = (e > 0 ? -1 : 1) * mag; // early pulls/hooks left, late pushes/slices right
+    const putt = this.aim.club === 'putter';
+    if (a <= 0.35) this.flash('Perfect strike!', 'good');
+    else if (a > 1) {
+      const dir = putt ? (side < 0 ? 'Pulled left' : 'Pushed right') : (side < 0 ? 'hook' : 'slice');
+      this.flash(putt ? dir : `${mag > 0.5 ? 'Big' : 'Slight'} ${dir}!`, mag > 0.5 ? 'bad' : '');
+    }
+    this._shoot(this.aim.power, side);
+  }
+
+  _shoot(power, side = 0) {
     const pos = this._ballPhysPos(this.myId);
     const t0 = this.net.serverNow() / 1000 + WINDUP;
+    const putt = this.aim.club === 'putter';
     const res = simulateShot(this.field, {
-      start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club: this.aim.club, power, spin: this.aim.spin,
-      wind: this.snap.wind, t0, seed: (Math.random() * 1e9) | 0,
+      start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw - side * (putt ? 0.03 : 0.045), club: this.aim.club, power, spin: this.aim.spin,
+      side, wind: this.snap.wind, t0, seed: (Math.random() * 1e9) | 0,
     });
     const shot = { frames: res.frames, events: res.events, final: res.final, club: this.aim.club, power: Math.round(power * 1000) / 1000, yaw: this.aim.yaw, spin: this.aim.spin, t0, windup: WINDUP, carry: Math.round(res.carry) };
     this.shotSent = true;
@@ -812,7 +971,7 @@ export class Game {
     // aim input
     if (mine && !this.paused) {
       const rate = (this.field.kind === 'mini' ? 0.9 : 1.1) * this.app.settings.sensitivity * (this.keys.ShiftLeft || this.keys.ShiftRight ? 0.2 : 1);
-      if (!this.aim.charging) {
+      if (!this._swinging()) {
         if (this.keys.KeyA || this.keys.ArrowLeft) this.aim.yaw += rate * dt;
         if (this.keys.KeyD || this.keys.ArrowRight) this.aim.yaw -= rate * dt;
       }
@@ -821,13 +980,17 @@ export class Game {
         if (this.aim.phase >= 2) this.aim.phase -= 2;
         this.aim.power = this.aim.phase < 1 ? this.aim.phase : 2 - this.aim.phase;
       }
+      if (this.aim.stage === 'accuracy') {
+        this._moveNeedle();
+        if (this.aim.needle < -0.03) this._strike();
+      }
       const now = performance.now();
       if (this.net.online && now - this.lastAimSent > 110) {
         this.lastAimSent = now;
         this.net.send({ t: 'aim', yaw: Math.round(this.aim.yaw * 1000) / 1000, club: this.aim.club, power: Math.round(this.aim.power * 100) / 100, charging: this.aim.charging, spin: this.aim.spin });
       }
-    } else if (this.aim.charging && !this.paused) {
-      this.aim.charging = false;
+    } else if (this._swinging() && !this.paused) {
+      this._cancelSwing();
     }
     this._updatePlayback(dt);
     this._updateCharacters(dt);
@@ -857,13 +1020,13 @@ export class Game {
     const f = this.field;
     const pos = this._ballPhysPos(this.myId);
     const club = this.aim.club;
-    const power = this.aim.charging ? Math.max(0.02, this.aim.power) : 1;
+    const power = this._swinging() ? Math.max(0.02, this.aim.power) : 1;
     const arr = this.arcGeo.attributes.position.array;
     const dir = new THREE.Vector3(Math.sin(this.aim.yaw), 0, Math.cos(this.aim.yaw));
     let n = 0;
     if (club === 'putter') {
       const surf = f.surface(pos.x, pos.z);
-      const est = estimatePutt(this.aim.charging ? this.aim.power : 0.25, surf === 'green' || surf === 'fringe' || surf === 'carpet' ? surf : 'fairway', f.kind === 'mini');
+      const est = puttDistance(this._swinging() ? Math.max(0.02, this.aim.power) : 0.25, f.kind === 'mini' ? 'carpet' : surf === 'green' || surf === 'fringe' ? surf : 'fairway', f.kind === 'mini');
       const len = Math.min(est, f.kind === 'mini' ? 30 : 40);
       const N = 48;
       for (let i = 0; i < N; i++) {
@@ -1001,8 +1164,11 @@ export class Game {
     pm.classList.toggle('hidden', !showMeter);
     if (showMeter) {
       $('hud-power-fill').style.width = `${(aim.power || 0) * 100}%`;
-      $('hud-power-pct').textContent = `${Math.round((aim.power || 0) * 100)}%`;
       pm.classList.toggle('mine', mine);
+      this._updateMeterScale(mine);
+      $('hud-power-pct').textContent = mine && this._dist
+        ? `${Math.round(this._distAt(this._dist, aim.power || 0))} m`
+        : `${Math.round((aim.power || 0) * 100)}%`;
     }
     $('hud-shot').classList.toggle('dim', !mine);
     // distance to pin & lie

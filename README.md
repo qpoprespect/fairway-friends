@@ -74,7 +74,7 @@ Choose one of these options:
 
 | Action | Input |
 |---|---|
-| Swing | Hold **Space** or **left mouse**, release to hit (the power meter swings back and forth) |
+| Swing | Hold **Space** or **left mouse** to set power, release, then tap again when the needle sweeps through the striped zone. Early taps hook left, late taps slice right. The zone is narrower for the driver and from rough or sand. |
 | Aim | **A / D** or **← / →**, or drag with the right mouse button (hold **Shift** for fine aim) |
 | Change club | **Q / E**, or **1–4** |
 | Spin (backspin / topspin) | **W / S** |
@@ -86,7 +86,7 @@ Choose one of these options:
 | Pause / menu | **Esc** |
 | Practice only | **R** resets your ball to the tee, **N** skips to the next hole |
 
-Tips: the dotted guide shows the predicted flight. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
+Tips: the power meter is marked in meters for the selected club, and the yellow ⚑ line is the power that carries to the pin. Each club button shows that club's full carry from your current spot. The dotted guide shows the flight of a perfectly struck shot, with no wind. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
 
 ## How it works
 

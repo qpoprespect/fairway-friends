@@ -163,7 +163,7 @@
         <div class="field-row"><label>Camera shake</label><input type="checkbox" id="set-shake" /></div>
         <h3>Controls</h3>
         <div class="controls-list">
-          <div><kbd>Space</kbd> / <kbd>Left click</kbd> hold &amp; release</div><div>Swing (power meter)</div>
+          <div><kbd>Space</kbd> / <kbd>Left click</kbd> hold, release, tap</div><div>Swing: hold for power, release, then tap again when the needle is in the striped zone (early = hook left, late = slice right)</div>
           <div><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> / right-drag</div><div>Aim (hold <kbd>Shift</kbd> for fine aim)</div>
           <div><kbd>Q</kbd> <kbd>E</kbd> / <kbd>1</kbd>–<kbd>4</kbd></div><div>Change club</div>
           <div><kbd>W</kbd> <kbd>S</kbd></div><div>Backspin / topspin</div>
@@ -242,15 +242,15 @@
     <div class="hud-flash" id="hud-flash"></div>
     <div class="hud-bottom" id="hud-shot">
       <div class="hud-info"><span id="hud-topin"></span><span id="hud-lie"></span><span id="hud-est"></span></div>
-      <div class="hud-power hidden" id="hud-power"><div class="pw-track"><div class="pw-fill" id="hud-power-fill"></div><div class="pw-mark" style="left:25%"></div><div class="pw-mark" style="left:50%"></div><div class="pw-mark" style="left:75%"></div></div><div class="pw-pct" id="hud-power-pct">0%</div></div>
+      <div class="hud-power hidden" id="hud-power"><div class="pw-wrap"><div class="pw-scale" id="pw-scale"></div><div class="pw-track"><div class="pw-fill" id="hud-power-fill"></div><div class="pw-ticks" id="pw-ticks"></div><div class="pw-zone" id="pw-zone"></div><div class="pw-pin hidden" id="pw-pin"></div><div class="pw-needle hidden" id="pw-needle"></div></div></div><div class="pw-pct" id="hud-power-pct">0%</div></div>
       <div class="hud-clubs" id="hud-clubs">
-        <button data-club="driver"><b>1</b>Driver</button>
-        <button data-club="iron"><b>2</b>Iron</button>
-        <button data-club="wedge"><b>3</b>Wedge</button>
-        <button data-club="putter"><b>4</b>Putter</button>
+        <button data-club="driver"><b>1</b>Driver<i class="club-dist" data-dist="driver"></i></button>
+        <button data-club="iron"><b>2</b>Iron<i class="club-dist" data-dist="iron"></i></button>
+        <button data-club="wedge"><b>3</b>Wedge<i class="club-dist" data-dist="wedge"></i></button>
+        <button data-club="putter"><b>4</b>Putter<i class="club-dist" data-dist="putter"></i></button>
         <button id="hud-spin" class="spin">Spin: Normal</button>
       </div>
-      <div class="hud-hint">Hold <kbd>Space</kbd>/<kbd>Click</kbd> to swing • <kbd>A</kbd>/<kbd>D</kbd> aim • <kbd>Q</kbd>/<kbd>E</kbd> club • <kbd>V</kbd> overview • <kbd>Tab</kbd> scores <span id="hud-practice" class="hidden">• <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole</span></div>
+      <div class="hud-hint">Hold <kbd>Space</kbd>/<kbd>Click</kbd>, release, tap in the <span class="hint-zone">striped zone</span> • <kbd>A</kbd>/<kbd>D</kbd> aim • <kbd>Q</kbd>/<kbd>E</kbd> club • <kbd>V</kbd> view • <kbd>Tab</kbd> scores <span id="hud-practice" class="hidden">• <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole</span></div>
     </div>
     <div class="hud-chat" id="hud-chat">
       <div class="chat-log" id="hud-chat-log"></div>
