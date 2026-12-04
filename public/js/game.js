@@ -1009,7 +1009,7 @@ export class Game {
     });
     // HUD per-frame
     this._updateHudFrame();
-    if (!this._mmT || now - this._mmT > 120) { this._mmT = now; this._drawMinimap(); }
+    if (!this._mmT || now - this._mmT > 70) { this._mmT = now; this._drawMinimap(); }
     const obsTime = this.playback && this.playback.shot.t0 ? this.playback.shot.t0 + (this.playback.t - (this.playback.shot.windup || WINDUP)) : this.net.serverNow() / 1000;
     return obsTime;
   }
@@ -1201,9 +1201,15 @@ export class Game {
     document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => el.classList.toggle('active', el.dataset.club === (aim?.club || '')));
   }
 
+  // Wii-style course map in the bottom-right: the whole hole, shaded hills, trees,
+  // every ball, and your aim line with the landing spot and distance.
   _buildMinimap() {
     const f = this.field;
     const cv = $('minimap');
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cw = Math.max(120, cv.clientWidth || 260), chh = Math.max(160, cv.clientHeight || 390);
+    cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr);
+    this._mmCss = cw + 'x' + chh;
     const W = cv.width, H = cv.height;
     const phi = Math.atan2(f.pin.x - f.tee.x, f.pin.z - f.tee.z);
     const d = { x: Math.sin(phi), z: Math.cos(phi) }, r = { x: -Math.cos(phi), z: Math.sin(phi) };
@@ -1214,11 +1220,13 @@ export class Game {
       const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z, l = (x - f.tee.x) * r.x + (z - f.tee.z) * r.z;
       minA = Math.min(minA, a); maxA = Math.max(maxA, a); minL = Math.min(minL, l); maxL = Math.max(maxL, l);
     }
-    const marg = f.kind === 'mini' ? 2.5 : 40;
+    const mini = f.kind === 'mini';
+    const marg = mini ? 2.5 : 30;
     minA -= marg; maxA += marg; minL -= marg; maxL += marg;
-    const scale = Math.min((H - 10) / (maxA - minA), (W - 10) / (maxL - minL));
+    const scale = Math.min((H - 16 * dpr) / (maxA - minA), (W - 16 * dpr) / (maxL - minL));
     const cA = (minA + maxA) / 2, cL = (minL + maxL) / 2;
     this.mm = {
+      dpr, scale,
       toMap: (x, z) => {
         const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z, l = (x - f.tee.x) * r.x + (z - f.tee.z) * r.z;
         return [W / 2 + (l - cL) * scale, H / 2 - (a - cA) * scale];
@@ -1228,47 +1236,132 @@ export class Game {
         return [f.tee.x + d.x * a + r.x * l, f.tee.z + d.z * a + r.z * l];
       },
     };
-    const bg = document.createElement('canvas');
-    bg.width = W; bg.height = H;
-    const g = bg.getContext('2d');
     const c = this.course.colors;
     const colorOf = {
       green: c.green, fringe: c.green, fairway: c.fairway, tee: c.tee, rough: c.rough, sand: c.sand, beach: c.beach, water: this.course.water.shallow,
       deep: c.deep, waste: c.deep, ob: '#2a2f38', carpet: c.carpet || c.fairway, wall: c.ground || '#6abf4b',
     };
-    const step = 3;
-    for (let v = 0; v < H; v += step) for (let u = 0; u < W; u += step) {
-      const [x, z] = this.mm.fromMap(u + step / 2, v + step / 2);
-      g.fillStyle = colorOf[f.surface(x, z)] || '#333';
-      g.fillRect(u, v, step, step);
+    const rgbOf = {};
+    for (const k in colorOf) { const col = new THREE.Color(colorOf[k]).getRGB({}, THREE.SRGBColorSpace); rgbOf[k] = [col.r * 255, col.g * 255, col.b * 255]; }
+    // sample on a coarse grid, then scale up with smoothing so edges come out soft
+    const cell = 2.5 * dpr;
+    const gw = Math.ceil(W / cell), gh = Math.ceil(H / cell);
+    const small = document.createElement('canvas');
+    small.width = gw; small.height = gh;
+    const sg = small.getContext('2d');
+    const img = sg.createImageData(gw, gh);
+    const hs = f.height.bind(f);
+    const e = 1.5; // m, slope sample step
+    const stripeW = mini ? 0.6 : 7;
+    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+      const [x, z] = this.mm.fromMap((i + 0.5) * cell, (j + 0.5) * cell);
+      const surf = f.surface(x, z);
+      const rgb = rgbOf[surf] || [51, 51, 51];
+      let k = 1;
+      if (surf !== 'water' && surf !== 'ob') {
+        // hill shading, light from the upper left of the map
+        const h0 = hs(x, z);
+        const dl = (hs(x + r.x * e, z + r.z * e) - h0) / e, da = (hs(x + d.x * e, z + d.z * e) - h0) / e;
+        k = 1 + Math.max(-0.28, Math.min(0.28, (-dl + da) * 0.9));
+        if (surf === 'fairway' || surf === 'green' || surf === 'tee' || surf === 'carpet') {
+          const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z;
+          k *= Math.floor(a / stripeW) % 2 ? 1.06 : 0.97; // mowing stripes
+        }
+      } else if (surf === 'water') {
+        k = 0.92 + 0.08 * Math.sin(x * 0.4 + z * 0.3);
+      }
+      const o = (j * gw + i) * 4;
+      img.data[o] = Math.min(255, rgb[0] * k); img.data[o + 1] = Math.min(255, rgb[1] * k); img.data[o + 2] = Math.min(255, rgb[2] * k); img.data[o + 3] = 255;
     }
+    sg.putImageData(img, 0, 0);
+    const bg = document.createElement('canvas');
+    bg.width = W; bg.height = H;
+    const g = bg.getContext('2d');
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(small, 0, 0, W, H);
+    // trees: shadow + rounded canopy
+    if (f.trees && f.trees.length) {
+      const list = [];
+      for (const t of f.trees) {
+        const [u, v] = this.mm.toMap(t.x, t.z);
+        if (u < -10 || v < -10 || u > W + 10 || v > H + 10) continue;
+        list.push([u, v, Math.max(1.6 * dpr, (t.canopyR || 2) * scale * 0.9)]);
+      }
+      g.fillStyle = 'rgba(0,0,0,0.28)';
+      for (const [u, v, rr] of list) { g.beginPath(); g.arc(u + rr * 0.35, v + rr * 0.35, rr, 0, 7); g.fill(); }
+      const tc = new THREE.Color(c.rough).multiplyScalar(0.7);
+      for (const [u, v, rr] of list) {
+        const gr = g.createRadialGradient(u - rr * 0.3, v - rr * 0.3, rr * 0.1, u, v, rr);
+        gr.addColorStop(0, '#' + tc.clone().multiplyScalar(1.6).getHexString());
+        gr.addColorStop(1, '#' + tc.getHexString());
+        g.fillStyle = gr; g.beginPath(); g.arc(u, v, rr, 0, 7); g.fill();
+      }
+    }
+    // tee box marker
+    const [tu, tv] = this.mm.toMap(f.tee.x, f.tee.z);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.beginPath(); g.arc(tu - 4 * dpr, tv, 2 * dpr, 0, 7); g.arc(tu + 4 * dpr, tv, 2 * dpr, 0, 7); g.fill();
+    // soft vignette
+    const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.14)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
     this.mmBg = bg;
   }
 
   _drawMinimap() {
     if (!this.mmBg || !this.snap) return;
     const cv = $('minimap');
+    if (this._mmCss !== (cv.clientWidth + 'x' + cv.clientHeight) && cv.clientWidth > 0) this._buildMinimap();
     const g = cv.getContext('2d');
+    const dpr = this.mm.dpr;
     g.clearRect(0, 0, cv.width, cv.height);
     g.drawImage(this.mmBg, 0, 0);
     const f = this.field;
-    // aim line
-    const pid = this.turn;
-    if (pid && !this.playback) {
-      const aim = pid === this.myId ? this.aim : this.remoteAim[pid];
-      if (aim) {
-        const bp = this._ballPhysPos(pid);
-        const len = CLUB_RANGE[aim.club] * (aim.charging ? Math.max(0.1, aim.power) : 1);
-        const [u0, v0] = this.mm.toMap(bp.x, bp.z);
-        const [u1, v1] = this.mm.toMap(bp.x + Math.sin(aim.yaw) * len, bp.z + Math.cos(aim.yaw) * len);
-        g.strokeStyle = 'rgba(255,255,255,0.85)'; g.setLineDash([4, 3]); g.lineWidth = 1.5;
-        g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke(); g.setLineDash([]);
-      }
-    }
+    const font = (px) => `700 ${Math.round(px * dpr)}px Fredoka, Nunito, sans-serif`;
+    const label = (text, u, v, col = '#fff') => {
+      g.font = font(13);
+      const w = g.measureText(text).width + 10 * dpr, h = 18 * dpr;
+      const x = Math.min(cv.width - w - 3 * dpr, Math.max(3 * dpr, u - w / 2)), y = Math.min(cv.height - h - 3 * dpr, Math.max(3 * dpr, v - h / 2));
+      g.fillStyle = 'rgba(10,20,14,0.78)';
+      g.beginPath(); g.roundRect(x, y, w, h, 6 * dpr); g.fill();
+      g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, x + w / 2, y + h / 2 + 1);
+    };
     // pin
     const [pu, pv] = this.mm.toMap(f.pin.x, f.pin.z);
-    g.fillStyle = '#fff'; g.fillRect(pu - 1, pv - 10, 2, 10);
-    g.fillStyle = '#e8323c'; g.beginPath(); g.moveTo(pu + 1, pv - 10); g.lineTo(pu + 8, pv - 7); g.lineTo(pu + 1, pv - 4); g.fill();
+    // aim line, landing circle and distance
+    const pid = this.turn;
+    if (pid && !this.playback) {
+      const mine = pid === this.myId;
+      const aim = mine ? this.aim : this.remoteAim[pid];
+      if (aim) {
+        const bp = this._ballPhysPos(pid);
+        let len = CLUB_RANGE[aim.club] * (aim.charging ? Math.max(0.1, aim.power) : 1);
+        if (mine && this._dist) len = aim.power > 0 ? this._distAt(this._dist, aim.power) : this._dist.d[10];
+        const lx = bp.x + Math.sin(aim.yaw) * len, lz = bp.z + Math.cos(aim.yaw) * len;
+        const [u0, v0] = this.mm.toMap(bp.x, bp.z);
+        const [u1, v1] = this.mm.toMap(lx, lz);
+        // remaining distance from the landing spot to the pin
+        g.strokeStyle = 'rgba(255,255,255,0.45)'; g.setLineDash([2 * dpr, 4 * dpr]); g.lineWidth = 1.5 * dpr;
+        g.beginPath(); g.moveTo(u1, v1); g.lineTo(pu, pv); g.stroke();
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.setLineDash([]); g.lineWidth = 5 * dpr;
+        g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke();
+        g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5 * dpr;
+        g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke();
+        const rad = Math.max(5 * dpr, (aim.club === 'putter' ? 0.6 : len * 0.07) * this.mm.scale);
+        g.fillStyle = 'rgba(255,225,77,0.25)'; g.strokeStyle = '#ffe14d'; g.lineWidth = 2 * dpr;
+        g.beginPath(); g.arc(u1, v1, rad, 0, 7); g.fill(); g.stroke();
+        g.beginPath(); g.moveTo(u1 - 4 * dpr, v1); g.lineTo(u1 + 4 * dpr, v1); g.moveTo(u1, v1 - 4 * dpr); g.lineTo(u1, v1 + 4 * dpr); g.stroke();
+        label(`${Math.round(len)} m`, u1 + (u1 > cv.width * 0.6 ? -1 : 1) * (rad + 26 * dpr), v1, '#ffe14d');
+        const rest = Math.hypot(f.pin.x - lx, f.pin.z - lz);
+        if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 40 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
+      }
+    }
+    // flag
+    const fh = 18 * dpr;
+    g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.ellipse(pu, pv, 4 * dpr, 2.5 * dpr, 0, 0, 7); g.fill();
+    g.fillStyle = '#fff'; g.fillRect(pu - 1 * dpr, pv - fh, 2 * dpr, fh);
+    g.fillStyle = '#e8323c'; g.beginPath(); g.moveTo(pu + 1 * dpr, pv - fh); g.lineTo(pu + 12 * dpr, pv - fh + 5 * dpr); g.lineTo(pu + 1 * dpr, pv - fh + 10 * dpr); g.fill();
     // balls
     for (const id of this.snap.order) {
       const sb = this.snap.balls[id];
@@ -1279,9 +1372,10 @@ export class Game {
       else if (this.turn === id) p = new THREE.Vector3(f.tee.x, 0, f.tee.z);
       else continue;
       const [u, v] = this.mm.toMap(p.x, p.z);
+      const big = id === this.turn;
       g.fillStyle = this.playerColor(id);
-      g.strokeStyle = '#fff'; g.lineWidth = 1.5;
-      g.beginPath(); g.arc(u, v, id === this.turn ? 4.5 : 3.5, 0, 7); g.fill(); g.stroke();
+      g.strokeStyle = '#fff'; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.arc(u, v, (big ? 6.5 : 5) * dpr, 0, 7); g.fill(); g.stroke();
     }
   }
 

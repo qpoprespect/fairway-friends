@@ -57,9 +57,203 @@ function leafGeo(cx, cy, cz, ang, L, W, droop) {
 
 const T = (g, x, y, z) => g.translate(x, y, z);
 
+// weld duplicate vertices (polyhedron geometries come unindexed) so displacement keeps the mesh closed
+function mergeVerticesSimple(geo) {
+  const pa = geo.attributes.position;
+  const map = new Map(), verts = [], idx = [];
+  for (let i = 0; i < pa.count; i++) {
+    const key = `${pa.getX(i).toFixed(4)},${pa.getY(i).toFixed(4)},${pa.getZ(i).toFixed(4)}`;
+    let j = map.get(key);
+    if (j === undefined) { j = verts.length / 3; map.set(key, j); verts.push(pa.getX(i), pa.getY(i), pa.getZ(i)); }
+    idx.push(j);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  out.setIndex(idx);
+  return out;
+}
+
+// ------------------------------------------------------------------ realistic foliage
+// One texture atlas: left half = a cluster of broad leaves, right top = a pine branch,
+// right bottom = solid white (used by trunks so the whole tree is one draw call).
+let LEAF_TEX = null;
+function leafAtlas() {
+  if (LEAF_TEX) return LEAF_TEX;
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const R = mulberry32(911);
+  // broad-leaf cluster
+  for (let i = 0; i < 140; i++) {
+    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 108;
+    const x = 128 + Math.cos(a) * r, y = 256 + Math.sin(a) * r * 1.7;
+    const l = 200 + R() * 55;
+    g.save();
+    g.translate(x, y); g.rotate(R() * Math.PI * 2);
+    g.fillStyle = `rgb(${l * 0.92},${l},${l * 0.86})`;
+    g.beginPath(); g.ellipse(0, 0, 7 + R() * 5, 15 + R() * 8, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = `rgba(0,0,0,0.18)`; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0, -14); g.lineTo(0, 14); g.stroke();
+    g.restore();
+  }
+  // pine branch: twig with needles fanning out
+  const bx0 = 264, by = 180;
+  g.strokeStyle = '#6b5a48'; g.lineWidth = 5;
+  g.beginPath(); g.moveTo(bx0, by); g.lineTo(504, by); g.stroke();
+  for (let i = 0; i < 420; i++) {
+    const t = R();
+    const x = bx0 + t * 236, w = (1 - t * 0.55) * 150;
+    const side = R() < 0.5 ? -1 : 1;
+    const len = (0.35 + R() * 0.65) * w * 0.55;
+    const ang = side * (0.5 + R() * 0.9);
+    const l = 175 + R() * 80;
+    g.strokeStyle = `rgb(${l * 0.85},${l},${l * 0.9})`; g.lineWidth = 2 + R() * 1.5;
+    g.beginPath(); g.moveTo(x, by); g.lineTo(x + Math.cos(ang) * len * 0.5 + len * 0.4, by + Math.sin(ang) * len); g.stroke();
+  }
+  // opaque white for trunks
+  g.fillStyle = '#fff'; g.fillRect(272, 392, 232, 112);
+  LEAF_TEX = new THREE.CanvasTexture(c);
+  LEAF_TEX.colorSpace = THREE.SRGBColorSpace;
+  LEAF_TEX.anisotropy = 4;
+  return LEAF_TEX;
+}
+const UV_SOLID = [0.75, 0.1];
+const UV_LEAF = [0.0, 0.0, 0.5, 1.0];
+const UV_PINE = [0.5, 0.42, 1.0, 0.98];
+
+// Builds a tree from solid parts (trunks, branches) and foliage cards.
+// cards: {p:[x,y,z], u:[...], v:[...] (half-extent vectors), n:[...] (normal), c: Color, uv:[u0,v0,u1,v1]}
+function buildFoliageTree(solids, cards) {
+  const pos = [], nor = [], col = [], uvs = [];
+  for (const { geo, color } of solids) {
+    const g0 = geo.index ? geo.toNonIndexed() : geo;
+    g0.computeVertexNormals();
+    const pa = g0.attributes.position, na = g0.attributes.normal, cc = C(color);
+    for (let i = 0; i < pa.count; i++) {
+      pos.push(pa.getX(i), pa.getY(i), pa.getZ(i));
+      nor.push(na.getX(i), na.getY(i), na.getZ(i));
+      const ao = 0.75 + 0.25 * Math.min(1, pa.getY(i) / 3);
+      col.push(cc.r * ao, cc.g * ao, cc.b * ao);
+      uvs.push(UV_SOLID[0], UV_SOLID[1]);
+    }
+  }
+  for (const k of cards) {
+    const [px, py, pz] = k.p, [ux, uy, uz] = k.u, [vx, vy, vz] = k.v;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    const [u0, v0, u1, v1] = k.uv;
+    const P = corners.map(([a, b]) => [px + ux * a + vx * b, py + uy * a + vy * b, pz + uz * a + vz * b]);
+    const T = corners.map(([a, b]) => [a < 0 ? u0 : u1, b < 0 ? v0 : v1]);
+    for (const i of [0, 1, 2, 0, 2, 3]) {
+      pos.push(...P[i]); nor.push(...k.n); col.push(k.c.r, k.c.g, k.c.b); uvs.push(...T[i]);
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+
+// leafy canopy: cards scattered through a set of blobs; normals point out from the crown
+// so light wraps softly around it, and the inside/underside is darker (ambient occlusion)
+function canopyCards(blobs, perBlob, baseCol, seed, size = 1) {
+  const R = mulberry32(seed);
+  let cx = 0, cy = 0, cz = 0, minY = Infinity, maxY = -Infinity;
+  for (const b of blobs) { cx += b[0]; cy += b[1]; cz += b[2]; minY = Math.min(minY, b[1] - b[3]); maxY = Math.max(maxY, b[1] + b[3]); }
+  cx /= blobs.length; cy /= blobs.length; cz /= blobs.length;
+  const cards = [];
+  const base = C(baseCol);
+  for (const [bx, by, bz, br, tint] of blobs) {
+    for (let i = 0; i < perBlob; i++) {
+      // random direction, biased toward the blob's surface
+      let dx = R() * 2 - 1, dy = R() * 2 - 1, dz = R() * 2 - 1;
+      const dl = Math.hypot(dx, dy, dz) || 1;
+      const rr = br * (0.45 + 0.55 * Math.sqrt(R()));
+      dx /= dl; dy /= dl; dz /= dl;
+      const p = [bx + dx * rr, by + dy * rr * 0.85, bz + dz * rr];
+      // card orientation: random, size ~ blob scale
+      const s = (0.85 + R() * 0.5) * size * Math.max(0.7, br * 0.5);
+      const a = R() * Math.PI * 2, tilt = (R() - 0.5) * 1.6;
+      const u = [Math.cos(a) * s, 0, Math.sin(a) * s];
+      const v = [-Math.sin(a) * Math.sin(tilt) * s, Math.cos(tilt) * s, Math.cos(a) * Math.sin(tilt) * s];
+      let nx = p[0] - cx, ny = p[1] - cy + 0.6 * (maxY - minY) * 0.5, nz = p[2] - cz;
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      const out = Math.min(1, rr / br);
+      const h = (p[1] - minY) / Math.max(0.01, maxY - minY);
+      const ao = 0.62 + 0.25 * out + 0.3 * h;
+      const c = base.clone().multiplyScalar(ao * (tint || 1) * (0.92 + R() * 0.16));
+      cards.push({ p, u, v, n: [nx / nl, ny / nl, nz / nl], c, uv: UV_LEAF });
+    }
+  }
+  return cards;
+}
+
+function pineCards(levels, perLevel, baseCol, seed, height) {
+  const R = mulberry32(seed);
+  const cards = [];
+  const base = C(baseCol);
+  for (let l = 0; l < levels; l++) {
+    const k = l / (levels - 1);
+    const y = 1.9 + k * (height - 2.4);
+    const len = (1 - k) * 2.5 + 0.45;
+    for (let i = 0; i < perLevel; i++) {
+      const a = (i / perLevel) * Math.PI * 2 + l * 0.9 + R() * 0.5;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const droop = 0.35 + R() * 0.25;
+      const hl = len * 0.5;
+      // branch card: runs outward from the trunk, drooping, flat-ish (wide side up)
+      const p = [dx * hl, y - droop * hl * 0.6, dz * hl];
+      const u = [dx * hl, -droop * hl * 0.6, dz * hl];
+      const w = hl * 0.75;
+      const v = [-dz * w, 0.25 * w, dx * w];
+      const nl = Math.hypot(dx, 1.3, dz);
+      const ao = 0.72 + 0.35 * k;
+      const c = base.clone().multiplyScalar(ao * (0.9 + R() * 0.2));
+      cards.push({ p, u, v, n: [dx / nl, 1.3 / nl, dz / nl], c, uv: UV_PINE });
+    }
+  }
+  // tip
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI;
+    cards.push({ p: [0, height - 0.2, 0], u: [Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35], v: [0, 0.6, 0], n: [0, 1, 0], c: base.clone(), uv: UV_PINE });
+  }
+  return cards;
+}
+
 const TREE_GEOS = {};
+let TREE_DETAIL = 1; // 1 = high, 0.6 = medium (fewer foliage cards)
 function treeGeometry(type) {
-  if (TREE_GEOS[type]) return TREE_GEOS[type];
+  const key = type + (TREE_DETAIL < 1 ? 'm' : '');
+  if (TREE_GEOS[key]) return TREE_GEOS[key];
+  const leafy = { oak: 1, birch: 1, pine: 1, bush: 1 };
+  if (leafy[type]) {
+    const D = TREE_DETAIL;
+    let geo;
+    if (type === 'oak') {
+      const trunk = '#5b4330';
+      geo = buildFoliageTree([
+        { geo: T(new THREE.CylinderGeometry(0.3, 0.5, 4.2, 8), 0, 2.1, 0), color: trunk },
+        { geo: T(new THREE.CylinderGeometry(0.1, 0.2, 2.4, 5).rotateZ(0.85), 0.8, 3.9, 0), color: trunk },
+        { geo: T(new THREE.CylinderGeometry(0.09, 0.18, 2.2, 5).rotateZ(-0.8).rotateY(0.6), -0.7, 4.1, -0.4), color: trunk },
+      ], canopyCards([[0, 6.0, 0, 2.4, 1], [1.7, 5.3, 0.6, 1.9, 1.05], [-1.6, 5.5, -0.5, 2.0, 0.95], [0.3, 7.2, -0.4, 1.7, 1.1], [-0.4, 5.2, 1.6, 1.6, 1], [0.6, 5.0, -1.6, 1.6, 0.97]], Math.round(26 * D), '#5a9c3a', 11));
+    } else if (type === 'birch') {
+      geo = buildFoliageTree([
+        { geo: T(new THREE.CylinderGeometry(0.14, 0.22, 5.6, 7), 0, 2.8, 0), color: '#e6e2da' },
+        ...Array.from({ length: 5 }, (_, i) => ({ geo: T(new THREE.CylinderGeometry(0.2, 0.2, 0.09, 7), 0, 0.7 + i * 0.95, 0), color: '#33302b' })),
+      ], canopyCards([[0, 5.6, 0, 1.6, 1], [0.9, 4.9, 0.3, 1.25, 1.05], [-0.8, 6.3, -0.2, 1.2, 1.1], [0.2, 4.4, -0.8, 1.1, 0.95]], Math.round(22 * D), '#86b84a', 23, 0.8));
+    } else if (type === 'pine') {
+      geo = buildFoliageTree([
+        { geo: T(new THREE.CylinderGeometry(0.12, 0.34, 7.6, 7), 0, 3.8, 0), color: '#4e3826' },
+      ], pineCards(Math.round(11 * Math.max(0.75, D)), Math.round(9 * D), '#3a7a42', 37, 8.2));
+    } else {
+      geo = buildFoliageTree([], canopyCards([[0, 0.55, 0, 0.8, 1], [0.6, 0.45, 0.2, 0.62, 1.05], [-0.5, 0.47, -0.25, 0.6, 0.95]], Math.round(14 * D), '#4a8a34', 47, 0.55));
+    }
+    TREE_GEOS[key] = geo;
+    return geo;
+  }
   const parts = [];
   switch (type) {
     case 'palm': {
@@ -132,8 +326,8 @@ function treeGeometry(type) {
     default:
       parts.push({ geo: new THREE.IcosahedronGeometry(1, 0), color: '#888' });
   }
-  TREE_GEOS[type] = mergeParts(parts);
-  return TREE_GEOS[type];
+  TREE_GEOS[key] = mergeParts(parts);
+  return TREE_GEOS[key];
 }
 
 function grassTuftGeo() {
@@ -273,7 +467,9 @@ void main(){
   float e = 0.25;
   vec3 n = normalize(vec3(wv(p+vec2(e,0.0))-wv(p-vec2(e,0.0)), 3.2, wv(p+vec2(0.0,e))-wv(p-vec2(0.0,e))));
   vec2 uv = (p - uBounds.xy) / (uBounds.zw - uBounds.xy);
-  float depth = texture2D(uDepth, clamp(uv, 0.001, 0.999)).r;
+  vec4 dm = texture2D(uDepth, clamp(uv, 0.001, 0.999));
+  if (dm.g < 0.5) discard;
+  float depth = dm.r;
   vec3 V = normalize(cameraPosition - vWorld);
   float fres = pow(1.0 - max(dot(n, V), 0.0), 4.0);
   vec3 col = mix(uShallow, uDeep, smoothstep(0.0, 0.55, depth));
@@ -352,7 +548,7 @@ export class World {
       if (o.geometry && !Object.values(TREE_GEOS).includes(o.geometry)) o.geometry.dispose();
       if (o.material) {
         const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of ms) { if (m.map && m.map !== GRASS_TEX) m.map.dispose(); m.dispose(); }
+        for (const m of ms) { if (m.map && m.map !== GRASS_TEX && m.map !== LEAF_TEX) m.map.dispose(); m.dispose(); }
       }
     });
     this.holeGroup = null;
@@ -417,6 +613,14 @@ export class World {
       }
     }
     if (field.style === 'island' && (surf === 'deep' || surf === 'rough') && h < field.waterLevel + 2.2 && h > field.waterLevel - 3) col.lerp(C(c.beach), smoothstep(field.waterLevel + 2.2, field.waterLevel + 1.0, h));
+    // natural patchiness: slightly drier/yellower and darker/lusher patches in the grass
+    if (surf === 'rough' || surf === 'deep' || surf === 'fairway') {
+      const p = field.noise.noise(x / 13 + 40, z / 13 - 7);
+      if (p > 0) col.lerp(C('#a8a04a'), p * (surf === 'fairway' ? 0.1 : 0.22));
+      else col.multiplyScalar(1 + p * 0.18);
+    }
+    const lum = col.r * 0.3 + col.g * 0.59 + col.b * 0.11;
+    col.lerp(new THREE.Color(lum, lum, lum), 0.1); // a touch less candy-saturated
     const v = 1 + n * 0.07;
     out.setRGB(col.r * v, col.g * v, col.b * v);
   }
@@ -484,7 +688,7 @@ export class World {
     for (const p of field.ponds) {
       if (field.style === 'island' && p.level <= field.waterLevel + 0.05) continue;
       const r = Math.max(p.e[2], p.e[3]) * 2.0;
-      this._buildWater(field, p.e[0], p.e[1], r * 2, r * 2, r * 2, p.level);
+      this._buildWater(field, p.e[0], p.e[1], r * 2, r * 2, r * 2, p.level, true);
     }
 
     // Trees (instanced per type)
@@ -502,15 +706,27 @@ export class World {
     if (field.style === 'island') this._buildBoats(field);
   }
 
-  _buildWater(field, cx, cz, sx, sz, size, level) {
+  _buildWater(field, cx, cz, sx, sz, size, level, masked = false) {
     const b = { minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2 };
     const N = size > sx * 1.5 ? 128 : 64;
     const data = new Uint8Array(N * N * 4);
+    const wet = new Uint8Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
       const x = b.minX + (i / (N - 1)) * (b.maxX - b.minX), z = b.minZ + (j / (N - 1)) * (b.maxZ - b.minZ);
       const d = clamp((level - field.height(x, z)) / 6, 0, 1);
       const k = (j * N + i) * 4;
       data[k] = d * 255; data[k + 3] = 255;
+      wet[j * N + i] = !masked || field.surface(x, z) === 'water' ? 1 : 0;
+    }
+    // mask (green channel): only draw water over the pond itself, grown by a couple of texels
+    // so the shoreline is still hidden by the terrain; stops the surface floating over downhill ground
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      let m = 0;
+      for (let dj = -2; dj <= 2 && !m; dj++) for (let di = -2; di <= 2; di++) {
+        const ii = i + di, jj = j + dj;
+        if (ii >= 0 && jj >= 0 && ii < N && jj < N && wet[jj * N + ii]) { m = 1; break; }
+      }
+      data[(j * N + i) * 4 + 1] = m * 255;
     }
     const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
     tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter;
@@ -530,14 +746,26 @@ export class World {
   }
 
   _buildTrees(trees) {
+    TREE_DETAIL = this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.6 : 0.42;
     const byType = {};
     for (const t of trees) (byType[t.type] ||= []).push(t);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
     const col = new THREE.Color();
     const rnd = this.rng;
     for (const [type, list] of Object.entries(byType)) {
-      const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: type !== 'palm', side: type === 'palm' ? THREE.DoubleSide : THREE.FrontSide });
+      const leafy = type === 'oak' || type === 'birch' || type === 'pine' || type === 'bush';
+      const mat = leafy
+        ? new THREE.MeshLambertMaterial({ vertexColors: true, map: leafAtlas(), alphaTest: 0.45, side: THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: type !== 'palm', side: type === 'palm' ? THREE.DoubleSide : THREE.FrontSide });
       if (type !== 'cactus' && type !== 'lamp') addSway(mat, type === 'palm' ? 0.035 : type === 'bush' || type === 'shrub' ? 0.02 : 0.015, type === 'bush' || type === 'shrub' ? 0.2 : 2.0);
+      if (leafy) {
+        // foliage cards are seen from both sides: light the back side like the front (otherwise it renders black)
+        const prev = mat.onBeforeCompile;
+        mat.onBeforeCompile = (sh, r) => {
+          if (prev) prev(sh, r);
+          sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
+        };
+      }
       const mesh = new THREE.InstancedMesh(treeGeometry(type), mat, list.length);
       list.forEach((t, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot);
@@ -646,11 +874,23 @@ export class World {
     // rocks
     if (decor.includes('rock')) {
       const N = field.style === 'mountain' ? 260 : field.style === 'desert' ? 200 : 90;
-      const geo = new THREE.DodecahedronGeometry(1, 0);
+      // weathered boulder: lumpy, smooth-shaded, darker in the crevices and at the base
+      const geo = mergeVerticesSimple(new THREE.IcosahedronGeometry(1, 2));
       const pa = geo.attributes.position;
-      for (let i = 0; i < pa.count; i++) pa.setY(i, pa.getY(i) * 0.65);
+      const rn = new Noise2D(5);
+      const rc = new Float32Array(pa.count * 3);
+      for (let i = 0; i < pa.count; i++) {
+        const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+        const d = 1 + rn.noise(x * 1.7 + z, y * 1.7) * 0.22 + rn.noise(x * 4 + 9, z * 4 - y * 3) * 0.07;
+        // flatten into a slab with a flatter top, like a real rock
+        const yy = y * 0.62 * d;
+        pa.setXYZ(i, x * d, yy > 0.38 ? 0.38 + (yy - 0.38) * 0.4 : yy, z * d);
+        const k = 0.55 + 0.45 * Math.max(0, Math.min(1, (y + 0.7) / 1.4)) - (d < 1 ? (1 - d) * 1.2 : 0);
+        rc[i * 3] = rc[i * 3 + 1] = rc[i * 3 + 2] = Math.max(0.35, k);
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(rc, 3));
       geo.computeVertexNormals();
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: field.course.colors.rock, roughness: 0.95, flatShading: true }), N);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: C(field.course.colors.rock).multiplyScalar(0.85), vertexColors: true, roughness: 0.97 }), N);
       const m4 = new THREE.Matrix4(), col = new THREE.Color();
       let n = 0;
       for (let tries = 0; tries < N * 6 && n < N; tries++) {
@@ -660,7 +900,7 @@ export class World {
         const sc = 0.4 + Math.pow(rnd(), 3) * (field.style === 'mountain' ? 5 : 2.5);
         m4.compose(new THREE.Vector3(x, field.height(x, z) - sc * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(), rnd() * 6, rnd())), new THREE.Vector3(sc * (0.8 + rnd() * 0.5), sc, sc * (0.8 + rnd() * 0.5)));
         mesh.setMatrixAt(n, m4);
-        mesh.setColorAt(n, col.setRGB(1, 1, 1).multiplyScalar(0.8 + rnd() * 0.35));
+        mesh.setColorAt(n, col.setRGB(1, 0.97 + rnd() * 0.05, 0.94 + rnd() * 0.08).multiplyScalar(0.7 + rnd() * 0.35));
         n++;
       }
       mesh.count = n;

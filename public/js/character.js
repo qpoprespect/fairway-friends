@@ -277,6 +277,9 @@ export class Character {
     this.stateT = 0;
     this.clubType = 'driver';
     this.handTargets = [new THREE.Vector3(), new THREE.Vector3()];
+    this._thumb = { R: null, L: null }; // last thumb direction per hand, keeps the grip from flipping
+    this._prevQ = null; // last bone rotations, for rate-limited (glitch-free) motion
+    this._dt = 1 / 60;
     this.pose = { torso: new THREE.Euler(), head: new THREE.Euler(), legs: [new THREE.Euler(), new THREE.Euler()], knee: 0 };
     this.setCosmetics(cosmetics);
   }
@@ -430,6 +433,7 @@ export class Character {
   update(dt) {
     this.t += dt;
     this.stateT += dt;
+    this._dt = dt;
     this.updatePose(dt);
     if (this.hat.userData.spinner) this.hat.userData.spinner.rotation.y += dt * (this.state === 'idle' ? 6 : 16);
     if (this.hat.userData.bob) this.hat.userData.bob.position.y = 0.2 + Math.sin(this.t * 2.5) * 0.02;
@@ -540,14 +544,16 @@ export class Character {
   }
 
   // ---- skeleton posing -------------------------------------------------
-  _bodySpace(name, outPos, outQ) {
-    // forward kinematics in the body's local space (bones carry no scale)
+  _bodySpace(name, outPos, outQ, parentOnly = false) {
+    // forward kinematics in the body's local space (bones carry no scale).
+    // parentOnly: outQ is the parent's frame (excludes the bone's own rotation), as needed to set that rotation.
     const chain = [];
     for (let n = name; n; n = BONE_PARENT[n]) chain.unshift(this.bones[n]);
     outPos.set(0, 0, 0); outQ.identity();
-    for (const b of chain) {
+    for (let i = 0; i < chain.length; i++) {
+      const b = chain[i];
       outPos.add(b.position.clone().applyQuaternion(outQ));
-      outQ.multiply(b.quaternion);
+      if (!(parentOnly && i === chain.length - 1)) outQ.multiply(b.quaternion);
     }
   }
 
@@ -577,14 +583,14 @@ export class Character {
       if (holds) X.copy(clubDir); // thumbs point down the shaft
       else X.set(0, 0, 1);
       const shPos = new THREE.Vector3(), shQ = new THREE.Quaternion();
-      this._bodySpace('upperArm.' + side, shPos, shQ);
+      this._bodySpace('upperArm.' + side, shPos, shQ, true);
       let fore = grip.clone().sub(shPos).normalize();
       let wrist = grip.clone();
       let handQ = new THREE.Quaternion();
       const pole = new THREE.Vector3(side === 'R' ? -1 : 1, -0.6, -0.45).normalize();
       let sol = null;
       for (let it = 0; it < 2; it++) {
-        handQ = handFrame(X, fore, side === 'R');
+        handQ = handFrame(X, fore, side === 'R', this._thumb[side]);
         const gl = GRIP_LOCAL.clone();
         if (side === 'R') gl.x *= -1;
         wrist = grip.clone().sub(gl.applyQuaternion(handQ));
@@ -596,16 +602,40 @@ export class Character {
       B['upperArm.' + side].quaternion.copy(shQ.clone().invert()).multiply(upQ);
       const faQ = alignFrames(this.restDir['fore' + side], new THREE.Vector3(0, 0, -1), fore, sol.pole);
       B['foreArm.' + side].quaternion.copy(upQ.clone().invert()).multiply(faQ);
-      handQ = handFrame(X, fore, side === 'R');
+      handQ = handFrame(X, fore, side === 'R', this._thumb[side]);
+      this._thumb[side] = new THREE.Vector3(1, 0, 0).applyQuaternion(handQ).multiplyScalar(side === 'R' ? -1 : 1);
       B['hand.' + side].quaternion.copy(faQ.clone().invert()).multiply(handQ);
     });
+    this._limitRates();
     // club sits in the right hand
     const hp = new THREE.Vector3(), hq = new THREE.Quaternion();
     this._bodySpace('hand.R', hp, hq);
     const gl = GRIP_LOCAL.clone(); gl.x *= -1;
     const gripW = hp.add(gl.applyQuaternion(hq));
     this.club.position.copy(gripW).addScaledVector(clubDir, -0.1 * this.club.scale.y);
-    this.club.quaternion.setFromUnitVectors(DOWN, clubDir);
+    // orient the club by carrying last frame's orientation along (no flips when it points up),
+    // gently pulled back toward the canonical orientation while the club points down
+    const cq = this.club.quaternion;
+    if (!this._clubInit) { cq.setFromUnitVectors(DOWN, clubDir); this._clubInit = true; }
+    else {
+      const cur = DOWN.clone().applyQuaternion(cq);
+      const target = new THREE.Quaternion().setFromUnitVectors(cur, clubDir).multiply(cq);
+      if (clubDir.y < 0.3) target.slerp(new THREE.Quaternion().setFromUnitVectors(DOWN, clubDir), Math.min(1, this._dt * 6 * (0.3 - clubDir.y)));
+      cq.rotateTowards(target, (this.state === 'swinging' ? 40 : 12) * Math.min(0.1, this._dt));
+    }
+  }
+
+  // Limit how fast any joint can turn per second so a sudden pose change (new animation,
+  // swing start) blends over a few frames instead of popping.
+  _limitRates() {
+    const bones = Object.values(this.bones);
+    const maxStep = (this.state === 'swinging' ? 40 : 12) * Math.min(0.1, this._dt);
+    if (!this._prevQ) this._prevQ = bones.map((b) => b.quaternion.clone());
+    else bones.forEach((b, i) => {
+      const p = this._prevQ[i];
+      p.rotateTowards(b.quaternion, maxStep);
+      b.quaternion.copy(p);
+    });
   }
 
   _victory(st, setClub) {
@@ -703,10 +733,16 @@ function frameQ(d, p) {
 }
 // hand mesh frame: +x thumb (down the shaft), +y back toward the forearm, +z out of the palm
 // (the right hand mesh is mirrored in x, so its bone's +x must point opposite to the thumb)
-function handFrame(thumb, forearmDir, mirrored) {
+function handFrame(thumb, forearmDir, mirrored, prevThumb) {
   const y = forearmDir.clone().multiplyScalar(-1);
-  const t = mirrored ? thumb.clone().multiplyScalar(-1) : thumb.clone();
-  const x = t.addScaledVector(y, -t.dot(y));
+  const t = thumb.clone();
+  t.addScaledVector(y, -t.dot(y));
+  // when the club lines up with the forearm the thumb direction is ill-defined: lean on last frame's
+  if (prevThumb) {
+    const w = 0.35 * Math.max(0, 1 - t.length() / 0.6);
+    if (w > 0) t.addScaledVector(prevThumb.clone().addScaledVector(y, -prevThumb.dot(y)), w / Math.max(0.05, t.length() + w));
+  }
+  const x = mirrored ? t.multiplyScalar(-1) : t;
   if (x.lengthSq() < 1e-6) x.set(1, 0, 0).addScaledVector(y, -y.x);
   x.normalize();
   const z = new THREE.Vector3().crossVectors(x, y).normalize();

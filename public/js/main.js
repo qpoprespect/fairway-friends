@@ -78,7 +78,7 @@ class App {
     const now = performance.now(), p = this._perf;
     const dt = p.last ? (now - p.last) / 1000 : 0;
     p.last = now;
-    if (document.hidden || dt <= 0 || dt > 0.3) return; // ignore hitches from tab switches and loading
+    if (navigator.webdriver || document.hidden || dt <= 0 || dt > 0.3) return; // (automated tests run in a slow software renderer) // ignore hitches from tab switches and loading
     p.n++; p.t += dt;
     if (p.t < 2) return;
     const fps = p.n / p.t;
