@@ -1,0 +1,493 @@
+// Free roam between shots on golf holes: walk to your ball (or ride a golf cart with the boys) —
+// whoever gets to their ball first hits first. Also the beverage-cart girl who restocks your beer.
+import * as THREE from 'three';
+import { Character } from './character.js';
+import { makeTextSprite } from './world.js';
+
+const $ = (id) => document.getElementById(id);
+const damp = (k, dt) => 1 - Math.exp(-k * dt);
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
+
+const WALK = 4.6, SPRINT = 7.8, TURN = 2.6;
+const CART_MAX = 13, CART_REV = 4, CART_ACC = 6.5;
+const AT_BALL = 3.0;
+// seats in cart space (+z forward, +x is the cart's left)
+const SEATS = { driver: [0.3, -0.12], pass: [-0.3, -0.12] };
+const SEAT_Y = 0.62;
+
+// ---------------------------------------------------------------- golf cart mesh
+export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
+  const g = new THREE.Group();
+  const M = (c, r = 0.5, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  const body = M(color, 0.35), dark = M('#262a2e', 0.7), seat = M(girl ? '#f7f2ea' : '#3b2c22', 0.6), stripe = M(trim, 0.4), chrome = M('#cfd5da', 0.25, 0.8);
+  const box = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = true; g.add(me); return me; };
+  // chassis & body
+  box(1.2, 0.12, 2.3, dark, 0, 0.3, 0);
+  box(1.26, 0.42, 0.62, body, 0, 0.55, 0.85); // front cowl
+  box(1.28, 0.08, 0.64, stripe, 0, 0.78, 0.85);
+  box(1.26, 0.3, 0.9, body, 0, 0.47, -0.55); // rear deck
+  box(1.18, 0.12, 0.5, seat, 0, SEAT_Y - 0.06, -0.12); // seat
+  box(1.18, 0.5, 0.1, seat, 0, SEAT_Y + 0.25, -0.4); // backrest
+  // roof
+  const postGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.35, 6);
+  for (const [x, z] of [[0.58, 0.62], [-0.58, 0.62], [0.58, -0.62], [-0.58, -0.62]]) { const p = new THREE.Mesh(postGeo, chrome); p.position.set(x, 1.3, z); g.add(p); }
+  box(1.36, 0.06, 1.75, girl ? M('#ff6fae', 0.5) : body, 0, 1.98, 0);
+  // windshield
+  const ws = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.7), new THREE.MeshStandardMaterial({ color: '#cfe8ff', transparent: true, opacity: 0.25, roughness: 0.05, side: THREE.DoubleSide }));
+  ws.position.set(0, 1.55, 0.66); ws.rotation.x = -0.08; g.add(ws);
+  // steering wheel (driver side)
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.02, 6, 16), dark);
+  wheel.position.set(SEATS.driver[0], 1.05, 0.42); wheel.rotation.x = -1.0; g.add(wheel);
+  g.userData.steer = wheel;
+  // wheels
+  const tyre = new THREE.CylinderGeometry(0.23, 0.23, 0.17, 14);
+  tyre.rotateZ(Math.PI / 2);
+  g.userData.wheels = [];
+  for (const [x, z] of [[0.58, 0.78], [-0.58, 0.78], [0.58, -0.78], [-0.58, -0.78]]) {
+    const w = new THREE.Mesh(tyre, dark); w.position.set(x, 0.23, z); w.castShadow = true; g.add(w); g.userData.wheels.push(w);
+  }
+  if (girl) {
+    // beer cooler on the back
+    box(0.9, 0.42, 0.5, M('#2f80ed', 0.4), 0, 0.85, -0.75);
+    box(0.94, 0.08, 0.54, M('#ffffff', 0.4), 0, 1.08, -0.75);
+    const sign = makeTextSprite('🍺 BEER', { color: '#fff', border: '#ff6fae', size: 34, scale: 0.03 });
+    sign.position.set(0, 2.45, 0); g.add(sign);
+  } else {
+    // golf bags on the back
+    const bag = new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10);
+    for (const x of [-0.25, 0.25]) { const b = new THREE.Mesh(bag, M(x < 0 ? '#1f3b73' : '#7a1f1f', 0.6)); b.position.set(x, 1.0, -0.82); b.rotation.x = -0.25; b.castShadow = true; g.add(b); }
+  }
+  g.rotation.order = 'YXZ';
+  return g;
+}
+
+export class Roam {
+  constructor(game) {
+    this.game = game;
+    this.myId = game.myId;
+    this.pos = {}; // pid -> { x, z, yaw, sp, rx, rz, ryaw, rsp, known, doneSet }
+    this.carts = [];
+    this.lastSend = 0;
+    this.lastSent = '';
+    this.readySent = null;
+    this.camYaw = 0;
+    this.girl = null;
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+  get field() { return this.game.field; }
+  get snap() { return this.game.snap; }
+  enabled() { return !!(this.snap && this.snap.roam && this.field && this.field.kind !== 'mini' && this.snap.state === 'playing'); }
+
+  /** New hole: carts back at the tee, everyone standing beside the tee box. */
+  reset() {
+    this.dispose();
+    this.pos = {};
+    this.readySent = null;
+    this.rizzCool = 0;
+    if (!this.snap || !this.snap.roam || this.field.kind === 'mini') return;
+    const f = this.field, t = f.pointAt(1);
+    const order = this.snap.order;
+    order.forEach((pid, k) => {
+      const lat = -(4.5 + k * 1.4), back = 2.5;
+      const x = f.tee.x - t.dx * back + t.nx * lat, z = f.tee.z - t.dz * back + t.nz * lat;
+      const yaw = Math.atan2(f.tee.x - x, f.tee.z - z);
+      this.pos[pid] = { x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, rsp: 0 };
+    });
+    // one cart for every two golfers, parked on the other side of the tee
+    const n = Math.max(1, Math.ceil(order.length / 2));
+    for (let i = 0; i < n; i++) {
+      const lat = 5 + i * 2.4, back = 1 + i * 0.5;
+      const x = f.tee.x - t.dx * back + t.nx * lat, z = f.tee.z - t.dz * back + t.nz * lat;
+      const yaw = Math.atan2(t.dx, t.dz);
+      const mesh = buildCart('#f4f4ee', ['#2e7d32', '#1565c0', '#c62828', '#6a1b9a'][i % 4]);
+      this.game.scene.add(mesh);
+      this.carts.push({ id: i, x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, driver: null, pass: null, mesh, roll: 0 });
+    }
+    // resync: positions and carts from the server
+    for (const [pid, p] of Object.entries(this.snap.pos || {})) if (this.pos[pid]) Object.assign(this.pos[pid], { x: p.x, z: p.z, yaw: p.yaw, rx: p.x, rz: p.z, ryaw: p.yaw });
+    for (const c of Object.values(this.snap.carts || {})) this.onCart(c, true);
+    this._buildGirl();
+  }
+
+  dispose() {
+    for (const c of this.carts) { c.mesh.parent?.remove(c.mesh); c.mesh.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
+    this.carts = [];
+    if (this.girl) { this.girl.cart.parent?.remove(this.girl.cart); this.girl.ch.dispose(); this.girl = null; }
+  }
+
+  // ---------------------------------------------------------------- the beer cart girl
+  _buildGirl() {
+    const cart = buildCart('#ff8cc6', '#ffffff', true);
+    const ch = new Character({ character: 'bree', hat: 'visor', hatColor: '#ff6fae', pattern: 'solid', shirt: '#ffffff', pants: '#2b2b2b', club: 'classic', ball: 'white' });
+    ch.club.visible = false;
+    ch.driving = true;
+    ch.setState('sit');
+    const tag = makeTextSprite('Cart Girl 💖', { color: '#fff', border: '#ff6fae', size: 34, scale: 0.035 });
+    tag.position.y = 2.95;
+    ch.root.add(tag);
+    this.game.scene.add(cart, ch.root);
+    this.girl = { cart, ch, x: 0, z: 0, yaw: 0, sp: 0 };
+    this._girlPose(this.game.net.serverNow() / 1000);
+  }
+
+  /** Deterministic route (same on every screen): stop, wait, drive to the next stop along the cart path. */
+  _girlPose(t) {
+    const f = this.field, g = this.girl;
+    const stops = [0.22, 0.45, 0.68, 0.9, 0.68, 0.45];
+    const WAIT = 28, DRIVE = 14, leg = WAIT + DRIVE;
+    const cyc = ((t % (leg * stops.length)) + leg * stops.length) % (leg * stops.length);
+    const i = Math.floor(cyc / leg), u = cyc - i * leg;
+    const a = stops[i], b = stops[(i + 1) % stops.length];
+    const k = u < WAIT ? 0 : (u - WAIT) / DRIVE;
+    const e = k * k * (3 - 2 * k);
+    const s = (a + (b - a) * e) * f.length;
+    const p = f.pointAt(s);
+    const lat = 15;
+    const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
+    const fwd = b >= a ? 1 : -1;
+    g.sp = u < WAIT ? 0 : 1;
+    g.x = x; g.z = z;
+    g.yaw = Math.atan2(p.dx * fwd, p.dz * fwd);
+  }
+
+  nearGirl(x, z) { return this.girl && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
+
+  // ---------------------------------------------------------------- whose position the roam system owns
+  /** Is this golfer free to roam right now (i.e. not addressing / swinging)? */
+  roaming(pid) {
+    if (!this.enabled() || !this.pos[pid]) return false;
+    const g = this.game;
+    const sb = this.snap.balls[pid];
+    if (!sb) return false;
+    if (g.playback && g.playback.pid === pid) return false;
+    if (g.turn === pid && !sb.done && g.turnShotDone !== pid) return false;
+    return true;
+  }
+  meRoaming() { return !this.game.finished && this.roaming(this.myId) && !this.game.paused; }
+
+  /** Called while a golfer addresses their ball: that's where they'll start walking from. */
+  noteAt(pid, x, z, yaw) {
+    const p = this.pos[pid];
+    if (!p) return;
+    Object.assign(p, { x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, rsp: 0 });
+    if (pid === this.myId) this.camYaw = yaw;
+  }
+
+  cartOf(pid) { return this.carts.find((c) => c.driver === pid || c.pass === pid) || null; }
+  seatOf(pid, c) { return c.driver === pid ? 'driver' : 'pass'; }
+  _seatWorld(c, seat) {
+    const [sx, sz] = SEATS[seat];
+    const cy = Math.cos(c.ryaw), sy = Math.sin(c.ryaw);
+    // cart local (x, z) -> world, with +z along yaw
+    return { x: c.rx + sz * sy + sx * cy, z: c.rz + sz * cy - sx * sy };
+  }
+
+  // ---------------------------------------------------------------- network
+  onMove(m) {
+    const p = this.pos[m.playerId];
+    if (!p || m.playerId === this.myId) return;
+    Object.assign(p, { x: m.x, z: m.z, yaw: m.yaw, sp: m.sp });
+  }
+
+  onCart(m, snap = false) {
+    const c = this.carts.find((q) => q.id === m.id);
+    if (!c) return;
+    const iDrove = c.driver === this.myId;
+    c.driver = m.driver || null;
+    c.pass = m.pass || null;
+    if (c.driver !== this.myId || snap) {
+      if (!iDrove || snap) { c.x = m.x; c.z = m.z; c.yaw = m.yaw; c.sp = m.sp || 0; }
+      if (snap) { c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw; }
+    }
+  }
+
+  _sendCart(c) {
+    this.game.net.send({ t: 'cart', id: c.id, x: round(c.x), z: round(c.z), yaw: round(c.yaw), sp: round(c.sp), driver: c.driver, pass: c.pass });
+  }
+
+  // ---------------------------------------------------------------- input
+  /** F: get in / out of a cart, or chat up the cart girl. Returns true if handled. */
+  interact() {
+    if (!this.meRoaming() || this.game.beer?.dead) return false;
+    const me = this.pos[this.myId];
+    const mine = this.cartOf(this.myId);
+    if (mine) { this._exitCart(mine); return true; }
+    if (this.nearGirl(me.x, me.z)) { this.game.beer?.openRizz(); return true; }
+    let best = null, bd = 3.4;
+    for (const c of this.carts) {
+      const d = Math.hypot(c.rx - me.x, c.rz - me.z);
+      if (d < bd && (!c.driver || !c.pass)) { bd = d; best = c; }
+    }
+    if (!best) return false;
+    if (!best.driver) { best.driver = this.myId; best.x = best.rx; best.z = best.rz; best.yaw = best.ryaw; }
+    else best.pass = this.myId;
+    this._sendCart(best);
+    this.game.chars.get(this.myId)?.setState('sit');
+    this.camYaw = best.ryaw;
+    return true;
+  }
+
+  _exitCart(c) {
+    const me = this.pos[this.myId];
+    const seat = this.seatOf(this.myId, c);
+    const side = seat === 'driver' ? 1 : -1;
+    const cy = Math.cos(c.ryaw), sy = Math.sin(c.ryaw);
+    me.x = c.rx + side * 1.3 * cy; me.z = c.rz - side * 1.3 * sy;
+    me.rx = me.x; me.rz = me.z; me.yaw = c.ryaw; me.ryaw = c.ryaw; me.sp = 0;
+    if (seat === 'driver') { c.driver = null; c.sp = 0; } else c.pass = null;
+    this._sendCart(c);
+    const ch = this.game.chars.get(this.myId);
+    if (ch && ch.state === 'sit') ch.setState('idle');
+    this._sendMove(true);
+  }
+
+  /** My turn started: hop out of the cart. */
+  leaveCart() { const c = this.cartOf(this.myId); if (c) this._exitCart(c); }
+
+  /** T in solo/practice: skip the walk. */
+  teleport() {
+    if (!this.meRoaming()) return;
+    const sb = this.snap.balls[this.myId];
+    if (!sb?.pos || sb.done) return;
+    this.leaveCart();
+    const me = this.pos[this.myId];
+    me.x = me.rx = sb.pos[0] - 1.2; me.z = me.rz = sb.pos[2] - 1.2;
+  }
+
+  _sendMove(force = false) {
+    const me = this.pos[this.myId];
+    const now = performance.now();
+    if (!force && now - this.lastSend < 120) return;
+    const key = `${round(me.x)},${round(me.z)},${round(me.yaw)}`;
+    if (!force && key === this.lastSent && now - this.lastSend < 1500) return;
+    this.lastSend = now; this.lastSent = key;
+    const c = this.cartOf(this.myId);
+    this.game.net.send({ t: 'move', x: round(me.x), z: round(me.z), yaw: round(me.yaw), sp: round(me.sp), cart: c ? c.id : null, seat: c ? this.seatOf(this.myId, c) : null });
+  }
+
+  // ---------------------------------------------------------------- per frame
+  update(dt) {
+    if (!this.enabled()) { this._hud(false); return; }
+    const g = this.game, f = this.field, keys = g.keys;
+    const now = performance.now();
+    if (this.girl) {
+      this._girlPose(g.net.serverNow() / 1000);
+      const gl = this.girl;
+      gl.cart.position.set(gl.x, f.height(gl.x, gl.z), gl.z);
+      this._tilt(gl.cart, gl.x, gl.z, gl.yaw);
+      const [sx, sz] = SEATS.driver;
+      const cy = Math.cos(gl.yaw), sy = Math.sin(gl.yaw);
+      const wx = gl.x + sz * sy + sx * cy, wz = gl.z + sz * cy - sx * sy;
+      gl.ch.root.position.set(wx, gl.cart.position.y + SEAT_Y + 0.05 - 0.97, wz);
+      gl.ch.root.rotation.y = gl.yaw;
+      gl.ch.update(dt);
+      for (const w of gl.cart.userData.wheels) w.rotation.x += gl.sp * dt * 18;
+    }
+    const me = this.pos[this.myId];
+    const roam = this.meRoaming() && me;
+    const beer = g.beer;
+    const busy = beer && (beer.dead || beer.busy());
+    const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+    const mine = roam ? this.cartOf(this.myId) : null;
+    if (roam && !typing) {
+      const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+      const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+      const L = g.beerLevel();
+      const tt = now / 1000;
+      if (mine && mine.driver === this.myId) {
+        // drive the cart
+        const c = mine;
+        const target = busy ? 0 : fwd > 0 ? CART_MAX : fwd < 0 ? -CART_REV : 0;
+        const acc = fwd === 0 || Math.sign(target) !== Math.sign(c.sp) ? CART_ACC * 1.4 : CART_ACC;
+        c.sp += Math.max(-acc * dt, Math.min(acc * dt, target - c.sp));
+        const steer = turn + L * 0.5 * Math.sin(tt * 1.3);
+        c.yaw += steer * Math.min(1.6, Math.abs(c.sp) * 0.22) * Math.sign(c.sp || 1) * dt;
+        const nx = c.x + Math.sin(c.yaw) * c.sp * dt, nz = c.z + Math.cos(c.yaw) * c.sp * dt;
+        if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
+        c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
+        me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
+        if (now - (c._sent || 0) > 100) { c._sent = now; this._sendCart(c); }
+      } else if (!mine && !busy) {
+        // walk
+        const sprint = keys.ShiftLeft || keys.ShiftRight;
+        me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
+        const v = fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0;
+        me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
+        const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
+        const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
+        const nx = me.x + dx * dt, nz = me.z + dz * dt;
+        if (this._walkable(nx, nz)) { me.x = nx; me.z = nz; } else me.sp = 0;
+      } else if (!mine) me.sp = 0;
+      me.rx = me.x; me.rz = me.z; me.ryaw = me.yaw; me.rsp = me.sp;
+      if (!mine || mine.driver === this.myId) this._sendMove();
+      // got to my ball first?
+      const sb = this.snap.balls[this.myId];
+      if (sb && sb.pos && !sb.done && g.turn !== this.myId) {
+        const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
+        const ready = (this.snap.ready || []).includes(this.myId);
+        if (d < (mine ? AT_BALL + 2 : AT_BALL) && this.readySent !== sb.strokes && !ready) {
+          if (mine) this._exitCart(mine);
+          this.readySent = sb.strokes;
+          g.net.send({ t: 'atBall' });
+          g.flash(this.snap.turn || g.playback ? "At your ball — you're next up!" : 'At your ball!', 'good');
+        }
+      }
+    }
+    // remote golfers and carts glide toward their latest positions
+    for (const [pid, p] of Object.entries(this.pos)) {
+      if (pid === this.myId) continue;
+      const k = damp(9, dt);
+      p.rx += (p.x - p.rx) * k; p.rz += (p.z - p.rz) * k;
+      p.ryaw = lerpAngle(p.ryaw, p.yaw, k);
+      p.rsp += (p.sp - p.rsp) * k;
+    }
+    for (const c of this.carts) {
+      if (c.driver !== this.myId) {
+        const k = damp(8, dt);
+        c.rx += (c.x - c.rx) * k; c.rz += (c.z - c.rz) * k; c.ryaw = lerpAngle(c.ryaw, c.yaw, k);
+      }
+      c.mesh.position.set(c.rx, f.height(c.rx, c.rz), c.rz);
+      this._tilt(c.mesh, c.rx, c.rz, c.ryaw);
+      for (const w of c.mesh.userData.wheels) w.rotation.x += (c.sp || 0) * dt * 4.3;
+      // riders follow their cart
+      for (const seat of ['driver', 'pass']) {
+        const pid = c[seat];
+        const p = pid && this.pos[pid];
+        if (!p) continue;
+        const w = this._seatWorld(c, seat);
+        p.rx = p.x = w.x; p.rz = p.z = w.z; p.ryaw = p.yaw = c.ryaw;
+      }
+    }
+    this._hud(roam, me, mine);
+  }
+
+  _tilt(obj, x, z, yaw) {
+    const f = this.field;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const hf = f.height(x + fx * 0.9, z + fz * 0.9), hb = f.height(x - fx * 0.9, z - fz * 0.9);
+    const hl = f.height(x + fz * 0.6, z - fx * 0.6), hr = f.height(x - fz * 0.6, z + fx * 0.6);
+    obj.rotation.set(-Math.atan2(hf - hb, 1.8), yaw, Math.atan2(hl - hr, 1.2));
+  }
+
+  _walkable(x, z) {
+    const f = this.field, b = f.bounds;
+    if (x < b.minX + 2 || x > b.maxX - 2 || z < b.minZ + 2 || z > b.maxZ - 2) return false;
+    return f.surface(x, z) !== 'water';
+  }
+
+  /** Position a golfer who's free roaming. Returns false if the regular placement should be used. */
+  placeChar(pid, ch, sb) {
+    if (!this.roaming(pid)) return false;
+    const p = this.pos[pid];
+    const f = this.field;
+    if (sb.done && !p.doneSet) {
+      // holed out: hang around the green
+      const order = this.snap.order, idx = order.indexOf(pid);
+      const a = (idx / Math.max(1, order.length)) * Math.PI * 2 + 0.6;
+      const r = Math.max(f.hole.green ? f.hole.green[0] : 4, 6) + 2;
+      p.x = p.rx = f.pin.x + Math.cos(a) * r; p.z = p.rz = f.pin.z + Math.sin(a) * r;
+      p.yaw = p.ryaw = Math.atan2(f.pin.x - p.x, f.pin.z - p.z);
+      p.doneSet = true;
+      if (pid === this.myId) { this.camYaw = p.yaw; this.leaveCart(); this._sendMove(true); }
+    }
+    const c = this.cartOf(pid);
+    const special = ['shotgun', 'puke', 'dead', 'drink', 'celebrate', 'sad', 'victory'].includes(ch.state);
+    if (c) {
+      const y = f.height(c.rx, c.rz);
+      ch.root.position.set(p.rx, y + SEAT_Y + 0.05 - 0.97, p.rz);
+      ch.root.rotation.y = c.ryaw;
+      ch.driving = c.driver === pid;
+      if (!special || ch.state === 'dead') ch.setState('sit');
+      return true;
+    }
+    ch.driving = false;
+    ch.root.position.set(p.rx, f.height(p.rx, p.rz), p.rz);
+    ch.root.rotation.y = p.ryaw;
+    if (!special) ch.setState(p.rsp > 0.6 ? 'walk' : 'idle');
+    if (ch.state === 'walk') ch.walkRate = Math.min(1.6, 0.55 + p.rsp / 6);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- camera
+  camera(dt) {
+    const me = this.pos[this.myId];
+    const c = this.cartOf(this.myId);
+    this.camYaw = lerpAngle(this.camYaw, me.ryaw, damp(c ? 3 : 4, dt));
+    const dir = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    const z = this.game.zoom;
+    const f = this.field;
+    const base = new THREE.Vector3(me.rx, f.height(me.rx, me.rz), me.rz);
+    const desired = base.clone().addScaledVector(dir, -(c ? 8 : 5.5) * z).add(new THREE.Vector3(0, (c ? 3.6 : 2.6) * z, 0));
+    const look = base.clone().addScaledVector(dir, 6).add(new THREE.Vector3(0, 1.2, 0));
+    return { desired, look, k: 5 };
+  }
+
+  // ---------------------------------------------------------------- HUD
+  _hud(on, me, cart) {
+    const el = $('hud-roam');
+    if (!el) return;
+    el.classList.toggle('hidden', !on);
+    if (!on) return;
+    const s = this.snap, g = this.game;
+    const sb = s.balls[this.myId];
+    const lines = [];
+    if (g.beer?.dead) lines.push('💀 Blacked out…');
+    else if (sb && sb.done) lines.push('Holed out — go heckle the boys 🍺');
+    else if (sb && !sb.pos) lines.push('Waiting to tee off');
+    else if ((s.ready || []).includes(this.myId)) lines.push("✅ At your ball — you're in line to hit");
+    else if (sb && sb.pos) {
+      const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
+      lines.push(`🏌️ Get to your ball first to hit first — <b>${Math.round(d)} m</b>`);
+    }
+    const prompts = [];
+    if (cart) prompts.push(cart.driver === this.myId ? '<kbd>W</kbd>/<kbd>S</kbd> drive • <kbd>A</kbd>/<kbd>D</kbd> steer • <kbd>F</kbd> hop out' : 'Riding shotgun • <kbd>F</kbd> hop out');
+    else {
+      prompts.push('<kbd>W</kbd>/<kbd>S</kbd> walk • <kbd>A</kbd>/<kbd>D</kbd> turn • <kbd>Shift</kbd> run');
+      if (this.nearGirl(me.x, me.z)) prompts.push('<kbd>F</kbd> rizz up the cart girl 😏');
+      else {
+        const near = this.carts.find((c) => Math.hypot(c.rx - me.x, c.rz - me.z) < 3.4 && (!c.driver || !c.pass));
+        if (near) prompts.push(`<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : 'drive the cart'}`);
+      }
+    }
+    if (s.mode === 'practice' || s.order.length === 1) prompts.push('<kbd>T</kbd> skip to ball');
+    const q = (s.ready || []).filter((pid) => pid !== this.myId).map((pid) => escapeHtml(g.playerName(pid)));
+    const html = `<div>${lines.join(' ')}</div><div class="sub">${prompts.join(' • ')}</div>${q.length ? `<div class="sub">At their ball: ${q.join(', ')}</div>` : ''}`;
+    if (html !== this._lastHud) { this._lastHud = html; el.innerHTML = html; }
+  }
+
+  // ---------------------------------------------------------------- minimap
+  drawMinimap(g, toMap, dpr, color) {
+    if (!this.enabled()) return;
+    for (const c of this.carts) {
+      const [u, v] = toMap(c.rx, c.rz);
+      g.fillStyle = '#ffffff'; g.strokeStyle = '#222'; g.lineWidth = 1.5 * dpr;
+      g.beginPath(); g.roundRect(u - 4 * dpr, v - 4 * dpr, 8 * dpr, 8 * dpr, 2 * dpr); g.fill(); g.stroke();
+    }
+    if (this.girl) {
+      const [u, v] = toMap(this.girl.x, this.girl.z);
+      g.font = `${Math.round(14 * dpr)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('🍺', u, v);
+    }
+    for (const [pid, p] of Object.entries(this.pos)) {
+      if (!this.roaming(pid)) continue;
+      const [u, v] = toMap(p.rx, p.rz);
+      const me = pid === this.myId;
+      // little arrowhead showing which way they're facing
+      const [u2, v2] = toMap(p.rx + Math.sin(p.ryaw), p.rz + Math.cos(p.ryaw));
+      const a = Math.atan2(v2 - v, u2 - u);
+      const r = (me ? 7 : 5.5) * dpr;
+      g.beginPath();
+      g.moveTo(u + Math.cos(a) * r * 1.3, v + Math.sin(a) * r * 1.3);
+      g.lineTo(u + Math.cos(a + 2.4) * r, v + Math.sin(a + 2.4) * r);
+      g.lineTo(u + Math.cos(a - 2.4) * r, v + Math.sin(a - 2.4) * r);
+      g.closePath();
+      g.fillStyle = color(pid); g.strokeStyle = me ? '#fff' : 'rgba(0,0,0,0.6)'; g.lineWidth = 2 * dpr;
+      g.fill(); g.stroke();
+    }
+  }
+}
+
+function round(v) { return Math.round(v * 100) / 100; }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }

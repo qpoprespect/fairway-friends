@@ -53,6 +53,17 @@ const done = new Promise((resolve) => {
       if (ev.type === 'shotResult' && bt === A) console.log(`   ${ev.playerId === A.id ? 'Alice' : 'Bob'} strokes=${ev.strokes} holed=${ev.holed} penalty=${ev.penalty}`);
       if (ev.type === 'holeEnd' && bt === A) console.log('   hole scores', JSON.stringify(Object.values(m.match.scores).map((s) => s[m.match.holeNum])));
       if (ev.type === 'matchEnd') { if (bt === A) { console.log('MATCH END', ev.standings.map((s) => `${s.name}:${s.total}(${s.toPar})`).join(' ')); resolve(ev); } return; }
+      if (ev.type === 'raceStart') {
+        if (bt === A) console.log('-- race home!');
+        setTimeout(() => bt.send({ t: 'race', ...(bt === A ? { time: 41.5 } : { crash: true }) }), 300);
+      }
+      if (ev.type === 'raceEnd' && bt === A) console.log('   race', ev.results.map((r) => `${r.name}:${r.time ?? (r.crash ? 'crash' : 'dnf')}`).join(' '));
+      // golf holes: walk to the ball (bots just declare they're there)
+      const mb = m.match.balls?.[bt.id];
+      if (m.match.roam && m.match.state === 'playing' && mb && mb.pos && !mb.done && m.match.turn !== bt.id && !m.match.ready.includes(bt.id) && bt.readyFor !== mb.strokes) {
+        bt.readyFor = mb.strokes;
+        setTimeout(() => bt.send({ t: 'atBall' }), bt === A ? 200 : 400);
+      }
       if (ev.type === 'turn' && ev.playerId === bt.id) {
         const sch = m.match.schedule[m.match.holeNum];
         const field = getField(sch.courseId, sch.hole);

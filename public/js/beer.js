@@ -1,0 +1,214 @@
+// The beer button: shotgun a beer whenever you like. You get drowsy, a minute later you throw it all up,
+// you only carry 10 (rizz up the cart girl for more) and if you put down more than 20 you black out.
+import * as THREE from 'three';
+
+const $ = (id) => document.getElementById(id);
+const STOCK = 10;
+const PER_BEER = 0.22;
+const PUKE_AFTER = 60000;
+const BLACKOUT_AT = 20; // the 21st beer is the one that gets you
+const LINES = [
+  ['Are you a birdie? Because you just made my day under par.', 0.7],
+  ['I must be in the bunker, because I just fell for you.', 0.6],
+  ["Is your cart a hole-in-one? Because I'm all in.", 0.45],
+  ["They call me the driver. Want to see my long game?", 0.3],
+  ['Do you believe in love at first swing, or should I tee off again?', 0.55],
+  ["I'm not drunk, I'm just mesmerised. …Can I have a beer?", 0.5],
+  ['You must be the 19th hole, because I saved the best for last.', 0.65],
+  ['Hey. Beer. Please. I\'m begging.', 0.35],
+  ["I'd let you mark my ball any day.", 0.4],
+  ['Nice cart. Wanna see my handicap?', 0.25],
+];
+const REPLIES_OK = ['Okay that was smooth 😏 Here, take a case.', 'Haha fine, you earned it 🍺', "You're lucky you're cute. Ten more.", 'Wow. Corny. Here you go 💖'];
+const REPLIES_NO = ['Ew. No. 💀', "I'm calling the marshal.", 'Did you just... no.', 'Try again when you can stand up straight.', 'Left on read 🙄'];
+
+export class Beer {
+  constructor(game) {
+    this.game = game;
+    this.myId = game.myId;
+    this.stock = STOCK;
+    this.total = 0;
+    this.personal = {}; // pid -> 0..1 extra drunkenness from the button
+    this.pukeAt = null;
+    this.dead = false;
+    this.deadOf = {};
+    this.pity = 0;
+    this.rizzUntil = 0;
+    this._timers = [];
+  }
+
+  level(pid) { return this.personal[pid] || 0; }
+  busy() {
+    const ch = this.game.chars.get(this.myId);
+    return !!ch && ['shotgun', 'puke', 'dead'].includes(ch.state);
+  }
+  _later(fn, ms) { const t = setTimeout(() => { if (!this.game.finished) fn(); }, ms); this._timers.push(t); }
+  dispose() { for (const t of this._timers) clearTimeout(t); this._closeRizz(); $('blackout')?.classList.remove('on'); }
+
+  // ---------------------------------------------------------------- my beer button
+  drink() {
+    const g = this.game;
+    const ch = g.chars.get(this.myId);
+    if (!ch || !g.snap || g.snap.state !== 'playing' || g.finished) return;
+    if (this.dead) return;
+    if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
+    if (this.busy()) return;
+    if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
+    this.stock--;
+    this.total++;
+    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER);
+    this._shotgun(this.myId, v);
+    g.net.send({ t: 'act', act: 'drink', v });
+    if (this.pukeAt == null) this.pukeAt = performance.now() + PUKE_AFTER;
+    if (this.total > BLACKOUT_AT) this._later(() => this._blackout(), 3500);
+    else if (this.total >= BLACKOUT_AT - 3) this._later(() => g.flash(`⚠️ ${this.total} beers… the world is spinning`, 'bad'), 3500);
+    this.hud();
+  }
+
+  _shotgun(pid, v) {
+    const g = this.game;
+    const ch = g.chars.get(pid);
+    if (!ch) return;
+    ch.shotgun();
+    this.personal[pid] = v;
+    g.app.audio.click?.();
+    // the punch: a spray of foam, then a fine mist while he chugs
+    this._later(() => this._spray(ch, 26, 2.2), 450);
+    for (let i = 1; i < 6; i++) this._later(() => this._spray(ch, 5, 0.6), 600 + i * 260);
+    this._later(() => { if (pid !== this.myId) g.showEmote(pid, '🍺'); }, 2500);
+  }
+
+  _spray(ch, n, speed) {
+    const p = ch.mouthWorld();
+    this.game.particles.emit(p, n, { speed, up: 1.2, colors: ['#ffffff', '#fff3c8', '#f2c14e', '#e8a33a'], life: 0.8, gravity: 7, drag: 1.2, spread: 0.4 });
+  }
+
+  _puke(pid) {
+    const g = this.game;
+    const ch = g.chars.get(pid);
+    if (!ch) return;
+    ch.puke(() => {
+      const p = ch.mouthWorld();
+      const fwd = new THREE.Vector3(Math.sin(ch.root.rotation.y), 0, Math.cos(ch.root.rotation.y));
+      for (let i = 0; i < 4; i++) {
+        const q = p.clone().addScaledVector(fwd, 0.05 + i * 0.04);
+        g.particles.emit(q, 14, { speed: 0.9, up: -0.6, colors: ['#9bbf2f', '#b8c94a', '#c9a640', '#7d9a26', '#d8cf6a'], life: 1.2, gravity: 9, drag: 0.6, spread: 0.3 });
+      }
+    });
+    this._later(() => { this.personal[pid] = 0; }, 2400);
+  }
+
+  _blackout() {
+    const g = this.game;
+    if (this.dead) return;
+    this.dead = true;
+    g.roam?.leaveCart();
+    const ch = g.chars.get(this.myId);
+    ch?.blackout();
+    g.net.send({ t: 'act', act: 'dead' });
+    g.bigText('BLACKED OUT 💀', 'bad', `${this.total} beers. You died. +2 strokes`);
+    $('blackout')?.classList.add('on');
+    this._later(() => {
+      this.dead = false;
+      this.total = 0;
+      this.pukeAt = null;
+      this.personal[this.myId] = 0;
+      $('blackout')?.classList.remove('on');
+      if (ch && ch.state === 'dead') ch.setState('idle');
+      g.net.send({ t: 'act', act: 'wake' });
+      g.flash('You wake up on the fairway. Your head hurts.', '');
+      this.hud();
+    }, 8000);
+    this.hud();
+  }
+
+  /** A friend's beer button. */
+  onAct(m) {
+    const g = this.game;
+    const ch = g.chars.get(m.playerId);
+    switch (m.act) {
+      case 'drink': this._shotgun(m.playerId, m.v); break;
+      case 'puke': this._puke(m.playerId); break;
+      case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); break;
+      case 'wake': this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
+      case 'rizz': if (m.v > 0.5) g.showEmote(m.playerId, '💖'); else g.showEmote(m.playerId, '💀'); break;
+    }
+  }
+
+  update() {
+    const g = this.game;
+    if (this.pukeAt != null && performance.now() >= this.pukeAt && !this.dead) {
+      const ch = g.chars.get(this.myId);
+      const free = ch && !g.isMyTurn() && !(g.playback && g.playback.pid === this.myId) && ch.state !== 'address' && ch.state !== 'swinging' && ch.state !== 'shotgun' && g.turn !== this.myId;
+      if (free) {
+        this.pukeAt = null;
+        g.roam?.leaveCart();
+        this._puke(this.myId);
+        g.net.send({ t: 'act', act: 'puke' });
+        g.flash('🤮 Your body has rejected the beer', 'bad');
+      }
+    }
+    // a dead golfer can't stand up just because it's their turn
+    for (const [pid, dead] of Object.entries(this.deadOf)) {
+      const ch = g.chars.get(pid);
+      if (dead && ch && ch.state !== 'dead' && g.turn !== pid) ch.blackout();
+    }
+    if (this.dead) { const ch = g.chars.get(this.myId); if (ch && ch.state !== 'dead' && g.turn !== this.myId) ch.blackout(); }
+    this.hud();
+  }
+
+  hud() {
+    const btn = $('hud-beerbtn');
+    if (!btn) return;
+    const show = !!(this.game.snap && this.game.snap.state === 'playing');
+    btn.classList.toggle('hidden', !show);
+    const txt = this.dead ? '💀 Blacked out' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${this.stock} left • ${this.total} down</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
+    btn.classList.toggle('empty', this.stock <= 0 || this.dead);
+    const p = this.pukeAt != null ? Math.max(0, Math.ceil((this.pukeAt - performance.now()) / 1000)) : null;
+    const t = $('hud-puke');
+    if (t) {
+      t.classList.toggle('hidden', p == null);
+      if (p != null) t.textContent = `🤢 ${p}s`;
+    }
+  }
+
+  // ---------------------------------------------------------------- the cart girl
+  openRizz() {
+    const g = this.game;
+    if (performance.now() < this.rizzUntil) { g.flash(`She's ignoring you for ${Math.ceil((this.rizzUntil - performance.now()) / 1000)}s 🙄`, 'bad'); return; }
+    if (this.stock >= STOCK) { g.flash("You've already got a full case 🍺", ''); }
+    const el = $('rizz');
+    if (!el) return;
+    const picks = LINES.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+    el.innerHTML = `<div class="rizz-title">💖 The Cart Girl</div><div class="rizz-sub">"What'll it be, champ?" — pick your line:</div>` +
+      picks.map((l, i) => `<button data-i="${i}">${escapeHtml(l[0])}</button>`).join('') + '<button class="ghost" data-i="x">Never mind</button>';
+    el.classList.remove('hidden');
+    el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.i === 'x') { this._closeRizz(); return; }
+      const [line, chance] = picks[+b.dataset.i];
+      this._closeRizz();
+      g.net.send({ t: 'chat', text: `😏 ${line}` });
+      const ok = Math.random() < Math.min(0.95, chance + this.pity);
+      this._later(() => {
+        if (ok) {
+          this.pity = 0;
+          this.stock = STOCK;
+          g.flash(`Cart Girl: "${REPLIES_OK[Math.floor(Math.random() * REPLIES_OK.length)]}" — beer restocked (${STOCK}) 🍺`, 'good');
+          g.app.audio.cheer?.(0.25);
+        } else {
+          this.pity += 0.15;
+          this.rizzUntil = performance.now() + 10000;
+          g.flash(`Cart Girl: "${REPLIES_NO[Math.floor(Math.random() * REPLIES_NO.length)]}"`, 'bad');
+        }
+        g.showEmote(this.myId, ok ? '💖' : '💀');
+        g.net.send({ t: 'act', act: 'rizz', v: ok ? 1 : 0 });
+        this.hud();
+      }, 1100);
+    }));
+  }
+  rizzOpen() { return !$('rizz')?.classList.contains('hidden'); }
+  _closeRizz() { $('rizz')?.classList.add('hidden'); }
+}
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }

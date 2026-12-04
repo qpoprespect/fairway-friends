@@ -461,6 +461,14 @@ export class Character {
   }
   /** Chug a beer (end of hole in Beer Golf). */
   drink() { this.setState('drink'); }
+  /** Shotgun a beer: punch a hole, tip it back, crush it. ~3.4 s */
+  shotgun() { this.setState('shotgun'); }
+  /** Throw up (bent over, heaving). ~3.6 s; onHeave(i) fires on each heave. */
+  puke(onHeave) { this.setState('puke'); this.onHeave = onHeave; this._heaves = 0; }
+  /** Black out and lie on the ground until set to another state. */
+  blackout() { this.setState('dead'); }
+  /** World position of the mouth (for drink spray / puke). */
+  mouthWorld(out = new THREE.Vector3()) { this.root.updateMatrixWorld(true); return this.bones.head.localToWorld(out.set(0, 0.035, 0.1)); }
 
   setState(s) {
     if (this.state !== s) { this.state = s; this.stateT = 0; }
@@ -587,6 +595,87 @@ export class Character {
         if (st > 3.0) this.setState('idle');
         break;
       }
+      case 'shotgun': {
+        // 0-0.5 bottle up horizontal at chest, right hand punches it; 0.6-2.2 tip it right back and chug;
+        // 2.2-2.6 slam it down and crush it; 2.6-3.4 flex
+        const up = Math.min(1, st / 0.4);
+        const chug = Math.min(1, Math.max(0, (st - 0.55) / 0.35)) * (st > 2.2 ? Math.max(0, 1 - (st - 2.2) / 0.25) : 1);
+        const punch = st > 0.3 && st < 0.6 ? Math.sin(((st - 0.3) / 0.3) * Math.PI) : 0;
+        const flex = st > 2.45 ? Math.min(1, (st - 2.45) / 0.25) * (st > 3.2 ? Math.max(0, 1 - (st - 3.2) / 0.2) : 1) : 0;
+        const gulp = chug > 0.5 ? Math.sin(st * 22) * 0.02 : 0;
+        // left hand: the beer
+        const hold = 1 - flex;
+        this.handTargets[1].set(
+          (0.25 - 0.22 * up + 0.02 * chug) * hold + 0.32 * flex,
+          (0.86 + 0.49 * up + 0.25 * chug) * hold + 1.8 * flex,
+          (0.04 + 0.26 * up - 0.18 * chug) * hold + 0.0 * flex);
+        this._leftThumb = new THREE.Vector3(0.9 * up * (1 - chug) * hold - 0.2 * chug, -0.9 * chug + flex, 0.4 - 0.15 * chug).normalize();
+        // right hand: punches the can with the club tip, then joins in on the flex
+        this.handTargets[0].set(-0.25 + 0.2 * punch - 0.1 * flex, 0.86 + 0.3 * up * (1 - chug) + 0.2 * punch + 1.0 * flex, 0.05 + 0.25 * up * (1 - chug) + 0.1 * punch);
+        headR.x = -0.8 * chug + gulp + 0.15 * up * (1 - chug);
+        torso.x = -0.22 * chug + 0.05 * flex;
+        body.position.y = -0.03 * chug;
+        legs[0].z = -0.1 * chug; legs[1].z = 0.1 * chug;
+        this.pose.knee = 0.12 * chug;
+        clubDir = new THREE.Vector3(-0.1 - 0.3 * flex, -1 + 2 * flex, 0.3).normalize();
+        if (st > 3.4) this.setState('idle');
+        break;
+      }
+      case 'puke': {
+        // double over, hands on knees, heave a few times
+        const bend = Math.min(1, st / 0.45) * (st > 3.2 ? Math.max(0, 1 - (st - 3.2) / 0.4) : 1);
+        const heaves = [0.7, 1.5, 2.3];
+        let hv = 0;
+        heaves.forEach((h, i) => {
+          if (st > h && st < h + 0.45) hv = Math.max(hv, Math.sin(((st - h) / 0.45) * Math.PI));
+          if (st > h + 0.12 && (this._heaves || 0) <= i) { this._heaves = i + 1; if (this.onHeave) this.onHeave(i); }
+        });
+        torso.x = 0.95 * bend + 0.25 * hv;
+        headR.x = -0.35 * bend - 0.35 * hv;
+        body.position.y = -0.08 * bend;
+        this.pose.knee = 0.35 * bend;
+        legs[0].z = -0.12 * bend; legs[1].z = 0.12 * bend;
+        legs[0].x = -0.15 * bend; legs[1].x = -0.15 * bend;
+        this.handTargets[0].set(-0.17, 0.6 + 0.4 * (1 - bend), 0.3 * bend + 0.05);
+        this.handTargets[1].set(0.17, 0.6 + 0.4 * (1 - bend), 0.3 * bend + 0.05);
+        body.rotation.z += Math.sin(st * 30) * 0.015 * hv;
+        clubDir = new THREE.Vector3(-0.1, -1, 0.3).normalize();
+        if (st > 3.6) { this.setState('idle'); this.onHeave = null; }
+        break;
+      }
+      case 'sit': {
+        // riding in a cart
+        legs[0].x = -0.8; legs[1].x = -0.8;
+        legs[0].z = -0.06; legs[1].z = 0.06;
+        this.pose.knee = 0.75;
+        torso.x = -0.08;
+        headR.y = Math.sin(t * 0.4) * 0.3;
+        if (this.driving) {
+          this.handTargets[0].set(-0.17, 1.12, 0.42 + Math.sin(t * 1.3) * 0.02);
+          this.handTargets[1].set(0.17, 1.12, 0.42 - Math.sin(t * 1.3) * 0.02);
+          headR.y *= 0.3;
+        } else {
+          this.handTargets[0].set(-0.24, 0.98, 0.32);
+          this.handTargets[1].set(0.22, this.hasBeer ? 1.12 : 0.98, 0.32);
+        }
+        clubDir = new THREE.Vector3(-0.2, -0.3, 1).normalize();
+        break;
+      }
+      case 'dead': {
+        // blacked out: topple over backwards and lie there
+        const k = Math.min(1, st / 0.9);
+        const fall = k * k;
+        body.rotation.x += -1.5 * fall;
+        body.position.y += 0.16 * fall + Math.sin(Math.min(1, st / 0.9) * Math.PI) * 0.1;
+        headR.x = 0.3 * fall;
+        headR.y = 0.6 * fall;
+        this.pose.knee = 0.25 * (1 - fall) + 0.1;
+        legs[0].z = -0.15 * fall; legs[1].z = 0.2 * fall;
+        this.handTargets[0].set(-0.55 * fall - 0.25 * (1 - fall), 1.0 + 0.3 * fall, 0.1);
+        this.handTargets[1].set(0.6 * fall + 0.25 * (1 - fall), 1.1 + 0.4 * fall, 0.1);
+        clubDir = new THREE.Vector3(-1, 0.2, 0.2).normalize();
+        break;
+      }
       default: {
         // idle: weight shifts, breathing, looking around, club resting by the right foot
         const br = Math.sin(t * 1.6) * 0.008;
@@ -610,7 +699,7 @@ export class Character {
     }
     // drowsiness: slow sway and stagger, nodding head, slumped shoulders
     const L = this.drunk;
-    if (L > 0) {
+    if (L > 0 && this.state !== 'dead' && this.state !== 'sit') {
       const sw = Math.sin(t * 0.9) * 0.6 + Math.sin(t * 2.3 + 1) * 0.25;
       body.rotation.z += sw * 0.045 * L;
       body.rotation.x += Math.sin(t * 0.7 + 2) * 0.025 * L;
@@ -623,9 +712,9 @@ export class Character {
     if (this.lids) {
       const blinkT = (t + this.sipPhase) % (4 - L * 1.5);
       const blink = blinkT < 0.12 ? Math.sin((blinkT / 0.12) * Math.PI) : 0;
-      for (const lid of this.lids) lid.rotation.x = 0.55 + 0.6 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L);
+      for (const lid of this.lids) lid.rotation.x = 0.55 + 0.6 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L) + (this.state === 'dead' ? 1.2 : this.state === 'puke' ? 0.5 : 0);
     }
-    if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad');
+    if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad' || this.state === 'sit') || this.state === 'shotgun';
     this._applyRig(clubDir || new THREE.Vector3(0, -1, 0), gripBoth);
   }
 

@@ -66,7 +66,10 @@ Choose one of these options:
 1. **Play → Play With Friends → Create Lobby.** You get a 5-character room code. Use **Copy code** or **Copy invite link**.
 2. Friends choose **Join Lobby** and type the code, or simply open the invite link.
 3. The host picks the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
-4. Players take turns. Everyone tees off first, then whoever is farthest from the pin plays next. Everyone sees every ball, golfer, shot and score in real time.
+4. Everyone tees off in order. After that, on golf holes, nobody gets teleported: you **walk to your ball or hop in a golf cart with the boys**, and whoever gets to their ball first hits first. If someone never walks over, they're moved to their ball after 90 seconds. In mini golf, the player farthest from the hole plays next. Everyone sees every golfer, cart, shot and score in real time.
+5. After the last hole, everyone **races home** in the carts at night through the neighbourhood. Your place in the round sets your head start: the winner leaves first and each place after waits 1.5 s longer. Dodge the traffic, parked cars, houses and trees, because a crash at speed kills you. The steering wanders the more you've had to drink.
+
+**Beer button (any golf mode):** press **B** to shotgun a beer. Each one makes you drowsier: the golfer sways, the screen goes hazy, and your aim, power meter and steering wobble. About a minute after you start drinking you throw up, which sobers you back up. You carry 10 beers; when you run out, find the pink **cart girl** driving around the course and press **F** to rizz her up for more (pick a line, but some lines work better than others). Drink more than 20 in a round and you black out: you collapse, the screen goes dark, and you take +2 strokes.
 
 **Beer Golf:** every player downs a beer after each hole. Golfers sway, droop and flush, the screen goes hazy, and your aim and power meter wobble more with every beer.
 
@@ -84,6 +87,12 @@ Choose one of these options:
 | Scorecard | **Tab** |
 | Chat | **Enter** |
 | Emotes | **5–9**, or the buttons on the right |
+| Walk (between shots) | **W / S** move, **A / D** turn, **Shift** run |
+| Golf cart | **F** near a cart to drive it or ride shotgun, **F** again to hop out. **W / S** gas and brake, **A / D** steer |
+| Shotgun a beer | **B**, or the beer button |
+| Rizz the cart girl | **F** when you're next to her cart |
+| Skip the walk (solo / practice) | **T** |
+| Race home | **W** gas, **S** brake, **A / D** steer |
 | Pause / menu | **Esc** |
 | Practice only | **R** resets your ball to the tee, **N** skips to the next hole |
 
@@ -94,12 +103,15 @@ Tips: the power meter is marked in meters for the selected club, and the yellow 
 ```
 server/index.js     HTTP static server + WebSocket hub (rooms, reconnects, quick match)
 shared/             Code used by both the server and the browser
-  room.js           Authoritative match logic: lobby, turns, shot clock, strokes, penalties, standings
+  room.js           Authoritative match logic: lobby, turns (first to their ball), shot clock, strokes, penalties, standings, the race home
   physics.js        Deterministic ball simulation (240 Hz) for every club and surface
   field.js          Analytic hole terrain: heights, surfaces, ponds, trees, mini golf walls and obstacles
   courses.js        Course and hole definitions
 public/js/          Browser client (three.js)
   game.js           In-match controller: input, camera, shot playback, HUD
+  roam.js           Walking between shots, golf carts, the beer cart girl
+  beer.js           Beer button: shotgun, throw up, blackout, rizz
+  race.js           The night race home after the round
   world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
   character.js      Procedural, customizable golfers with swing and celebration animations
   audio.js          WebAudio synth for all sound effects, ambience and music

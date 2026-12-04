@@ -4,6 +4,9 @@ import { getField } from '/shared/field.js';
 import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES } from '/shared/physics.js';
 import { COURSE_MAP } from '/shared/courses.js';
 import { Character } from './character.js';
+import { Roam } from './roam.js';
+import { Beer } from './beer.js';
+import { Race } from './race.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 
@@ -118,7 +121,13 @@ export class Game {
     this.particles = new Particles(this.scene, 0.22, 2500);
     this.fireworks = new Particles(this.scene, 3.5, 1500, true);
     this._buildAimVisuals();
+    this.roam = new Roam(this);
+    this.beer = new Beer(this);
     this.unsubs = [
+      net.on('move', (m) => this.roam.onMove(m)),
+      net.on('cart', (m) => this.roam.onCart(m)),
+      net.on('act', (m) => this.beer.onAct(m)),
+      net.on('raceMove', (m) => this.race?.onMove(m)),
       net.on('match', (m) => this.queue.push(m)),
       net.on('shot', (m) => this.queue.push(m)),
       net.on('aim', (m) => { this.remoteAim[m.playerId] = { ...m, t: performance.now() }; }),
@@ -158,6 +167,9 @@ export class Game {
         this.app.ui.openPause(); return;
       }
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
+      if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
+      if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
+      if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
       if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this._startCharge(); }
       const mine = this.isMyTurn();
@@ -216,6 +228,7 @@ export class Game {
     bind($('hud-menu-btn'), () => this.app.ui.openPause());
     bind($('hud-spin'), () => { if (this.isMyTurn()) this._setSpin(this.aim.spin >= 1 ? -1 : this.aim.spin + 1); });
     bind($('hud-read'), () => this._toggleReadGreen());
+    bind($('hud-beerbtn'), () => this.beer.drink());
     const input = $('hud-chat-input');
     this.onChatKey = (e) => {
       if (e.key === 'Enter') {
@@ -285,7 +298,16 @@ export class Game {
           if (this.snap.holeNum + 1 < this.snap.schedule.length) setTimeout(() => { if (!this.finished) this.flash(`🍺 Bottoms up! Beer #${this.snap.holeNum + 1}`, 'good'); }, 1500);
         }
         break;
+      case 'raceStart':
+        if (!this.race) this.race = new Race(this);
+        break;
+      case 'raceEnd':
+        if (!this.race) this.race = new Race(this);
+        this.race.showResults(ev.results);
+        break;
       case 'matchEnd':
+        this.race?.dispose();
+        this.race = null;
         this.finished = true;
         this._teardownHud();
         this.app.showResults(ev.standings, this.snap, this.myId, this.net);
@@ -293,7 +315,12 @@ export class Game {
       case 'reset':
         this._placeBalls();
         break;
+      case 'roam':
+        this.turn = null;
+        this._placeBalls();
+        break;
       case 'resync':
+        if (this.snap.state === 'race' && !this.race && this.snap.race) { this.race = new Race(this); break; }
         this._placeBalls();
         if (this.snap.turn) this._beginTurn(this.snap.turn);
         break;
@@ -324,6 +351,7 @@ export class Game {
     this._placeBalls();
     this._buildMinimap();
     this.turn = null;
+    this.roam.reset();
     const def = field.hole;
     const len = Math.round(field.kind === 'mini' ? field.length : Math.hypot(field.pin.x - field.tee.x, field.pin.z - field.tee.z) * 0.4 + field.length * 0.6);
     $('hole-card-num').textContent = `Hole ${this.snap.holeNum + 1}`;
@@ -414,6 +442,7 @@ export class Game {
     const club = this._autoClub(pos, surf);
     const yaw = this._autoYaw(pos, club);
     if (pid === this.myId) {
+      this.roam.leaveCart();
       Object.assign(this.aim, { club, yaw, spin: 0, power: 0, charging: false, phase: 0, stage: 'idle' });
       this.app.audio.turnChime();
       this.banner('Your turn!', 'mine');
@@ -819,7 +848,7 @@ export class Game {
       const ch = this.chars.get(pid);
       const sb = this.snap.balls[pid];
       if (!ch || !sb) return;
-      const L = this.beerLevel();
+      const L = this.beerLevel(pid);
       if (ch.drunk !== L || ch.hasBeer !== !!this.snap.beer) ch.setDrunk(L, !!this.snap.beer);
       ch.update(dt);
       const pb = this.playback;
@@ -833,10 +862,12 @@ export class Game {
         if (ch.state !== 'address' && ch.state !== 'swinging') ch.setState('address');
         ch.setBackswing(aim.charging ? aim.power : 0);
         this._placeCharAtBall(ch, this._ballPhysPos(pid), ch._yaw);
+        this.roam.noteAt(pid, ch.root.position.x, ch.root.position.z, ch._yaw);
         return;
       }
       ch._yaw = null;
-      if (ch.state === 'address') ch.setState('idle');
+      if (ch.state === 'address' || ch.state === 'swinging') ch.setState('idle');
+      if (this.roam.placeChar(pid, ch, sb)) return;
       let x, z, face;
       const mini = f.kind === 'mini';
       if (sb.done) {
@@ -929,6 +960,9 @@ export class Game {
         look = bp.clone();
         k = this.flightCamT < 0.5 ? 0.6 : 2.6;
       }
+    } else if (this.roam.meRoaming() && (!pid || this.turn !== this.myId)) {
+      const c = this.roam.camera(dt);
+      desired = c.desired; look = c.look; k = c.k;
     } else if (pid) {
       // aiming (mine or spectating)
       const aim = pid === this.myId ? this.aim : this.remoteAim[pid] || { yaw: 0, club: 'driver' };
@@ -989,6 +1023,11 @@ export class Game {
   update(dt) {
     this._pump();
     if (!this.field) return;
+    if (this.race) {
+      this.race.update(dt);
+      this.particles.update(dt);
+      return this.net.serverNow() / 1000;
+    }
     const mine = this.isMyTurn();
     // aim input
     if (mine && !this.paused) {
@@ -1023,6 +1062,8 @@ export class Game {
       this._cancelSwing();
     }
     this._updatePlayback(dt);
+    this.roam.update(dt);
+    this.beer.update();
     this._updateGreenRead();
     this._updateCharacters(dt);
     this._updateAimVisuals(mine);
@@ -1235,11 +1276,13 @@ export class Game {
 
   // ---------------------------------------------------------------- Beer Golf
   /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
-  beerLevel() {
+  beerLevel(pid = this.myId) {
     const s = this.snap;
-    if (!s || !s.beer) return 0;
+    if (!s) return 0;
+    const extra = this.beer ? this.beer.level(pid) : 0;
+    if (!s.beer) return Math.min(1, extra);
     const beers = Math.max(0, s.holeNum);
-    return Math.min(1, beers / Math.max(2, Math.min(5, s.schedule.length - 1)));
+    return Math.min(1, beers / Math.max(2, Math.min(5, s.schedule.length - 1)) + extra);
   }
 
   _updateBeerHud() {
@@ -1248,7 +1291,7 @@ export class Game {
     const on = !!(s && s.beer);
     el.classList.toggle('hidden', !on);
     const L = this.beerLevel();
-    $('beer-fx').style.opacity = on ? String(Math.min(0.85, L * 0.85)) : '0';
+    $('beer-fx').style.opacity = String(Math.min(0.85, L * 0.85));
     if (!on) return;
     const beers = Math.max(0, s.holeNum);
     const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];
@@ -1551,6 +1594,7 @@ export class Game {
         if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 90 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
       }
     }
+    this.roam.drawMinimap(g, this.mm.toMap, dpr, (id) => this.playerColor(id));
     // flag
     const fh = 18 * dpr;
     g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.ellipse(pu, pv, 4 * dpr, 2.5 * dpr, 0, 0, 7); g.fill();
@@ -1619,6 +1663,9 @@ export class Game {
     $('hud-chat-input').removeEventListener('keydown', this.onChatKey);
     for (const [, c] of this.chars) c.dispose();
     for (const [, b] of this.balls) { b.mesh.parent?.remove(b.mesh); b.trail.parent?.remove(b.trail); }
+    this.roam.dispose();
+    this.beer.dispose();
+    this.race?.dispose();
     this.scene.remove(this.arc, this.landRing);
     this.particles.dispose();
     this.fireworks.dispose();

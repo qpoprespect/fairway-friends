@@ -7,6 +7,10 @@ const HOLE_INTRO_MS = 4200;
 const HOLE_END_MS = 7000;
 const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
+const RACE_COUNTDOWN_MS = 5500;
+const RACE_HEADSTART_S = 1.5; // per place in the round
+const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
+const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
 
 export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: false };
 
@@ -162,6 +166,65 @@ export class Room {
       case 'emote':
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
+      case 'act': { // beer button: drink / throw up / black out
+        if (!['drink', 'puke', 'dead', 'wake', 'rizz'].includes(msg.act)) return;
+        this.broadcast({ t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) }, id);
+        const m = this.match;
+        if (msg.act === 'dead' && m && this.state === 'playing') {
+          const b = m.balls[id];
+          this.broadcast({ t: 'chat', system: true, text: `💀 ${this.players.get(id)?.name || 'Someone'} drank too much and blacked out${b && !b.done ? ' (+2 strokes)' : ''}` });
+          if (b && !b.done) {
+            b.strokes += 2; this._checkMax(id);
+            this._sendMatch({ type: 'penalty', playerId: id });
+            if (b.done && !m.shotInProgress && (m.turn === id || !m.turn)) this._nextTurn();
+          }
+        }
+        break;
+      }
+      case 'move': {
+        // free-roam position of a golfer (walking or riding a cart)
+        const m = this.match;
+        if (!m || !m.roam) return;
+        const mv = { x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, cart: msg.cart == null ? null : +msg.cart, seat: msg.seat === 'driver' || msg.seat === 'pass' ? msg.seat : null };
+        m.pos[id] = mv;
+        this.broadcast({ t: 'move', playerId: id, ...mv }, id);
+        break;
+      }
+      case 'cart': {
+        const m = this.match;
+        if (!m || !m.roam) return;
+        const cid = +msg.id;
+        if (!(cid >= 0 && cid < 8)) return;
+        const cur = m.carts[cid] || { driver: null, pass: null };
+        // seats: you can only take an empty seat or leave your own
+        const seat = (want, have) => (want === id && !have ? id : want == null && have === id ? null : have);
+        const next = { id: cid, x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, driver: seat(msg.driver ?? null, cur.driver), pass: seat(msg.pass ?? null, cur.pass) };
+        // only the driver (or someone getting in/out) can move it
+        if (cur.driver && cur.driver !== id) { next.x = cur.x; next.z = cur.z; next.yaw = cur.yaw; next.sp = cur.sp; }
+        if (next.driver && next.driver === next.pass) next.pass = null;
+        m.carts[cid] = next;
+        this.broadcast({ t: 'cart', ...next });
+        break;
+      }
+      case 'race':
+        this._onRace(id, msg);
+        break;
+      case 'raceMove': {
+        const m = this.match;
+        if (!m || this.state !== 'race') return;
+        this.broadcast({ t: 'raceMove', playerId: id, x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, crash: !!msg.crash }, id);
+        break;
+      }
+      case 'atBall': {
+        const m = this.match;
+        if (!m || !m.roam || this.state !== 'playing') return;
+        const b = m.balls[id];
+        if (!b || b.done || !b.pos || m.turn === id || m.ready.includes(id)) return;
+        m.ready.push(id);
+        if (!m.turn && !m.shotInProgress) this._nextTurn();
+        else this._sendMatch({ type: 'ready', playerId: id });
+        break;
+      }
       case 'skipHole':
         // practice convenience: only allowed when solo
         if (this.settings.mode === 'practice' && this.match && this.state === 'playing') this._endHole();
@@ -227,6 +290,11 @@ export class Room {
     }
     m.par = def.par;
     m.maxStrokes = maxStrokesFor(def.par, m.mode);
+    // golf holes: after the tee shots everyone walks / drives to their ball, first one there plays
+    m.roam = course.kind !== 'mini';
+    m.ready = [];
+    m.carts = {};
+    m.pos = {};
     m.turn = null;
     m.shotInProgress = false;
     this.state = 'playing';
@@ -252,8 +320,18 @@ export class Room {
     if (active.length === 0) { this._endHole(); return; }
     const connected = active.filter((pid) => this.players.get(pid)?.connected);
     if (connected.length === 0) { m.turn = null; m.turnEndsAt = null; return; } // wait for reconnects
-    // Everyone tees off in honor order; afterwards farthest from the hole plays.
+    // Everyone tees off in honor order; afterwards farthest from the hole plays
+    // (or, on golf holes, whoever got to their ball first).
     let next = connected.find((pid) => m.balls[pid].strokes === 0 && !m.balls[pid].pos);
+    if (!next && m.roam) {
+      next = m.ready.find((pid) => connected.includes(pid));
+      if (!next) {
+        m.turn = null; m.turnEndsAt = null;
+        this._sendMatch({ type: 'roam' });
+        return;
+      }
+      m.ready = m.ready.filter((pid) => pid !== next);
+    }
     if (!next) next = connected.slice().sort((a, b) => this._distToPin(b) - this._distToPin(a))[0];
     m.turn = next;
     m.shotId++;
@@ -308,6 +386,16 @@ export class Room {
         b.surface = String(f.surface || 'rough');
       }
       this._checkMax(id);
+      m.ready = m.ready.filter((pid) => pid !== id);
+      if (m.roam && !b.done) {
+        // if they never walk to the ball, bring them to it after a while
+        const strokes = b.strokes;
+        this._timeout(() => {
+          if (this.match !== m || this.state !== 'playing' || b.done || b.strokes !== strokes || m.turn === id || m.ready.includes(id)) return;
+          m.ready.push(id);
+          if (!m.turn && !m.shotInProgress) this._nextTurn();
+        }, ROAM_FALLBACK_MS);
+      }
       const rel = b.strokes - m.par;
       this._sendMatch({ type: 'shotResult', playerId: id, penalty, holed: b.holed, strokes: b.strokes, rel, pickedUp: b.done && !b.holed });
       this._timeout(() => this._nextTurn(), AFTER_SHOT_MS + (b.holed ? 2200 : 0));
@@ -334,8 +422,53 @@ export class Room {
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
       if (m.holeNum + 1 < m.schedule.length && m.order.length) this._startHole(m.holeNum + 1);
-      else this._endMatch();
+      else this._startRace();
     }, HOLE_END_MS);
+  }
+
+  /** After the round: everyone drives (drunk) home — first one home wins, crash and you're dead. */
+  _startRace() {
+    const m = this.match;
+    const racers = m.order.filter((pid) => this.players.get(pid)?.connected);
+    if (!m.roam || m.mode === 'practice' || this.settings.raceHome === false || !racers.length) { this._endMatch(); return; }
+    this.state = 'race';
+    // the round's leader starts on pole and leaves first; everyone else waits a little longer per place
+    const rank = this.standings().map((r) => r.id);
+    const grid = racers.slice().sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
+    const hold = {};
+    grid.forEach((pid, i) => { hold[pid] = i * RACE_HEADSTART_S; });
+    m.race = { at: this.now() + RACE_COUNTDOWN_MS, seed: (Math.random() * 1e9) >>> 0, racers: grid, hold, results: {} };
+    this._sendMatch({ type: 'raceStart' });
+    this._timeout(() => this._endRace(), RACE_COUNTDOWN_MS + RACE_MAX_MS);
+  }
+
+  _onRace(id, msg) {
+    const m = this.match;
+    if (!m || this.state !== 'race' || !m.race.racers.includes(id) || m.race.results[id]) return;
+    const crash = !!msg.crash;
+    const time = crash ? null : Math.max(1, Math.min(RACE_MAX_MS / 1000, +msg.time || 0));
+    m.race.results[id] = { time, crash };
+    const name = this.players.get(id)?.name || 'Someone';
+    if (crash) this.broadcast({ t: 'chat', system: true, text: `💥 ${name} crashed the cart on the way home. RIP 💀` });
+    else {
+      const place = Object.values(m.race.results).filter((r) => !r.crash).length;
+      this.broadcast({ t: 'chat', system: true, text: `🏠 ${name} made it home ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][place - 1] || place + 'th'} (${time.toFixed(1)} s)` });
+    }
+    this._sendMatch({ type: 'raceResult', playerId: id });
+    const left = m.race.racers.filter((pid) => !m.race.results[pid] && this.players.get(pid)?.connected);
+    if (!left.length) this._timeout(() => this._endRace(), 2500);
+  }
+
+  _endRace() {
+    const m = this.match;
+    if (!m || this.state !== 'race') return;
+    this._clearTimers();
+    this.state = 'raceEnd';
+    const res = m.race.racers.map((pid) => ({ playerId: pid, name: this.players.get(pid)?.name || 'Player', ...(m.race.results[pid] || { time: null, crash: false, dnf: true }) }));
+    res.sort((a, b) => (a.time == null ? 1e9 : a.time) - (b.time == null ? 1e9 : b.time));
+    m.race.final = res;
+    this._sendMatch({ type: 'raceEnd', results: res });
+    this._timeout(() => this._endMatch(), 6500);
   }
 
   _endMatch() {
@@ -389,6 +522,11 @@ export class Room {
       state: this.state,
       mode: m.mode,
       beer: !!m.beer,
+      roam: !!m.roam,
+      race: m.race ? { at: m.race.at, seed: m.race.seed, racers: m.race.racers, hold: m.race.hold, results: m.race.results } : null,
+      ready: m.ready || [],
+      carts: m.carts || {},
+      pos: m.pos || {},
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
     };
   }
