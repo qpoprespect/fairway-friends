@@ -773,6 +773,14 @@ export class Game {
     this.playback = null;
     this.app.audio.setRoll(0);
     const fin = pb.shot.final;
+    // call out a ball that checked up and sucked back
+    if (pb.shot.club !== 'putter' && !fin.holed && !fin.penalty) {
+      const fr = pb.shot.frames, sx = fr[0], sz = fr[2], dx = Math.sin(pb.shot.yaw), dz = Math.cos(pb.shot.yaw);
+      let mx = 0;
+      for (let i = 0; i < fr.length; i += 3) mx = Math.max(mx, (fr[i] - sx) * dx + (fr[i + 2] - sz) * dz);
+      const back = mx - ((fin.pos[0] - sx) * dx + (fin.pos[2] - sz) * dz);
+      if (back > 1) this.flash(`⟲ Spun back ${back.toFixed(1)} m!`, 'good');
+    }
     const b = this.balls.get(pb.pid);
     if (b) {
       b.trail.visible = false;
@@ -1153,7 +1161,7 @@ export class Game {
       el.classList.toggle('active', el.dataset.club === (this.isMyTurn() || this.turn === this.myId ? this.aim.club : this.remoteAim[this.turn]?.club));
       el.classList.toggle('disabled', f.kind === 'mini' && el.dataset.club !== 'putter');
     });
-    const spinNames = { '-1': 'Topspin', 0: 'Normal', 1: 'Backspin' };
+    const spinNames = { '-1': 'Topspin ⟳', 0: 'Normal', 1: 'Backspin ⟲' };
     $('hud-spin').textContent = `Spin: ${spinNames[this.aim.spin]}`;
     // leaderboard
     const rows = s.order.map((pid) => {
@@ -1434,7 +1442,7 @@ export class Game {
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     this.mmBg = bg;
     this.mmRegion = region;
-    if (region) {
+    if (region && region.r < 34) {
       // contour hints on the zoomed green: little downhill ticks
       const step = 1.6;
       g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.2 * dpr;
@@ -1459,11 +1467,22 @@ export class Game {
     if (!sb?.pos) return null;
     const p = this._ballPhysPos(this.turn);
     const s = f.surface(p.x, p.z);
-    if (s !== 'green' && s !== 'fringe') return null;
     const d = Math.hypot(p.x - f.pin.x, p.z - f.pin.z);
-    if (d > 40) return null;
-    const r = Math.max(Math.max(f.hole.green[0], f.hole.green[1]) + 2, d + 3);
-    return { x: (p.x + f.pin.x) / 2 * 0.3 + f.greenC.x * 0.7, z: (p.z + f.pin.z) / 2 * 0.3 + f.greenC.z * 0.7, r };
+    const aim = this.turn === this.myId ? this.aim : this.remoteAim[this.turn];
+    const club = aim?.club;
+    if ((s === 'green' || s === 'fringe') && d <= 40) {
+      const r = Math.max(Math.max(f.hole.green[0], f.hole.green[1]) + 2, d + 3);
+      return { x: (p.x + f.pin.x) / 2 * 0.3 + f.greenC.x * 0.7, z: (p.z + f.pin.z) / 2 * 0.3 + f.greenC.z * 0.7, r };
+    }
+    // approach shots and chips: frame the ball and the green so you can aim precisely
+    if (d <= 115 && club && club !== 'driver') {
+      const gr = Math.max(f.hole.green[0], f.hole.green[1]);
+      const r = Math.max(gr + 6, d * 0.55 + 8);
+      // centre between the ball and the green (biased toward the green)
+      const k = 0.58;
+      return { x: p.x + (f.pin.x - p.x) * k, z: p.z + (f.pin.z - p.z) * k, r: Math.round(r / 3) * 3 };
+    }
+    return null;
   }
 
   _drawMinimap() {
@@ -1529,7 +1548,7 @@ export class Game {
         g.beginPath(); g.moveTo(u1 - 4 * dpr, v1); g.lineTo(u1 + 4 * dpr, v1); g.moveTo(u1, v1 - 4 * dpr); g.lineTo(u1, v1 + 4 * dpr); g.stroke();
         label(`${Math.round(len)} m`, u1 + (u1 > cv.width * 0.6 ? -1 : 1) * (rad + 26 * dpr), v1, '#ffe14d');
         const rest = Math.hypot(f.pin.x - lx, f.pin.z - lz);
-        if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 40 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
+        if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 90 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
       }
     }
     // flag

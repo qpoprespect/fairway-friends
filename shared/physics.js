@@ -87,6 +87,13 @@ export function simulateShot(field, opts) {
   const arc = opts.preview ? [] : null;
   let lastPortal = -10;
   let rollEventT = -1;
+  // Backspin that survives the landing: while the ball is on the ground it brakes the ball along its
+  // landing direction and, if there's enough left, pulls it back toward the player ("checks and sucks back").
+  // > 0 backspin, < 0 topspin (extra release). Wedges spin most; the Spin setting scales it a lot.
+  const SPIN_GRIP = { green: 1, fringe: 0.85, fairway: 0.6, tee: 0.6, rough: 0.2, deep: 0.08, sand: 0, beach: 0, waste: 0.1 };
+  let gSpin = 0, gDirX = 0, gDirZ = 0, gSet = false;
+  const baseSpin = { driver: 0.15, iron: 0.6, wedge: 1.15, putter: 0 }[club.id] || 0;
+  const startSpin = mini || club.id === 'putter' ? 0 : baseSpin * (1 + 1.25 * spinAdj) * (0.45 + 0.55 * Math.max(0, Math.min(1, opts.power))) - (spinAdj < 0 ? 0.25 * -spinAdj : 0);
 
   const maxT = opts.preview ? 12 : 30;
   while (t < maxT) {
@@ -214,6 +221,12 @@ export function simulateShot(field, opts) {
         firstLand = [px, gh, pz];
         break;
       }
+      if (!gSet && !opts.preview) {
+        gSet = true;
+        const hl = Math.hypot(vx, vz) || 1;
+        gDirX = vx / hl; gDirZ = vz / hl;
+        gSpin = startSpin * Math.min(1, Math.hypot(vx, vy, vz) / 18); // soft landings keep less bite
+      }
       if (vn < 0) {
         const tx = vx - vn * nrm.x, ty = vy - vn * nrm.y, tz = vz - vn * nrm.z;
         if (-vn > 1.6) {
@@ -246,11 +259,24 @@ export function simulateShot(field, opts) {
       const dec = S.roll * G * DT * (sp < 1 ? 1.4 : 1);
       if (sp <= dec) { vx = 0; vy = 0; vz = 0; }
       else { const k = (sp - dec) / sp; vx *= k; vy *= k; vz *= k; }
+      let spinPull = 0;
+      if (gSpin !== 0) {
+        const grip = SPIN_GRIP[surf] ?? 0.3;
+        spinPull = gSpin * 5.5 * grip; // m/s^2 back toward the player (negative = forward release)
+        // spin can only drag the ball back so fast (once it's rolling backward the spin is spent)
+        const along = vx * gDirX + vz * gDirZ;
+        if (spinPull > 0 && along < -Math.min(2.2, gSpin * 1.3)) spinPull = 0;
+        vx -= gDirX * spinPull * DT;
+        vz -= gDirZ * spinPull * DT;
+        // spin wears off with contact (faster on grabby surfaces)
+        const wear = DT * (0.75 + grip * 0.35) * (along < 0 ? 4 : 1); // once it's coming back, the spin is quickly used up
+        gSpin = gSpin > 0 ? Math.max(0, gSpin - wear) : Math.min(0, gSpin + wear);
+      }
       if (!landed) landed = true;
       if (sp > 0.5 && t - rollEventT > 0.4) { rollEventT = t; events.push([t, 'roll', Math.min(1, sp / 12)]); }
       field.normal(px, pz, nrm);
       const slope = Math.sqrt(1 - nrm.y * nrm.y) * G;
-      if (sp < 0.09 && slope < S.roll * G * 1.6 + 0.12) restTimer += DT; else restTimer = 0;
+      if (sp < 0.09 && slope < S.roll * G * 1.6 + 0.12 && Math.abs(spinPull) < S.roll * G * 1.2) restTimer += DT; else restTimer = 0;
       if (restTimer > 0.15) {
         result = { pos: [px, gh, pz], surface: surf, holed: false, penalty: null };
         break;
