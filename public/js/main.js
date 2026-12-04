@@ -119,6 +119,14 @@ class App {
   _wireOnline() {
     const n = this.online;
     n.on('status', (s) => this.ui.setServerStatus(s));
+    // Refreshed the page mid-lobby / mid-match: the server recognised our token and put us back in our room.
+    // Adopt the online connection so the lobby or match snapshot it sends next takes us straight back in.
+    n.on('welcome', (m) => {
+      if (!m.resumed || this.net === this.online) return;
+      if (this.game || this.net) return; // already busy with a solo game: don't yank the player out of it
+      this.net = this.online;
+      this.ui.toast('Reconnected, putting you back in your game…', 'ok');
+    });
     n.on('error', (m) => this.ui.toast(m.message, 'error'));
     n.on('room', (m) => {
       if (this.net !== this.online) return;
