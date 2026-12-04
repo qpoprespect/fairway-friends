@@ -260,7 +260,8 @@ export class Room {
     this.autoStartAt = null;
     let settings = { ...this.settings };
     if (this.isPublic && !settings.courseId) settings.courseId = GOLF_COURSE_IDS[Math.floor(Math.random() * GOLF_COURSE_IDS.length)];
-    const schedule = buildSchedule(settings);
+    // Drunk Drive Home: no golf, just the race (one hole is loaded for the scenery and the golfers)
+    const schedule = settings.mode === 'race' ? buildSchedule({ ...settings, holes: 'short' }).slice(0, 1) : buildSchedule(settings);
     const order = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt).map((p) => p.id);
     this.state = 'playing';
     this.match = {
@@ -313,6 +314,7 @@ export class Room {
     m.shotInProgress = false;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
+    if (m.mode === 'race') { this._timeout(() => this._startRace(), 1500); return; }
     this._timeout(() => this._nextTurn(), HOLE_INTRO_MS);
   }
 
@@ -412,11 +414,14 @@ export class Room {
       if (m.roam && !b.done && !penalty) {
         // if they never walk to the ball, bring them to it after a while
         const strokes = b.strokes;
-        this._timeout(() => {
+        // ...but only when everyone is waiting on them, never while someone else is playing
+        const check = () => {
           if (this.match !== m || this.state !== 'playing' || b.done || b.strokes !== strokes || m.turn === id || m.ready.includes(id)) return;
+          if (m.turn || m.shotInProgress || m.ready.length) { this._timeout(check, 10000); return; }
           m.ready.push(id);
-          if (!m.turn && !m.shotInProgress) this._nextTurn();
-        }, ROAM_FALLBACK_MS);
+          this._nextTurn();
+        };
+        this._timeout(check, ROAM_FALLBACK_MS);
       }
       const rel = b.strokes - m.par;
       this._sendMatch({ type: 'shotResult', playerId: id, penalty, holed: b.holed, strokes: b.strokes, rel, pickedUp: b.done && !b.holed });
@@ -456,9 +461,9 @@ export class Room {
     this.state = 'race';
     // the round's leader starts on pole and leaves first; everyone else waits a little longer per place
     const rank = this.standings().map((r) => r.id);
-    const grid = racers.slice().sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
+    const grid = m.mode === 'race' ? racers.slice().sort(() => Math.random() - 0.5) : racers.slice().sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
     const hold = {};
-    grid.forEach((pid, i) => { hold[pid] = i * RACE_HEADSTART_S; });
+    grid.forEach((pid, i) => { hold[pid] = i * (m.mode === 'race' ? 0.7 : RACE_HEADSTART_S); });
     m.race = { at: this.now() + RACE_COUNTDOWN_MS, seed: (Math.random() * 1e9) >>> 0, racers: grid, hold, results: {} };
     this._sendMatch({ type: 'raceStart' });
     this._timeout(() => this._endRace(), RACE_COUNTDOWN_MS + RACE_MAX_MS);
@@ -508,6 +513,19 @@ export class Room {
 
   standings() {
     const m = this.match;
+    if (m.mode === 'race') {
+      // Drunk Drive Home: fastest home wins, crashes and no-shows at the bottom
+      const res = m.race?.results || {};
+      const rows = m.order.map((pid) => {
+        const p = this.players.get(pid) || m.names[pid];
+        const r = res[pid] || { time: null, crash: false, dnf: true };
+        return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total: r.time, time: r.time, crash: !!r.crash, dnf: !!r.dnf, toPar: 0, played: 0, scores: m.scores[pid], beers: 0, mulligans: 0 };
+      });
+      rows.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9));
+      let rank = 0, prev;
+      rows.forEach((r, i) => { if (i === 0 || r.time !== prev) rank = i + 1; r.rank = rank; prev = r.time; });
+      return rows;
+    }
     const rows = Object.keys(m.scores).map((pid) => {
       const sc = m.scores[pid];
       let total = 0, par = 0, played = 0;
@@ -575,7 +593,7 @@ export function cleanSettings(s) {
   const out = { ...DEFAULT_SETTINGS };
   // only two ways to play: Beer Golf (golf courses, a beer every hole) and Mini Golf
   if (COURSE_MAP[s.courseId]) out.courseId = s.courseId;
-  out.mode = s.mode === 'mini' || out.courseId === 'mini' ? 'mini' : 'friends';
+  out.mode = s.mode === 'mini' || out.courseId === 'mini' ? 'mini' : s.mode === 'race' ? 'race' : 'friends';
   if (out.mode === 'mini') out.courseId = 'mini';
   if (['short', 'front', 'full'].includes(s.holes)) out.holes = s.holes;
   if ([0, 30, 45, 60, 90].includes(+s.shotClock)) out.shotClock = +s.shotClock;

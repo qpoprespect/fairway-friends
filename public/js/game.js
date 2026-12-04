@@ -298,8 +298,9 @@ export class Game {
         break;
       case 'holeEnd':
         this._showHoleSummary();
+        this.beer?.holeOver();
         if (this.snap.beer) {
-          setTimeout(() => { if (!this.finished) for (const [, ch] of this.chars) ch.drink(); }, 1400);
+          setTimeout(() => { if (!this.finished) for (const [, ch] of this.chars) if (ch.state !== 'puke') ch.drink(); }, 1400);
           if (this.snap.holeNum + 1 < this.snap.schedule.length) setTimeout(() => { if (!this.finished) this.flash(`🍺 Bottoms up! Beer #${this.snap.holeNum + 1}`, 'good'); }, 1500);
         }
         break;
@@ -447,6 +448,8 @@ export class Game {
     const club = this._autoClub(pos, surf);
     const yaw = this._autoYaw(pos, club);
     if (pid === this.myId) {
+      const me = this.roam.pos[this.myId];
+      if (this.snap.roam && me && this.snap.balls[pid]?.pos && Math.hypot(me.x - pos.x, me.z - pos.z) > 15) this.flash('Everyone was waiting on you — moved you to your ball ⏩', 'bad');
       this.roam.leaveCart();
       Object.assign(this.aim, { club, yaw, spin: 0, power: 0, charging: false, phase: 0, stage: 'idle' });
       this.app.audio.turnChime();

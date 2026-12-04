@@ -198,7 +198,7 @@ class App {
     const me = standings.find((r) => r.id === myId);
     let award = null;
     if (me) {
-      const holes = snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
+      const holes = snap.mode === 'race' ? [] : snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
       award = awardMatch(this.profile, { holes, won: me.rank === 1, playerCount: standings.length, practice: snap.mode === 'practice' });
     }
     this.resultsInfo = { standings, snap, myId };

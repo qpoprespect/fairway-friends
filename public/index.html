@@ -44,6 +44,7 @@
       <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Choose a Mode</h1><span></span></div>
       <div class="mode-grid">
         <div class="card mode-card beer" id="mode-beer"><div class="mode-ico">🍺</div><h3>Beer Golf</h3><p>Real courses with the boys. A beer every hole, a beer button, golf carts, the cart girl, and a drunk race home at the end.</p><span class="tag">Solo or Online</span></div>
+        <div class="card mode-card race" id="mode-race"><div class="mode-ico">🌙</div><h3>Drunk Drive Home</h3><p>Skip the golf. You're already hammered — race your buddies home at night through traffic. Crash and you're dead.</p><span class="tag">Solo or Online</span></div>
         <div class="card mode-card" id="mode-mini"><div class="mode-ico">🎡</div><h3>Mini Golf</h3><p>Windmills, spinners, portals and bumpers. Putter only, pure chaos.</p><span class="tag">Solo or Online</span></div>
       </div>
     </div>
@@ -103,7 +104,7 @@
         <div class="lobby-right">
           <h3>Match Settings</h3>
           <div class="lobby-course" id="lobby-course"></div>
-          <div class="field-row"><label>Mode</label><select id="lobby-mode"><option value="friends">🍺 Beer Golf</option><option value="mini">🎡 Mini Golf</option></select></div>
+          <div class="field-row"><label>Mode</label><select id="lobby-mode"><option value="friends">🍺 Beer Golf</option><option value="mini">🎡 Mini Golf</option><option value="race">🌙 Drunk Drive Home</option></select></div>
           <div class="field-row"><label id="lobby-holes-label">Length</label><select id="lobby-holes"><option value="short">Quick</option><option value="front">Standard</option><option value="full">Full</option></select></div>
           <div class="field-row"><label>Shot clock</label><select id="lobby-clock"><option value="0">Off</option><option value="30">30 sec</option><option value="45">45 sec</option><option value="60">60 sec</option><option value="90">90 sec</option></select></div>
           <div class="lobby-chat"><div class="chat-log" id="lobby-chat-log"></div><input id="lobby-chat-input" placeholder="Say something… (Enter)" maxlength="140" /></div>

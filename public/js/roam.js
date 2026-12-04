@@ -11,7 +11,7 @@ const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 
 const WALK = 4.6, SPRINT = 7.8, TURN = 2.6;
 const CART_MAX = 13, CART_REV = 4, CART_ACC = 6.5;
-const AT_BALL = 3.0;
+const AT_BALL = 4.5;
 // seats in cart space (+z forward, +x is the cart's left)
 const SEATS = { driver: [0.3, -0.12], pass: [-0.3, -0.12] };
 const SEAT_Y = 0.62;
@@ -272,33 +272,72 @@ export class Roam {
   _buildBridges() {
     const f = this.field, g = new THREE.Group();
     const plank = new THREE.MeshStandardMaterial({ color: '#8a6238', roughness: 0.85 }), rail = new THREE.MeshStandardMaterial({ color: '#5e4127', roughness: 0.9 });
-    const lo = 0.2 * f.length, hi = 0.9 * f.length;
-    let run = null;
-    const flush = () => {
-      if (!run) return;
-      const a = run[0], b = run[run.length - 1];
+    const spans = (this.bridgeSpans = []);
+    const span = (a, b, wide = 2.8) => {
       const ext = 3, len = Math.hypot(b.x - a.x, b.z - a.z) + ext * 2;
-      const yaw = Math.atan2(b.x - a.x, b.z - a.z) || a.yaw;
+      if (len < 8) return;
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
       const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
-      const y = Math.max(...run.map((p) => this._pathY(p.x, p.z))) - 0.02;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.18, len), plank);
+      let y = -Infinity;
+      for (let k = 0; k <= 10; k++) y = Math.max(y, this._pathY(a.x + (b.x - a.x) * k / 10, a.z + (b.z - a.z) * k / 10));
+      y -= 0.02;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(wide, 0.18, len), plank);
       deck.position.set(mx, y - 0.09, mz); deck.rotation.y = yaw; deck.castShadow = deck.receiveShadow = true; g.add(deck);
-      for (const sd of [-1.35, 1.35]) {
+      for (const sd of [-wide / 2 + 0.05, wide / 2 - 0.05]) {
         const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, len), rail);
         r.position.set(mx + Math.cos(yaw) * sd, y + 0.25, mz - Math.sin(yaw) * sd); r.rotation.y = yaw; g.add(r);
       }
-      run = null;
+      spans.push({ mx, mz, yaw, half: len / 2, w: wide / 2 + 0.3 });
     };
+    // 1) where the cart path crosses a creek
+    const lo = 0.2 * f.length, hi = 0.9 * f.length;
+    let run = null;
+    const flush = () => { if (run) span(run[0], run[run.length - 1]); run = null; };
     for (let s = lo; s <= hi; s += 1) {
       const p = f.pointAt(s), lat = this._girlLat(s);
       const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
-      if (f.surface(x, z) === 'water') (run ||= []).push({ x, z, yaw: Math.atan2(p.dx, p.dz) });
+      if (f.surface(x, z) === 'water') (run ||= []).push({ x, z });
       else flush();
     }
     flush();
+    // 2) a footbridge straight across every pond, running the way the hole plays
+    const b = f.bounds, step = 2;
+    const nx = Math.ceil((b.maxX - b.minX) / step), nz = Math.ceil((b.maxZ - b.minZ) / step);
+    const wet = new Uint8Array(nx * nz), seen = new Uint8Array(nx * nz);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) wet[i * nz + j] = f.surface(b.minX + i * step, b.minZ + j * step) === 'water' ? 1 : 0;
+    for (let k = 0; k < wet.length; k++) {
+      if (!wet[k] || seen[k]) continue;
+      const q = [k]; seen[k] = 1;
+      let sx = 0, sz = 0, n = 0;
+      while (q.length) {
+        const c = q.pop(), i = Math.floor(c / nz), j = c % nz;
+        sx += b.minX + i * step; sz += b.minZ + j * step; n++;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ii = i + di, jj = j + dj, kk = ii * nz + jj;
+          if (ii >= 0 && jj >= 0 && ii < nx && jj < nz && wet[kk] && !seen[kk]) { seen[kk] = 1; q.push(kk); }
+        }
+      }
+      if (n < 5) continue;
+      const cx = sx / n, cz = sz / n;
+      if (spans.some((sp) => this._onSpan(sp, cx, cz, 6))) continue; // the cart bridge already crosses it
+      // direction of play nearest the pond
+      let bestS = 0, bd = Infinity;
+      for (let s2 = 0; s2 <= f.length; s2 += 3) { const p = f.pointAt(s2), d = Math.hypot(p.x - cx, p.z - cz); if (d < bd) { bd = d; bestS = s2; } }
+      const pp = f.pointAt(bestS);
+      const dl = Math.hypot(pp.dx, pp.dz) || 1, dx = pp.dx / dl, dz = pp.dz / dl;
+      if (f.surface(cx, cz) !== 'water') continue; // odd-shaped pond: skip rather than build into the grass
+      const reach = (sg) => { let t = 0; while (t < 120 && f.surface(cx + dx * sg * t, cz + dz * sg * t) === 'water') t += 0.5; return { x: cx + dx * sg * t, z: cz + dz * sg * t }; };
+      span(reach(-1), reach(1), 2.4);
+    }
     this.game.scene.add(g);
     this.bridges = g;
   }
+  _onSpan(sp, x, z, pad = 0) {
+    const dx = x - sp.mx, dz = z - sp.mz;
+    const along = dx * Math.sin(sp.yaw) + dz * Math.cos(sp.yaw), across = dx * Math.cos(sp.yaw) - dz * Math.sin(sp.yaw);
+    return Math.abs(along) <= sp.half + pad && Math.abs(across) <= sp.w + pad;
+  }
+  onBridge(x, z) { return (this.bridgeSpans || []).some((sp) => this._onSpan(sp, x, z)); }
 
   nearGirl(x, z) { return this.girl && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
 
@@ -327,6 +366,9 @@ export class Roam {
     Object.assign(p, { x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, rsp: 0 });
     if (pid === this.myId) this.camYaw = yaw;
   }
+
+  /** I'm at my ball and in line to hit: stay there. */
+  queued() { return (this.snap?.ready || []).includes(this.myId); }
 
   cartOf(pid) { return this.carts.find((c) => c.driver === pid || c.pass === pid) || null; }
   seatOf(pid, c) { return c.driver === pid ? 'driver' : 'pass'; }
@@ -463,13 +505,14 @@ export class Roam {
         c.sp += Math.max(-acc * dt, Math.min(acc * dt, target - c.sp));
         const steer = turn + L * 0.5 * Math.sin(tt * 1.3);
         c.yaw += steer * Math.min(1.6, Math.abs(c.sp) * 0.22) * Math.sign(c.sp || 1) * dt;
-        const nx = c.x + Math.sin(c.yaw) * c.sp * dt, nz = c.z + Math.cos(c.yaw) * c.sp * dt;
+        const wd = this._wade(c.x, c.z);
+        const nx = c.x + Math.sin(c.yaw) * c.sp * wd * dt, nz = c.z + Math.cos(c.yaw) * c.sp * wd * dt;
         if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
         this._ram(c, now);
         c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
         me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
         if (now - (c._sent || 0) > 100) { c._sent = now; this._sendCart(c); }
-      } else if (!mine && !busy && !this.isKnocked(this.myId)) {
+      } else if (!mine && !busy && !this.isKnocked(this.myId) && !this.queued()) {
         // walk
         const sprint = keys.ShiftLeft || keys.ShiftRight;
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
@@ -477,22 +520,26 @@ export class Roam {
         me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
         const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
-        const nx = me.x + dx * dt, nz = me.z + dz * dt;
+        const wd = this._wade(me.x, me.z);
+        const nx = me.x + dx * wd * dt, nz = me.z + dz * wd * dt;
         if (this._walkable(nx, nz) && !this._inCart(nx, nz)) { me.x = nx; me.z = nz; } else me.sp = 0;
       } else if (!mine) me.sp = 0;
       me.rx = me.x; me.rz = me.z; me.ryaw = me.yaw; me.rsp = me.sp;
       if (!mine || mine.driver === this.myId) this._sendMove();
-      // got to my ball first?
-      const sb = this.snap.balls[this.myId];
-      if (sb && sb.pos && !sb.done && g.turn !== this.myId) {
-        const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
-        const ready = (this.snap.ready || []).includes(this.myId);
-        if (d < (mine ? AT_BALL + 2 : AT_BALL) && this.readySent !== sb.strokes && !ready) {
-          if (mine) this._exitCart(mine);
-          this.readySent = sb.strokes;
-          g.net.send({ t: 'atBall' });
-          g.flash(this.snap.turn || g.playback ? "At your ball — you're next up!" : 'At your ball!', 'good');
-        }
+    }
+    // got to my ball? then you're up (re-sent until the server has you queued, so it can't get lost)
+    const sb = this.snap.balls[this.myId];
+    if (roam && sb && sb.pos && !sb.done && g.turn !== this.myId && !(g.playback && g.playback.pid === this.myId)) {
+      const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
+      const ready = (this.snap.ready || []).includes(this.myId);
+      const near = d < (mine ? AT_BALL + 4 : AT_BALL);
+      if (near && !ready && now - (this._atBallSent || 0) > 1500) {
+        if (mine) this._exitCart(mine);
+        const first = this.readySent !== sb.strokes;
+        this.readySent = sb.strokes;
+        this._atBallSent = now;
+        g.net.send({ t: 'atBall' });
+        if (first) g.flash(this.snap.turn || g.playback ? "At your ball — you're next up!" : 'At your ball!', 'good');
       }
     }
     // remote golfers and carts glide toward their latest positions
@@ -508,7 +555,7 @@ export class Roam {
         const k = damp(8, dt);
         c.rx += (c.x - c.rx) * k; c.rz += (c.z - c.rz) * k; c.ryaw = lerpAngle(c.ryaw, c.yaw, k);
       }
-      c.mesh.position.set(c.rx, f.height(c.rx, c.rz), c.rz);
+      c.mesh.position.set(c.rx, this._pathY(c.rx, c.rz), c.rz);
       this._tilt(c.mesh, c.rx, c.rz, c.ryaw);
       if (c.tip) {
         const age = (now - c.tip.t0) / 1000;
@@ -588,11 +635,15 @@ export class Roam {
     obj.rotation.set(-Math.atan2(hf - hb, 1.8), yaw, Math.atan2(hl - hr, 1.2));
   }
 
+  /** Anywhere inside the course is fair game (you wade through water), and so is the area around your ball,
+   *  wherever it ended up, so it can always be reached. */
   _walkable(x, z) {
     const f = this.field, b = f.bounds;
-    if (x < b.minX + 2 || x > b.maxX - 2 || z < b.minZ + 2 || z > b.maxZ - 2) return false;
-    return f.surface(x, z) !== 'water';
+    if (x >= b.minX + 2 && x <= b.maxX - 2 && z >= b.minZ + 2 && z <= b.maxZ - 2) return true;
+    const sb = this.snap?.balls?.[this.myId];
+    return !!(sb && sb.pos && Math.hypot(sb.pos[0] - x, sb.pos[2] - z) < 12);
   }
+  _wade(x, z) { return this.field.surface(x, z) === 'water' && !this.onBridge(x, z) ? 0.4 : 1; }
 
   /** Position a golfer who's free roaming. Returns false if the regular placement should be used. */
   placeChar(pid, ch, sb) {
@@ -628,7 +679,7 @@ export class Roam {
       return true;
     }
     ch.driving = false;
-    ch.root.position.set(p.rx, f.height(p.rx, p.rz), p.rz);
+    ch.root.position.set(p.rx, this._pathY(p.rx, p.rz) - (f.surface(p.rx, p.rz) === 'water' && !this.onBridge(p.rx, p.rz) ? 0.75 : 0), p.rz);
     ch.root.rotation.y = p.ryaw;
     if (!special) ch.setState(p.rsp > 0.6 ? 'walk' : 'idle');
     if (ch.state === 'walk') ch.walkRate = Math.min(1.6, 0.55 + p.rsp / 6);

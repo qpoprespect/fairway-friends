@@ -88,6 +88,11 @@ export class UI {
       ['Play Solo', () => this.pickCourse({ title: 'Beer Golf', subtitle: 'Pick a course. A beer after every hole.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
       ['Cancel', null, 'ghost'],
     ]);
+    $('mode-race').onclick = () => this.modal('🌙 Drunk Drive Home', '<p>No golf, just the race home. Everyone starts drunk, the roads are dark and full of traffic. First one home wins — crash and you die.</p>', [
+      ['Play Solo', () => app.startLocal({ mode: 'race', courseId: 'country', holes: 'short' }), 'primary'],
+      ['Host for Friends', () => app.createLobby({ mode: 'race', courseId: 'country', holes: 'short' })],
+      ['Cancel', null, 'ghost'],
+    ]);
     $('mode-mini').onclick = () => this.modal('Mini Golf', '<p>Crazy Putt Park: 9 holes of windmills, spinners, bumpers and portals.</p>', [
       ['Play Solo', () => app.startLocal({ mode: 'mini', courseId: 'mini', holes: 'front' }), 'primary'],
       ['Host for Friends', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
@@ -97,6 +102,7 @@ export class UI {
     $('btn-create').onclick = () => this.modal('Host a Lobby', '<p>What are we playing?</p>', [
       ['🍺 Beer Golf', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
       ['🎡 Mini Golf', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
+      ['🌙 Drunk Drive Home', () => app.createLobby({ mode: 'race', courseId: 'country', holes: 'short' })],
       ['Cancel', null, 'ghost'],
     ]);
     const joinInput = $('join-code');
@@ -120,6 +126,7 @@ export class UI {
       $(id).onchange = () => {
         const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value };
         if (s.mode === 'mini') s.courseId = 'mini';
+        else if (app.lobby?.settings?.courseId === 'mini') s.courseId = 'country';
         else if (app.lobby.settings.courseId === 'mini') s.courseId = 'country';
         app.net.send({ t: 'settings', settings: s });
       };
@@ -206,7 +213,7 @@ export class UI {
     const app = this.app;
     const host = room.hostId === app.net.playerId;
     $('lobby-code').textContent = room.code;
-    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : '🍺 Beer Golf Lobby';
+    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : room.settings.mode === 'race' ? '🌙 Drunk Drive Home Lobby' : '🍺 Beer Golf Lobby';
     $('lobby-sub').textContent = room.isPublic ? 'Matching you with other golfers… the match starts automatically once 2+ players are in.' : 'Share the room code with friends so they can join from the main menu, or send the invite link.';
     const slots = [];
     for (let i = 0; i < room.maxPlayers; i++) {
@@ -227,7 +234,7 @@ export class UI {
       ? `<div class="course-art mini" style="background:linear-gradient(90deg,#2b86e3,#3c78c9,#f6dcb8,#5fba3e,#050a1f)"><span class="course-icon">🏆</span></div><div><b>Tour Championship</b><br><small>All 5 golf courses</small></div>`
       : `<div class="course-art mini" style="background:${COURSE_ART[c.id]}"><span class="course-icon">${COURSE_ICON[c.id]}</span></div><div><b>${c.name}</b><br><small>${c.subtitle}${host ? ' • click to change' : ''}</small></div>`;
     $('lobby-course').classList.toggle('clickable', host && s.mode !== 'tournament');
-    $('lobby-mode').value = s.mode === 'mini' ? 'mini' : 'friends';
+    $('lobby-mode').value = s.mode === 'mini' ? 'mini' : s.mode === 'race' ? 'race' : 'friends';
     $('lobby-holes').value = s.holes;
     $('lobby-clock').value = String(s.shotClock);
     for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) $(id).disabled = !host;
@@ -360,10 +367,12 @@ export class UI {
     const me = standings.find((r) => r.id === myId);
     const medals = ['🥇', '🥈', '🥉'];
     $('res-title').textContent = me && me.rank === 1 && standings.length > 1 ? 'Victory!' : standings.length > 1 ? 'Match Complete' : 'Round Complete';
-    $('res-sub').textContent = `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
+    const race = snap.mode === 'race';
+    if (race) $('res-title').textContent = me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
+    $('res-sub').textContent = race ? '🌙 Drunk Drive Home' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
       <span class="rk">${medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
-      <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span><span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`).join('');
+      <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>+${v}</b></div>`).join('')}</div>
@@ -373,7 +382,7 @@ export class UI {
       ${award.unlocked.length ? `<div class="unlocks"><div class="sw-label">New unlocks</div>${award.unlocked.map((u) => `<span class="unlock">${itemIcon(u.cat, u.id)} ${u.name}</span>`).join('')}</div>` : ''}` : '';
     $('res-lobby').classList.toggle('hidden', !isOnline);
     $('res-again').classList.toggle('hidden', !!isOnline);
-    $('res-card').innerHTML = renderScorecard(snap, myId, (pid) => PLAYER_COLORS[snap.players.findIndex((p) => p.id === pid) % 8]);
+    $('res-card').innerHTML = race ? '' : renderScorecard(snap, myId, (pid) => PLAYER_COLORS[snap.players.findIndex((p) => p.id === pid) % 8]);
     this.hideAll();
     this.show('scr-results', false);
     this._renderProfileChip();

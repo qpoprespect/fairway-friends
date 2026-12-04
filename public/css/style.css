@@ -93,7 +93,7 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .title-foot { position: absolute; bottom: 18px; left: 7vw; color: #dbe6ff; font-size: 14px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); }
 
 /* ---------- mode cards ---------- */
-.mode-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)); justify-content: center; gap: 24px; }
+.mode-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 300px)); justify-content: center; gap: 24px; }
 .mode-grid .mode-card { padding: 34px 22px 56px; }
 .mode-grid .mode-ico { font-size: 64px; }
 .mode-grid h3 { font-size: 26px; }
@@ -362,7 +362,7 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .res-buttons { display: flex; gap: 14px; justify-content: center; }
 
 @media (max-width: 1000px) {
-  .mode-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .mode-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
   .course-grid { grid-template-columns: repeat(2, 1fr); }
   .lobby-grid, .res-body { grid-template-columns: 1fr; }
   .players { grid-template-columns: repeat(2, 1fr); }
@@ -443,3 +443,4 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 #hole-summary { min-width: 300px; padding: 14px 20px; }
 #hud .hud-beer { display: none; }
 .res-beers { color: #ffd24a; font-weight: 700; margin-left: 6px; }
+.mode-card.race { background: linear-gradient(160deg, #1d2547, #0e1226); color: #e9ecff; }

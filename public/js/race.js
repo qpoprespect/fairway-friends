@@ -316,7 +316,9 @@ export class Race {
   // ---------------------------------------------------------------- per frame
   level() {
     const g = this.game;
-    return Math.min(1, Math.max(g.beerLevel(), 0.2 + (g.beer?.total || 0) * 0.04));
+    // Drunk Drive Home mode: you skipped the golf and went straight to the bar
+    const base = g.snap?.mode === 'race' ? 0.6 : 0.2;
+    return Math.min(1, Math.max(g.beerLevel(), base + (g.beer?.total || 0) * 0.04));
   }
 
   update(dt) {

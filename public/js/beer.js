@@ -1,4 +1,4 @@
-// The beer button: shotgun a beer whenever you like. You get drowsy, a minute later you throw it all up,
+// The beer button: shotgun a beer whenever you like. You get drowsy, and once the hole is over you throw it all up,
 // you only carry 10 (rizz up the cart girl for more) and if you put down more than 20 you black out.
 import * as THREE from 'three';
 import { mulligansFor } from '/shared/room.js';
@@ -6,7 +6,6 @@ import { mulligansFor } from '/shared/room.js';
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
-const PUKE_AFTER = 60000;
 const BLACKOUT_AT = 20; // the 21st beer is the one that gets you
 const LINES = [
   ['Are you a birdie? Because you just made my day under par.', 0.7],
@@ -61,7 +60,7 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v });
-    if (this.pukeAt == null) this.pukeAt = performance.now() + PUKE_AFTER;
+    this.pukeQueued = true; // it comes back up once this hole is finished
     // why you'd do this to yourself: the perks
     const slammed = g.snap?.beers?.[this.myId] || 0;
     this._later(() => {
@@ -120,6 +119,7 @@ export class Beer {
       this.dead = false;
       this.total = 0;
       this.pukeAt = null;
+      this.pukeQueued = false;
       this.personal[this.myId] = 0;
       $('blackout')?.classList.remove('on');
       if (ch && ch.state === 'dead') ch.setState('idle');
@@ -128,6 +128,11 @@ export class Beer {
       this.hud();
     }, 8000);
     this.hud();
+  }
+
+  /** The hole is over: whatever you chugged on it comes back up now. */
+  holeOver() {
+    if (this.pukeQueued && !this.dead) { this.pukeQueued = false; this.pukeAt = performance.now() + 300; }
   }
 
   /** A friend's beer button. */
@@ -176,11 +181,10 @@ export class Beer {
     const txt = this.dead ? '💀 Blacked out' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead);
-    const p = this.pukeAt != null ? Math.max(0, Math.ceil((this.pukeAt - performance.now()) / 1000)) : null;
     const t = $('hud-puke');
     if (t) {
-      t.classList.toggle('hidden', p == null);
-      if (p != null) t.textContent = `🤢 ${p}s`;
+      t.classList.toggle('hidden', !this.pukeQueued);
+      if (this.pukeQueued) t.textContent = '🤢 holding it in till the hole\'s over';
     }
   }
 
