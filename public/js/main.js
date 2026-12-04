@@ -8,13 +8,14 @@ import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
+import { ensureShop, awardMoney } from './shop.js';
 import { loadProfile, loadSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 
 class App {
   constructor() {
-    this.profile = loadProfile();
+    this.profile = ensureShop(loadProfile());
     this.settings = loadSettings();
     this.audio = new AudioEngine(this.settings);
     const canvas = $('c');
@@ -200,6 +201,8 @@ class App {
     if (me) {
       const holes = snap.mode === 'race' ? [] : snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
       award = awardMatch(this.profile, { holes, won: me.rank === 1, playerCount: standings.length, practice: snap.mode === 'practice' });
+      // money for the Pro Shop: award.cash = { money, lines: [[label, $], ...] }
+      award.cash = awardMoney(this.profile, { rank: me.rank, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash });
     }
     this.resultsInfo = { standings, snap, myId };
     // keep the world (last hole) and build a podium around the pin
