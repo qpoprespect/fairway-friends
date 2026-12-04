@@ -10,6 +10,7 @@ import { Beer } from './beer.js';
 import { Race } from './race.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
+import { gearOf, beerFx } from './shop.js';
 
 const WINDUP = 0.38;
 const BALL_VIS_R = 0.09;
@@ -173,6 +174,7 @@ export class Game {
       }
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
+      if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
       if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
@@ -857,7 +859,7 @@ export class Game {
       const ch = this.chars.get(pid);
       const sb = this.snap.balls[pid];
       if (!ch || !sb) return;
-      const L = this.beerLevel(pid);
+      const L = this.sway(pid);
       if (ch.drunk !== L || ch.hasBeer !== !!this.snap.beer) ch.setDrunk(L, !!this.snap.beer);
       ch.update(dt);
       // during the tee shots only the golfer on the tee is shown (the rest would be piled up beside it)
@@ -1022,7 +1024,7 @@ export class Game {
       cam.position.y += (Math.random() - 0.5) * this.shake * 0.6;
     }
     cam.lookAt(this.camLook);
-    const L = this.beerLevel();
+    const L = this.sway();
     if (L > 0 && this.camMode !== 'intro') {
       const tt = performance.now() / 1000;
       cam.rotateZ((Math.sin(tt * 0.7) * 0.6 + Math.sin(tt * 1.9) * 0.4) * 0.035 * L);
@@ -1049,7 +1051,7 @@ export class Game {
         if (this.keys.KeyA || this.keys.ArrowLeft) this.aim.yaw += rate * dt;
         if (this.keys.KeyD || this.keys.ArrowRight) this.aim.yaw -= rate * dt;
       }
-      const L = this.beerLevel();
+      const L = this.sway();
       const tt = performance.now() / 1000;
       if (L > 0) {
         // the aim slowly drifts on its own; keep correcting it
@@ -1302,7 +1304,14 @@ export class Game {
   // ---------------------------------------------------------------- Beer Golf
   /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
   /** Liquid Courage: the drunker you are, the further you hit (up to +12%). */
-  courage() { return 1 + 0.12 * this.beerLevel(); }
+  courage() { return 1 + 0.12 * Math.min(1, this.beerLevel() * beerFx(this.gear()).courage); }
+  /** Someone's Pro Shop gear (beer, cart). Mine comes straight from my profile. */
+  gear(pid = this.myId) {
+    if (pid === this.myId) return gearOf(this.app.profile.cosmetics);
+    return gearOf(this.snap?.players?.find((p) => p.id === pid)?.cosmetics);
+  }
+  /** How much the drink shows in my hands and eyes (a zyn steadies you; doesn't cost you Liquid Courage). */
+  sway(pid = this.myId) { return this.beerLevel(pid) * (pid === this.myId ? this.beer?.zynFactor ?? 1 : 1); }
 
   beerLevel(pid = this.myId) {
     const s = this.snap;
@@ -1319,7 +1328,7 @@ export class Game {
     const on = !!(s && s.beer);
     el.classList.toggle('hidden', !on);
     const L = this.beerLevel();
-    $('beer-fx').style.opacity = String(Math.min(0.85, L * 0.85));
+    $('beer-fx').style.opacity = String(Math.min(0.85, this.sway() * 0.85));
     if (!on) return;
     const beers = Math.max(0, s.holeNum);
     const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];

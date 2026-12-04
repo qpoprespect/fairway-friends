@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Character } from './character.js';
 import { makeTextSprite } from './world.js';
+import { cartFx } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -102,6 +103,14 @@ export class Roam {
       const x = f.tee.x - t.dx * back + t.nx * lat, z = f.tee.z - t.dz * back + t.nz * lat;
       const yaw = Math.atan2(t.dx, t.dz);
       const mesh = buildCart(this.game.playerColor(pid), '#ffffff');
+      const gear = this.game.gear(pid).cart;
+      if (gear === 'cart-monster') mesh.scale.setScalar(1.3); // lifted, big tyres energy
+      if (gear === 'cart-turbo') {
+        // a spoiler and a racing stripe
+        const red = new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.4 });
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.32), red); sp.position.set(0, 1.25, -1.15); mesh.add(sp);
+        for (const sx of [-0.5, 0.5]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), red); leg.position.set(sx, 1.08, -1.12); mesh.add(leg); }
+      }
       this.game.scene.add(mesh);
       this.carts.push({ id: i, owner: pid, x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, driver: null, pass: null, mesh, roll: 0, tip: null });
     });
@@ -503,13 +512,14 @@ export class Roam {
     if (roam && !typing) {
       const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
       const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
-      const L = g.beerLevel();
+      const L = g.sway();
       const tt = now / 1000;
       if (mine && mine.driver === this.myId) {
         // drive the cart
         const c = mine;
-        const target = busy ? 0 : fwd > 0 ? CART_MAX : fwd < 0 ? -CART_REV : 0;
-        const acc = fwd === 0 || Math.sign(target) !== Math.sign(c.sp) ? CART_ACC * 1.4 : CART_ACC;
+        const cfx = cartFx(this.game.gear(c.owner));
+        const target = busy ? 0 : fwd > 0 ? CART_MAX * cfx.speed : fwd < 0 ? -CART_REV : 0;
+        const acc = (fwd === 0 || Math.sign(target) !== Math.sign(c.sp) ? CART_ACC * 1.4 : CART_ACC) * cfx.accel;
         c.sp += Math.max(-acc * dt, Math.min(acc * dt, target - c.sp));
         const steer = turn + L * 0.5 * Math.sin(tt * 1.3);
         c.yaw += steer * Math.min(1.6, Math.abs(c.sp) * 0.22) * Math.sign(c.sp || 1) * dt;
@@ -614,7 +624,8 @@ export class Roam {
       const theirs = this._cartPts(o);
       const hit = mine.some(([ax, az]) => theirs.some(([bx, bz]) => Math.hypot(ax - bx, az - bz) < 1.5));
       if (!hit) continue;
-      if (fast > 6 && !o.tip && now - (o._ramT || 0) > 1500) {
+      const tipAt = cartFx(this.game.gear(c.owner)).tipAt, solid = cartFx(this.game.gear(o.owner)).untippable;
+      if (fast > tipAt && !solid && !o.tip && now - (o._ramT || 0) > 1500) {
         o._ramT = now;
         this.game.net.send({ t: 'act', act: 'tip', target: o.id, dir: round(c.yaw) });
         c.sp *= 0.45;

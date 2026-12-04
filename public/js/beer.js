@@ -2,6 +2,7 @@
 // you only carry 10 (rizz up the cart girl for more) and if you put down more than 20 you black out.
 import * as THREE from 'three';
 import { mulligansFor } from '/shared/room.js';
+import { gearOf, beerFx, count, consume, itemById } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
@@ -35,7 +36,12 @@ export class Beer {
     this.pity = 0;
     this.rizzUntil = 0;
     this._timers = [];
+    this.zynFactor = 1; // 1 = no zyn in; 0.5 / 0 = steadied for the rest of the hole
   }
+  fx() { return beerFx(gearOf(this.game.app.profile.cosmetics)); }
+  _beerItem() { return itemById(gearOf(this.game.app.profile.cosmetics).beer); }
+  _beerName() { const it = this._beerItem(); return it && it.id !== 'beer-basic' ? (/^[AEIOU]/.test(it.name) ? 'an ' : 'a ') + it.name : 'a beer'; }
+  _beerIcon() { return this._beerItem()?.icon || '🍺'; }
 
   level(pid) { return this.personal[pid] || 0; }
   busy() {
@@ -58,10 +64,10 @@ export class Beer {
     this.stock--;
     this.total++;
     if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + 1; g._refreshHud(); }
-    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER);
+    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v });
-    this.pukeQueued = true; // it comes back up once this hole is finished
+    if (!this.fx().noPuke) this.pukeQueued = true; // it comes back up once this hole is finished (not champagne)
     // why you'd do this to yourself: the perks
     const slammed = g.snap?.beers?.[this.myId] || 0;
     this._later(() => {
@@ -133,7 +139,23 @@ export class Beer {
 
   /** The hole is over: whatever you chugged on it comes back up now. */
   holeOver() {
+    this.zynFactor = 1;
     if (this.pukeQueued && !this.dead) { this.pukeQueued = false; this.pukeAt = performance.now() + 300; }
+  }
+
+  /** Z: pop a zyn (the strongest you've got). Steadies you for the rest of the hole. */
+  zyn() {
+    const g = this.game, p = g.app.profile;
+    if (!g.snap || g.snap.state !== 'playing' || g.finished || this.dead) return;
+    if (this.zynFactor < 1) { g.flash('Already got one in 😮‍💨', ''); return; }
+    const id = count(p, 'zyn-max') > 0 ? 'zyn-max' : count(p, 'zyn') > 0 ? 'zyn' : null;
+    if (!id) { g.flash('No zyns 😩 — buy some in the Pro Shop', 'bad'); return; }
+    consume(p, id);
+    this.zynFactor = id === 'zyn-max' ? 0 : 0.5;
+    g.showEmote(this.myId, '🟢');
+    g.net.send({ t: 'act', act: 'zyn' });
+    g.flash(id === 'zyn-max' ? '🧊 Cool Mint 15mg: dead calm for the rest of the hole' : '🟢 Zyn in: steady hands for the rest of the hole', 'good');
+    this.hud();
   }
 
   /** A friend's beer button. */
@@ -145,6 +167,7 @@ export class Beer {
       case 'puke': this._puke(m.playerId); break;
       case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); break;
       case 'wake': this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
+      case 'zyn': g.showEmote(m.playerId, '🟢'); break;
       case 'rizz': if (m.v > 0.5) g.showEmote(m.playerId, '💖'); else g.showEmote(m.playerId, '💀'); break;
     }
   }
@@ -180,9 +203,18 @@ export class Beer {
     const mull = mulligansFor(slammed);
     const perk = mull >= 3 ? 'all 3 mulligans earned 👑' : `${5 - (slammed % 5)} more = −1 stroke`;
     const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
-    const txt = this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const txt = this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
+    // zyn tin (made here so it needs no markup): how many you've got and whether one's in
+    let z = $('hud-zyn');
+    if (!z && btn.parentElement) { z = document.createElement('div'); z.id = 'hud-zyn'; z.className = 'hud-puke'; z.style.background = 'rgba(40, 170, 120, 0.92)'; btn.parentElement.appendChild(z); }
+    if (z) {
+      const p = this.game.app.profile, n = count(p, 'zyn') + count(p, 'zyn-max');
+      const zt = !show ? '' : this.zynFactor < 1 ? '🟢 zyn in — steady' : n > 0 ? `🟢 Z zyn ×${n}` : '';
+      if (z.textContent !== zt) z.textContent = zt;
+      z.classList.toggle('hidden', !zt);
+    }
     const t = $('hud-puke');
     if (t) {
       t.classList.toggle('hidden', !this.pukeQueued);
@@ -194,7 +226,7 @@ export class Beer {
   openRizz() {
     const g = this.game;
     if (performance.now() < this.rizzUntil) { g.flash(`She's ignoring you for ${Math.ceil((this.rizzUntil - performance.now()) / 1000)}s 🙄`, 'bad'); return; }
-    if (this.stock >= STOCK) { g.flash("You've already got a full case 🍺", ''); }
+    if (this.stock >= this.fx().restock) { g.flash("You've already got a full case 🍺", ''); }
     const el = $('rizz');
     if (!el) return;
     const picks = LINES.slice().sort(() => Math.random() - 0.5).slice(0, 3);
@@ -210,8 +242,8 @@ export class Beer {
       this._later(() => {
         if (ok) {
           this.pity = 0;
-          this.stock = STOCK;
-          g.flash(`Cart Girl: "${REPLIES_OK[Math.floor(Math.random() * REPLIES_OK.length)]}" — beer restocked (${STOCK}) 🍺`, 'good');
+          this.stock = this.fx().restock;
+          g.flash(`Cart Girl: "${REPLIES_OK[Math.floor(Math.random() * REPLIES_OK.length)]}" — beer restocked (${this.stock}) 🍺`, 'good');
           g.app.audio.cheer?.(0.25);
         } else {
           this.pity += 0.15;
