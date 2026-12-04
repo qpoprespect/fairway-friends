@@ -100,6 +100,7 @@ export class Room {
     this.broadcast({ t: 'chat', system: true, text: `${p.name} left` });
     this.sendLobby();
     if (this.match) this._sendMatch({ type: 'playerLeft', playerId: id });
+    if (this.state === 'race') this._raceCheckDone();
   }
 
   setConnected(id, connected) {
@@ -117,6 +118,11 @@ export class Room {
       if (connected) this.send(id, { t: 'match', match: this.matchSnapshot(), event: { type: 'resync' } });
       if (!connected && this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (connected && !this.match.turn && !this.match.shotInProgress) this._nextTurn();
+    } else if (this.match && (this.state === 'race' || this.state === 'raceEnd')) {
+      // the drive home: a dropped racer doesn't hold everyone up, and a returning one is put back on the road
+      this.broadcast({ t: 'chat', system: true, text: `${p.name} ${connected ? 'reconnected' : 'disconnected'}` });
+      if (connected) this.send(id, { t: 'match', match: this.matchSnapshot(), event: { type: 'resync' } });
+      else this._raceCheckDone();
     }
   }
 
@@ -224,7 +230,8 @@ export class Room {
         break;
       case 'raceMove': {
         const m = this.match;
-        if (!m || this.state !== 'race') return;
+        if (!m || this.state !== 'race' || !m.race.racers.includes(id)) return;
+        m.race.pos[id] = { x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0 };
         this.broadcast({ t: 'raceMove', playerId: id, x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, crash: !!msg.crash }, id);
         break;
       }
@@ -458,13 +465,14 @@ export class Room {
     const m = this.match;
     const racers = m.order.filter((pid) => this.players.get(pid)?.connected);
     if (!m.roam || m.mode === 'practice' || this.settings.raceHome === false || !racers.length) { this._endMatch(); return; }
+    this._clearTimers();
     this.state = 'race';
     // the round's leader starts on pole and leaves first; everyone else waits a little longer per place
     const rank = this.standings().map((r) => r.id);
     const grid = m.mode === 'race' ? racers.slice().sort(() => Math.random() - 0.5) : racers.slice().sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
     const hold = {};
     grid.forEach((pid, i) => { hold[pid] = i * (m.mode === 'race' ? 0.7 : RACE_HEADSTART_S); });
-    m.race = { at: this.now() + RACE_COUNTDOWN_MS, seed: (Math.random() * 1e9) >>> 0, racers: grid, hold, results: {} };
+    m.race = { at: this.now() + RACE_COUNTDOWN_MS, seed: (Math.random() * 1e9) >>> 0, racers: grid, hold, results: {}, pos: {} };
     this._sendMatch({ type: 'raceStart' });
     this._timeout(() => this._endRace(), RACE_COUNTDOWN_MS + RACE_MAX_MS);
   }
@@ -482,8 +490,17 @@ export class Room {
       this.broadcast({ t: 'chat', system: true, text: `🏠 ${name} made it home ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][place - 1] || place + 'th'} (${time.toFixed(1)} s)` });
     }
     this._sendMatch({ type: 'raceResult', playerId: id });
+    this._raceCheckDone();
+  }
+
+  /** Everyone still connected is home or wrecked: wrap the race up (also after someone leaves mid-race). */
+  _raceCheckDone() {
+    const m = this.match;
+    if (!m || this.state !== 'race' || m.race.ending) return;
     const left = m.race.racers.filter((pid) => !m.race.results[pid] && this.players.get(pid)?.connected);
-    if (!left.length) this._timeout(() => this._endRace(), 2500);
+    if (left.length) return;
+    m.race.ending = true;
+    this._timeout(() => this._endRace(), 2500);
   }
 
   _endRace() {
@@ -491,7 +508,7 @@ export class Room {
     if (!m || this.state !== 'race') return;
     this._clearTimers();
     this.state = 'raceEnd';
-    const res = m.race.racers.map((pid) => ({ playerId: pid, name: this.players.get(pid)?.name || 'Player', ...(m.race.results[pid] || { time: null, crash: false, dnf: true }) }));
+    const res = m.race.racers.map((pid) => ({ playerId: pid, name: this.players.get(pid)?.name || m.names[pid]?.name || 'Player', ...(m.race.results[pid] || { time: null, crash: false, dnf: true }) }));
     res.sort((a, b) => (a.time == null ? 1e9 : a.time) - (b.time == null ? 1e9 : b.time));
     m.race.final = res;
     this._sendMatch({ type: 'raceEnd', results: res });
@@ -522,8 +539,14 @@ export class Room {
         return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total: r.time, time: r.time, crash: !!r.crash, dnf: !!r.dnf, toPar: 0, played: 0, scores: m.scores[pid], beers: 0, mulligans: 0 };
       });
       rows.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9));
+      // only the ones who made it home get a place; wrecks and no-shows share last (nobody wins if nobody made it)
+      const home = rows.filter((r) => r.time != null).length;
       let rank = 0, prev;
-      rows.forEach((r, i) => { if (i === 0 || r.time !== prev) rank = i + 1; r.rank = rank; prev = r.time; });
+      rows.forEach((r, i) => {
+        if (r.time == null) { r.rank = rows.length > 1 ? Math.max(2, home + 1) : 1; return; }
+        if (i === 0 || r.time !== prev) rank = i + 1;
+        r.rank = rank; prev = r.time;
+      });
       return rows;
     }
     const rows = Object.keys(m.scores).map((pid) => {
@@ -567,7 +590,7 @@ export class Room {
       mode: m.mode,
       beer: !!m.beer,
       roam: !!m.roam,
-      race: m.race ? { at: m.race.at, seed: m.race.seed, racers: m.race.racers, hold: m.race.hold, results: m.race.results } : null,
+      race: m.race ? { at: m.race.at, seed: m.race.seed, racers: m.race.racers, hold: m.race.hold, results: m.race.results, pos: m.race.pos, maxMs: RACE_MAX_MS } : null,
       ready: m.ready || [],
       carts: m.carts || {},
       pos: m.pos || {},

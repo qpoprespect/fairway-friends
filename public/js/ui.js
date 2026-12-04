@@ -457,7 +457,7 @@ export class UI {
     if (race) $('res-title').textContent = me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
     $('res-sub').textContent = race ? '🌙 Drunk Drive Home' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
-      <span class="rk">${medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
+      <span class="rk">${race && r.time == null ? (r.crash ? '💀' : '🚧') : medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
       <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `

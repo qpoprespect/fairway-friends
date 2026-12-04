@@ -15,7 +15,10 @@ const LANE = 2.5;
 const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
 const CRASH_SPEED = 6.5;
 const SEAT_Y = 0.62;
-const LOOP = LEN + 260; // traffic loops over this stretch
+const LOOP = LEN + 260; // oncoming traffic loops over this stretch
+const BUMP = 1.9; // two racers' carts closer than this bump each other
+// a stable little number per player (crash tumbles look the same on every screen)
+const hashId = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -100,7 +103,10 @@ export class Race {
     this.traffic = [];
     this.lastSend = 0;
     this.camPos = null;
+    this.maxS = (r.maxMs || 80000) / 1000;
+    this.works = [];
     this._build();
+    this._restore(r);
     $('hud').classList.add('racing');
     $('hole-summary').classList.add('hidden');
     $('hud-race').classList.remove('hidden');
@@ -217,7 +223,9 @@ export class Race {
     const coneGeo = new THREE.ConeGeometry(0.28, 0.75, 10), coneMat = new THREE.MeshLambertMaterial({ color: '#ff6a13', emissive: '#4a1500' });
     for (let z = 90; z < LEN - 40; z += 60 + R() * 50) {
       const lane = R() < 0.5 ? -LANE : LANE;
-      if (R() < 0.7) {
+      const cones = R() < 0.7;
+      this.works.push({ z0: z - 1, z1: z + (cones ? 8.5 : 1), lane });
+      if (cones) {
         for (let k = 0; k < 4; k++) {
           const p = side(z + k * 2.5, lane + (k - 1.5) * 0.4);
           const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(p.x, 0.38, p.z); c.castShadow = true; grp.add(c);
@@ -230,15 +238,18 @@ export class Race {
         this.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale' });
       }
     }
-    // traffic: slower cars in your lane, oncoming cars in the other (same on every screen: driven by race time)
-    const NTR = 10;
-    for (let i = 0; i < NTR; i++) {
-      const oncoming = i % 2 === 1;
-      const v = oncoming ? -(11 + R() * 6) : 7 + R() * 5;
-      const s0 = (i / NTR) * LOOP + R() * 30 + (oncoming ? 0 : 60);
-      const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]);
-      grp.add(mesh);
-      this.traffic.push({ v, s0, lat: oncoming ? LANE : -LANE, mesh, x: 0, z: 0, yaw: 0 });
+    // traffic (same on every screen: driven by race time). Each lane moves at one speed so cars never
+    // drive through each other, and they ease over toward the centre line to get round the roadworks.
+    // Your lane: a convoy of slow cars that all start up the road ahead of the grid, so nothing ever comes up
+    // from behind the start line while people are still waiting to go.
+    const vSame = 8 + R() * 2, vOn = -(12 + R() * 3);
+    for (let i = 0; i < 5; i++) {
+      const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+      this.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, x: 0, z: 0, yaw: 0 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+      this.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, x: 0, z: 0, yaw: 0 });
     }
     this._placeTraffic((g.net.serverNow() - this.at) / 1000);
     // finish line and home
@@ -250,6 +261,7 @@ export class Race {
     home.group.position.set(hp.x, 0, hp.z); home.group.rotation.y = hp.yaw + Math.PI;
     grp.add(home.group);
     const sign = makeTextSprite('🏠 HOME', { color: '#fff', border: '#e8323c', size: 60, scale: 0.08 });
+    sign.material.fog = false; // a crisp beacon down the road, not a smudge in the fog
     sign.position.set(hp.x, 11, hp.z); grp.add(sign);
     this.obstacles.push({ x: hp.x, z: hp.z, r: home.r * 1.3, kind: 'your own house' });
     // spatial buckets by z
@@ -295,13 +307,39 @@ export class Race {
     grp.add(this.stars, this.moon);
   }
 
+  // a traffic car's lateral spot: its lane, nudged toward the centre line past roadworks in that lane
+  _trafficLat(z, lane) {
+    let k = 0;
+    for (const w of this.works) {
+      if (w.lane !== lane) continue;
+      const d = z < w.z0 ? w.z0 - z : z > w.z1 ? z - w.z1 : 0;
+      if (d < 16) k = Math.max(k, d < 3 ? 1 : 1 - (d - 3) / 13);
+    }
+    return lane * (1 - 0.95 * k * k * (3 - 2 * k));
+  }
+
   _placeTraffic(t) {
     for (const c of this.traffic) {
-      const z = ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120;
-      const p = side(z, c.lat);
-      c.x = p.x; c.z = p.z; c.yaw = p.yaw + (c.v < 0 ? Math.PI : 0);
+      const z = c.v < 0 ? ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120 : c.z0 + c.v * t;
+      const gone = z > LEN + 90; // the convoy turns off after your house
+      c.off = gone;
+      c.mesh.visible = !gone;
+      if (gone) { c.z = 1e6; continue; }
+      const lat = this._trafficLat(z, c.lat), dz = c.v < 0 ? -1 : 1;
+      const p = side(z, lat), q = side(z + dz, this._trafficLat(z + dz, c.lat));
+      c.x = p.x; c.z = p.z; c.yaw = Math.atan2(q.x - p.x, q.z - p.z);
       c.mesh.position.set(p.x, 0, p.z);
       c.mesh.rotation.y = c.yaw;
+    }
+  }
+
+  // joining (or re-joining) mid-race: put everyone where the server last saw them
+  _restore(r) {
+    for (const c of this.cars.values()) {
+      const p = r.pos?.[c.pid], res = r.results?.[c.pid];
+      if (p) { c.x = c.rx = p.x; c.z = c.rz = p.z; c.yaw = c.ryaw = p.yaw; }
+      if (res?.crash) { this._crashState(c); c.crash.t = 9; c.crash.vy = 0; c.crash.roll = Math.PI / 2; }
+      else if (res && res.time != null) { c.home = true; c.time = res.time; }
     }
   }
 
@@ -309,7 +347,7 @@ export class Race {
   onMove(m) {
     const c = this.cars.get(m.playerId);
     if (!c || m.playerId === this.myId) return;
-    c.x = m.x; c.z = m.z; c.yaw = m.yaw; c.sp = m.sp;
+    c.x = m.x; c.z = m.z; c.yaw = m.yaw; c.sp = m.sp; c.seen = performance.now();
     if (m.crash && !c.crash) this._crash(c, false);
   }
 
@@ -331,7 +369,9 @@ export class Race {
     const cp = g.camera.position;
     this.stars.position.copy(cp);
     this.moon.position.set(cp.x - 900, cp.y + 1400, cp.z + 2200);
-    if (me && !me.crash && !me.home) {
+    // the server called time (everyone else is done, or the clock ran out): you're stuck where you are
+    if (me && !me.crash && !me.home && g.snap?.state !== 'race' && !me.dnf) { me.dnf = true; g.flash?.("🚧 Time's up, you didn't make it home", 'bad'); }
+    if (me && !me.crash && !me.home && !me.dnf) {
       const go = t >= (this.hold[this.myId] || 0);
       const fwd = go ? (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) : 0;
       const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
@@ -362,19 +402,41 @@ export class Race {
         me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
         me.sp *= -0.3;
       }
+      // your buddies' carts: you bump and rub (it's a race), nobody dies from that
+      for (const c of this.cars.values()) {
+        if (c === me || c.crash || c.home) continue;
+        const dx = me.x - c.rx, dz = me.z - c.rz, d = Math.hypot(dx, dz);
+        if (d >= BUMP || d < 1e-3) continue;
+        me.x = c.rx + (dx / d) * BUMP; me.z = c.rz + (dz / d) * BUMP;
+        if (performance.now() - (this.lastBump || 0) > 400) {
+          this.lastBump = performance.now();
+          me.sp *= 0.8; g.shake = Math.max(g.shake || 0, 0.25);
+          g.app.audio.wall?.(0.6);
+        }
+      }
       // other cars on the road are moving: any contact wrecks you
       if (!me.crash) {
         for (const c of this.traffic) {
-          if (Math.abs(c.z - me.z) > 6) continue;
+          if (c.off || Math.abs(c.z - me.z) > 8) continue;
           const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-          if ([-1.4, 0, 1.4].some((k) => Math.hypot(me.x - (c.x + fx * k), me.z - (c.z + fz * k)) < 1.9)) {
-            this._crash(me, true, c.v < 0 ? 'an oncoming car' : 'the car in front of you');
+          const hit = [-1.4, 0, 1.4].some((k) => Math.hypot(me.x - (c.x + fx * k), me.z - (c.z + fz * k)) < 1.9);
+          if (hit) {
+            // which end of that car did you meet?
+            const ahead = (me.x - c.x) * fx + (me.z - c.z) * fz > 0;
+            this._crash(me, true, c.v < 0 ? 'an oncoming car' : ahead ? 'a car that rear-ended you (keep moving!)' : 'the back of a slow car');
             break;
+          }
+          // a near miss with an oncoming car at speed: a little reward for living dangerously
+          if (c.v < 0 && !c.missed && Math.abs(c.z - me.z) < 2.5 && Math.abs(me.sp) > 10 && Math.hypot(me.x - c.x, me.z - c.z) < 3.4) {
+            c.missed = true;
+            setTimeout(() => { c.missed = false; }, 3000);
+            g.flash?.('😅 Close one!', 'good');
           }
         }
       }
       if (me.z >= LEN && !me.crash) {
         me.home = true;
+        this.homeAt = performance.now();
         const time = (me.time = Math.max(0, t));
         g.net.send({ t: 'race', time });
         const place = 1 + Object.values(g.snap.race.results || {}).filter((r) => !r.crash).length;
@@ -386,7 +448,7 @@ export class Race {
         this.lastSend = performance.now();
         g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: r2(me.sp), crash: !!me.crash });
       }
-    } else if (me && me.home) {
+    } else if (me && (me.home || me.dnf)) {
       me.sp = Math.max(0, me.sp - 8 * dt);
       me.x += Math.sin(me.yaw) * me.sp * dt; me.z += Math.cos(me.yaw) * me.sp * dt;
       me.rx = me.x; me.rz = me.z;
@@ -394,8 +456,11 @@ export class Race {
     // everyone's carts
     for (const c of this.cars.values()) {
       if (c !== me && !c.crash) {
-        const k = damp(8, dt);
-        c.rx += (c.x - c.rx) * k; c.rz += (c.z - c.rz) * k; c.ryaw += wrap(c.yaw - c.ryaw) * k;
+        // updates come ~10 times a second: lead them along their heading so they don't trail behind
+        const ahead = c.seen ? Math.min(0.25, (performance.now() - c.seen) / 1000) * (c.sp || 0) : 0;
+        const tx = c.x + Math.sin(c.yaw) * ahead, tz = c.z + Math.cos(c.yaw) * ahead;
+        const k = damp(10, dt);
+        c.rx += (tx - c.rx) * k; c.rz += (tz - c.rz) * k; c.ryaw += wrap(c.yaw - c.ryaw) * k;
       }
       const ch = g.chars.get(c.pid);
       if (c.crash) this._crashAnim(c, ch, dt);
@@ -431,8 +496,14 @@ export class Race {
     this._hud(t);
   }
 
+  _crashState(c) {
+    const h = hashId(c.pid + ':' + this.seed);
+    c.crash = { t: 0, vy: 6, spin: (h < 0.5 ? -1 : 1) * (5 + (h * 8 % 4)), y: 0, vx: Math.sin(c.yaw) * c.sp * 0.35, vz: Math.cos(c.yaw) * c.sp * 0.35 };
+  }
+
   _crash(c, mine, what) {
-    c.crash = { t: 0, vy: 6, spin: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 4), y: 0, vx: Math.sin(c.yaw) * c.sp * 0.35, vz: Math.cos(c.yaw) * c.sp * 0.35 };
+    this._crashState(c);
+    if (mine) this.crashAt = performance.now();
     const g = this.game;
     const p = new THREE.Vector3(c.rx, 1, c.rz);
     g.particles.emit(p, 60, { speed: 6, up: 5, colors: ['#ffb02e', '#ff5a1f', '#ffe08a'], life: 0.9, gravity: 4, drag: 1.5, spread: 2 });
@@ -474,10 +545,21 @@ export class Race {
     }
   }
 
+  // who the camera follows: you, until you're done; then the leader still on the road
+  _focus() {
+    const me = this.me, now = performance.now();
+    const done = !me || (me.crash && now - (this.crashAt || 0) > 3000) || (me.home && now - (this.homeAt || 0) > 3000) || (me.crash && !this.crashAt);
+    if (!done) return me;
+    let best = null;
+    for (const c of this.cars.values()) if (c !== me && !c.crash && !c.home && (!best || c.rz > best.rz)) best = c;
+    return best || me || [...this.cars.values()][0];
+  }
+
   _camera(dt, L) {
     const g = this.game, cam = g.camera;
-    const c = this.me || [...this.cars.values()][0];
+    const c = this._focus();
     if (!c) return;
+    if (c !== this.camOn) { this.camOn = c; if (this.camPos && c !== this.me) this.camPos.lerp(new THREE.Vector3(c.rx, 4, c.rz - 10), 0.7); }
     const yaw = c.crash ? c.ryaw + c.crash.t * 0.4 : c.ryaw;
     const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const base = new THREE.Vector3(c.rx, 0, c.rz);
@@ -503,13 +585,19 @@ export class Race {
     let html;
     if (me && t < myHold + 0.01 && !me.crash) {
       const place = me.grid + 1;
-      const head = place === 1 ? '🥇 You won the round — you leave first!' : `You came #${place} in the round — the leader gets a ${myHold.toFixed(1)} s head start on you`;
+      const drunkMode = g.snap?.mode === 'race';
+      const head = drunkMode
+        ? (place === 1 ? '🥇 Pole position, you go first!' : `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader`)
+        : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
       html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — watch the traffic. Crash and you die.</div>`;
     } else {
       const list = [...this.cars.values()].sort((a, b) => b.rz - a.rz);
       const place = me ? list.indexOf(me) + 1 : 0;
       const prog = me ? Math.max(0, Math.min(1, me.rz / LEN)) : 0;
-      const status = !me ? 'Spectating' : me.crash ? '💀 Wrecked' : me.home ? '🏠 Home safe' : `P${place}/${list.length} • ${Math.round(Math.abs(me.sp) * 3.6)} km/h`;
+      const watch = this.camOn && this.camOn !== me ? ` • 👀 ${escapeHtml(g.playerName(this.camOn.pid))}` : '';
+      const left = this.maxS - t;
+      const clock = me && !me.crash && !me.home && !me.dnf && left < 15 && left > 0 ? ` <span class="warn">⏰ ${Math.ceil(left)} s left</span>` : '';
+      const status = (!me ? 'Spectating' : me.crash ? '💀 Wrecked' : me.home ? '🏠 Home safe' : me.dnf ? "🚧 Time's up" : `P${place}/${list.length} • ${Math.round(Math.abs(me.sp) * 3.6)} km/h`) + watch + clock;
       const dots = list.map((c) => `<i style="left:${Math.max(0, Math.min(100, (c.rz / LEN) * 100))}%;background:${g.playerColor(c.pid)}" class="${c.crash ? 'dead' : ''}"></i>`).join('');
       html = `<div class="row"><b>${me && me.time != null ? me.time.toFixed(1) + ' s 🏁' : t < myHold + 1 ? 'GO!' : t.toFixed(1) + ' s'}</b> <span>${status}</span></div><div class="track"><div class="fill" style="width:${prog * 100}%"></div>${dots}<em>🏠</em></div>`;
     }
