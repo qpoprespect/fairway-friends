@@ -24,7 +24,7 @@ const { chromium } = require('playwright');
     const g = window.__app.game;
     const roadX = (z) => 35 * Math.sin(z / 95) + 14 * Math.sin(z / 41 + 1.3);
     g._auto = setInterval(() => {
-      const me = g.race.me; if (!me) return;
+      const me = g.race?.me; if (!me) return;
       const lanes = [-2.5, 2.5];
       const clearOf = (lane) => {
         let clear = 99;
