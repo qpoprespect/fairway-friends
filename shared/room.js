@@ -113,7 +113,7 @@ export class Room {
       if (next) this.hostId = next.id;
     }
     this.sendLobby();
-    if (this.match && this.state === 'playing') {
+    if (this.match && (this.state === 'playing' || this.state === 'holeEnd')) {
       this.broadcast({ t: 'chat', system: true, text: `${p.name} ${connected ? 'reconnected' : 'disconnected'}` });
       if (connected) this.send(id, { t: 'match', match: this.matchSnapshot(), event: { type: 'resync' } });
       if (!connected && this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
@@ -354,7 +354,8 @@ export class Room {
     }
     if (!next) next = connected.find((pid) => m.balls[pid].strokes === 0 && !m.balls[pid].pos);
     if (!next && m.roam) {
-      next = m.ready.find((pid) => connected.includes(pid));
+      // (someone whose tee shot timed out is still on the tee with a stroke on the card: they're 'at their ball')
+      next = m.ready.find((pid) => connected.includes(pid)) || connected.find((pid) => !m.balls[pid].pos && !m.balls[pid].done && m.balls[pid].strokes > 0);
       if (!next) {
         m.turn = null; m.turnEndsAt = null;
         this._sendMatch({ type: 'roam' });
