@@ -12,7 +12,7 @@ const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
 
-export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: false };
+export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true };
 
 let idCounter = 1;
 
@@ -545,12 +545,14 @@ export function sanitizeName(n) {
 
 export function cleanSettings(s) {
   const out = { ...DEFAULT_SETTINGS };
-  if (['friends', 'quick', 'tournament', 'practice', 'mini'].includes(s.mode)) out.mode = s.mode;
+  // only two ways to play: Beer Golf (golf courses, a beer every hole) and Mini Golf
   if (COURSE_MAP[s.courseId]) out.courseId = s.courseId;
+  out.mode = s.mode === 'mini' || out.courseId === 'mini' ? 'mini' : 'friends';
+  if (out.mode === 'mini') out.courseId = 'mini';
   if (['short', 'front', 'full'].includes(s.holes)) out.holes = s.holes;
   if ([0, 30, 45, 60, 90].includes(+s.shotClock)) out.shotClock = +s.shotClock;
   if (typeof s.startHole === 'number') out.startHole = s.startHole;
-  out.beer = s.beer === true;
+  out.beer = out.mode !== 'mini';
   return out;
 }
 

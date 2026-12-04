@@ -85,19 +85,20 @@ export class UI {
     // play modes
     $('mode-beer').onclick = () => this.modal('🍺 Beer Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
       ['Host for Friends', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
-      ['Play Solo', () => this.pickCourse({ title: 'Beer Golf', subtitle: 'Pick a course. A beer after every hole.', cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
+      ['Play Solo', () => this.pickCourse({ title: 'Beer Golf', subtitle: 'Pick a course. A beer after every hole.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
       ['Cancel', null, 'ghost'],
     ]);
-    $('mode-friends').onclick = () => this.show('scr-friends');
-    $('mode-tournament').onclick = () => this.show('scr-tournament');
-    $('mode-practice').onclick = () => this.pickCourse({ title: 'Practice Range', subtitle: 'Play solo, no shot clock. R resets your ball, N skips the hole.', startHole: true, mini: true, cta: 'Start Practice', onPick: (courseId, holes, startHole) => app.startLocal({ mode: 'practice', courseId, holes, startHole }) });
     $('mode-mini').onclick = () => this.modal('Mini Golf', '<p>Crazy Putt Park: 9 holes of windmills, spinners, bumpers and portals.</p>', [
       ['Play Solo', () => app.startLocal({ mode: 'mini', courseId: 'mini', holes: 'front' }), 'primary'],
       ['Host for Friends', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
       ['Cancel', null, 'ghost'],
     ]);
     // friends
-    $('btn-create').onclick = () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front' });
+    $('btn-create').onclick = () => this.modal('Host a Lobby', '<p>What are we playing?</p>', [
+      ['🍺 Beer Golf', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
+      ['🎡 Mini Golf', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
+      ['Cancel', null, 'ghost'],
+    ]);
     const joinInput = $('join-code');
     joinInput.addEventListener('input', () => { joinInput.value = joinInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); });
     joinInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-join').click(); });
@@ -106,9 +107,6 @@ export class UI {
       if (code.length < 4) { this.toast('Enter the 5-letter room code from your friend', 'error'); return; }
       app.joinLobby(code);
     };
-    // tournament
-    $('tour-solo').onclick = () => app.startLocal({ mode: 'tournament', holes: $('tour-len').value });
-    $('tour-host').onclick = () => app.createLobby({ mode: 'tournament', holes: $('tour-len').value, courseId: 'country' });
     // lobby
     $('lobby-copy').onclick = () => this._copy(app.lobby?.code || '');
     $('lobby-link').onclick = () => this._copy(`${location.origin}/?join=${app.lobby?.code || ''}`);
@@ -118,9 +116,9 @@ export class UI {
       if (!this.isHost()) return;
       this.pickCourse({ title: 'Choose a Course', mini: true, cta: 'Select', holesValue: app.lobby.settings.holes, onPick: (courseId, holes) => { app.net.send({ t: 'settings', settings: { courseId, holes, mode: courseId === 'mini' ? 'mini' : app.lobby.settings.mode === 'mini' ? 'friends' : app.lobby.settings.mode } }); this.show('scr-lobby', false); this.stack.pop(); } });
     };
-    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock', 'lobby-beer']) {
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) {
       $(id).onchange = () => {
-        const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value, beer: $('lobby-beer').value === '1' };
+        const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value };
         if (s.mode === 'mini') s.courseId = 'mini';
         else if (app.lobby.settings.courseId === 'mini') s.courseId = 'country';
         app.net.send({ t: 'settings', settings: s });
@@ -208,7 +206,7 @@ export class UI {
     const app = this.app;
     const host = room.hostId === app.net.playerId;
     $('lobby-code').textContent = room.code;
-    $('lobby-title').textContent = room.settings.beer ? '🍺 Beer Golf Lobby' : 'Private Lobby';
+    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : '🍺 Beer Golf Lobby';
     $('lobby-sub').textContent = room.isPublic ? 'Matching you with other golfers… the match starts automatically once 2+ players are in.' : 'Share the room code with friends so they can join from the main menu, or send the invite link.';
     const slots = [];
     for (let i = 0; i < room.maxPlayers; i++) {
@@ -229,11 +227,10 @@ export class UI {
       ? `<div class="course-art mini" style="background:linear-gradient(90deg,#2b86e3,#3c78c9,#f6dcb8,#5fba3e,#050a1f)"><span class="course-icon">🏆</span></div><div><b>Tour Championship</b><br><small>All 5 golf courses</small></div>`
       : `<div class="course-art mini" style="background:${COURSE_ART[c.id]}"><span class="course-icon">${COURSE_ICON[c.id]}</span></div><div><b>${c.name}</b><br><small>${c.subtitle}${host ? ' • click to change' : ''}</small></div>`;
     $('lobby-course').classList.toggle('clickable', host && s.mode !== 'tournament');
-    $('lobby-mode').value = s.mode === 'quick' ? 'friends' : s.mode;
+    $('lobby-mode').value = s.mode === 'mini' ? 'mini' : 'friends';
     $('lobby-holes').value = s.holes;
     $('lobby-clock').value = String(s.shotClock);
-    $('lobby-beer').value = s.beer ? '1' : '0';
-    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock', 'lobby-beer']) $(id).disabled = !host;
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) $(id).disabled = !host;
     $('lobby-holes-label').textContent = s.mode === 'tournament' ? 'Holes per course' : 'Length';
     $('lobby-holes').querySelectorAll('option').forEach((o) => {
       o.textContent = s.mode === 'tournament' ? { short: '1 per course (5)', front: '2 per course (10)', full: '3 per course (15)' }[o.value] : { short: 'Quick – 3 holes', front: `Standard – ${c.kind === 'mini' ? 9 : 6} holes`, full: `Full – ${c.holes.length} holes` }[o.value];

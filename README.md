@@ -3,7 +3,7 @@
 A 3D multiplayer golf game for the browser. Create a private lobby, send the room code to friends, and play turn by turn with 2–8 players on five themed golf courses and a mini golf park.
 
 - **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
-- **Modes:** Beer Golf (everyone drinks after each hole and gets wobblier), Play With Friends (private room code), Tournament (holes from every course), Practice (solo, no clock, reset/skip) and Mini Golf. Beer Golf can also be switched on in any friends lobby.
+- **Modes:** just two. **Beer Golf** on the real courses: a beer after every hole, the beer button, walking and golf carts, the cart girl, and the race home. **Mini Golf** at Crazy Putt Park. Both can be played solo or in a private lobby with friends.
 - **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties. Live leaderboard, scorecard and hole-out celebrations.
 - **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
 - **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
@@ -65,7 +65,7 @@ Choose one of these options:
 ### In the game
 1. **Play → Play With Friends → Create Lobby.** You get a 5-character room code. Use **Copy code** or **Copy invite link**.
 2. Friends choose **Join Lobby** and type the code, or simply open the invite link.
-3. The host picks the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
+3. The host picks Beer Golf or Mini Golf, the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
 4. Everyone tees off in order. After that, on golf holes, nobody gets teleported: you **walk to your ball or hop in a golf cart with the boys**, and whoever gets to their ball first hits first. If someone never walks over, they're moved to their ball after 90 seconds. In mini golf, the player farthest from the hole plays next. Everyone sees every golfer, cart, shot and score in real time.
 5. After the last hole, everyone **races home** in the carts at night through the neighbourhood. Your place in the round sets your head start: the winner leaves first and each place after waits 1.5 s longer. Dodge the traffic, parked cars, houses and trees, because a crash at speed kills you. The steering wanders the more you've had to drink.
 
@@ -91,10 +91,9 @@ Choose one of these options:
 | Golf cart | **F** near a cart to drive it or ride shotgun, **F** again to hop out. **W / S** gas and brake, **A / D** steer |
 | Shotgun a beer | **B**, or the beer button |
 | Rizz the cart girl | **F** when you're next to her cart |
-| Skip the walk (solo / practice) | **T** |
+| Skip the walk (solo) | **T** |
 | Race home | **W** gas, **S** brake, **A / D** steer |
 | Pause / menu | **Esc** |
-| Practice only | **R** resets your ball to the tee, **N** skips to the next hole |
 
 Tips: the power meter is marked in meters for the selected club, and the yellow ⚑ line is the power that carries to the pin. Each club button shows that club's full carry from your current spot. The dotted guide shows the flight of a perfectly struck shot, with no wind. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
 
@@ -122,7 +121,7 @@ tools/              Automated tests (see below)
 
 - **Networking:** all match state lives in the server's `Room`. When it's your turn, your browser runs the shared physics, streams the ball path to everyone (30 frames per second) and reports the final resting position. The server then applies strokes, penalties, turn order, the shot clock and the scoring.
 - **Disconnects:** if a player's connection drops mid-match, the game reconnects them automatically with their session token. A player who is away is skipped and has 2 minutes to return before being removed.
-- **Offline modes:** Practice, solo Mini Golf and solo Tournament run the same `Room` code in the browser, so they don't need the server's WebSocket.
+- **Offline modes:** solo Beer Golf and solo Mini Golf run the same `Room` code in the browser, so they don't need the server's WebSocket.
 - **Saved data:** your profile, XP, unlocks and settings are stored in your browser's localStorage.
 
 ## Tests
