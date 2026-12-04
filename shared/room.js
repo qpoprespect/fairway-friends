@@ -3,8 +3,8 @@
 import { COURSE_MAP, buildSchedule, maxStrokesFor, GOLF_COURSE_IDS } from './courses.js';
 
 export const MAX_PLAYERS = 8;
-const HOLE_INTRO_MS = 4200;
-const HOLE_END_MS = 7000;
+const HOLE_INTRO_MS = 3200;
+const HOLE_END_MS = 3800;
 const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
 const RACE_COUNTDOWN_MS = 5500;
@@ -167,9 +167,21 @@ export class Room {
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
       case 'act': { // beer button: drink / throw up / black out
-        if (!['drink', 'puke', 'dead', 'wake', 'rizz'].includes(msg.act)) return;
-        this.broadcast({ t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) }, id);
+        if (!['drink', 'puke', 'dead', 'wake', 'rizz', 'tip', 'knock'].includes(msg.act)) return;
         const m = this.match;
+        const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
+        if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + 1; out.n = m.beers[id]; }
+        if (msg.act === 'tip' || msg.act === 'knock') {
+          // ramming: target is a cart id or a golfer id; dir is the push direction
+          out.target = msg.act === 'tip' ? +msg.target : String(msg.target || '').slice(0, 40);
+          out.dir = +msg.dir || 0;
+          if (msg.act === 'tip' && m) {
+            (m.tipped ||= {})[out.target] = this.now();
+            const c = m.carts[out.target];
+            if (c) { c.driver = null; c.pass = null; }
+          }
+          this.broadcast(out); // everyone, including the rammer, so it plays the same everywhere
+        } else this.broadcast(out, id);
         if (msg.act === 'dead' && m && this.state === 'playing') {
           const b = m.balls[id];
           this.broadcast({ t: 'chat', system: true, text: `💀 ${this.players.get(id)?.name || 'Someone'} drank too much and blacked out${b && !b.done ? ' (+2 strokes)' : ''}` });
@@ -196,6 +208,7 @@ export class Room {
         const cid = +msg.id;
         if (!(cid >= 0 && cid < 8)) return;
         const cur = m.carts[cid] || { driver: null, pass: null };
+        if (m.tipped?.[cid] && this.now() - m.tipped[cid] < 4000) return; // tipped over: nobody's getting in yet
         // seats: you can only take an empty seat or leave your own
         const seat = (want, have) => (want === id && !have ? id : want == null && have === id ? null : have);
         const next = { id: cid, x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, driver: seat(msg.driver ?? null, cur.driver), pass: seat(msg.pass ?? null, cur.pass) };
@@ -256,6 +269,7 @@ export class Room {
       order,
       balls: {},
       scores: Object.fromEntries(order.map((pid) => [pid, schedule.map(() => null)])),
+      beers: {},
       turn: null,
       turnEndsAt: null,
       wind: { x: 0, z: 0 },
@@ -322,7 +336,14 @@ export class Room {
     if (connected.length === 0) { m.turn = null; m.turnEndsAt = null; return; } // wait for reconnects
     // Everyone tees off in honor order; afterwards farthest from the hole plays
     // (or, on golf holes, whoever got to their ball first).
-    let next = connected.find((pid) => m.balls[pid].strokes === 0 && !m.balls[pid].pos);
+    let next = null;
+    if (m.rehit) {
+      // a penalty: same player re-hits straight away from where they played
+      const r = m.rehit;
+      m.rehit = null;
+      if (connected.includes(r) && !m.balls[r].done) { next = r; m.ready = m.ready.filter((pid) => pid !== r); }
+    }
+    if (!next) next = connected.find((pid) => m.balls[pid].strokes === 0 && !m.balls[pid].pos);
     if (!next && m.roam) {
       next = m.ready.find((pid) => connected.includes(pid));
       if (!next) {
@@ -374,7 +395,8 @@ export class Room {
       if (f.penalty === 'water' || f.penalty === 'ob') {
         penalty = f.penalty;
         b.strokes += 1; // stroke-and-distance penalty
-        // ball returns to where it was played from
+        // ball returns to where it was played from, and they hit again right away
+        m.rehit = id;
       } else if (f.holed) {
         b.holed = true; b.done = true;
         b.lastPos = b.pos;
@@ -387,7 +409,7 @@ export class Room {
       }
       this._checkMax(id);
       m.ready = m.ready.filter((pid) => pid !== id);
-      if (m.roam && !b.done) {
+      if (m.roam && !b.done && !penalty) {
         // if they never walk to the ball, bring them to it after a while
         const strokes = b.strokes;
         this._timeout(() => {
@@ -495,7 +517,10 @@ export class Room {
         total += s; par += COURSE_MAP[courseId].holes[hole].par; played++;
       });
       const p = this.players.get(pid) || m.names[pid];
-      return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total, toPar: total - par, played, scores: sc };
+      // Beer Mulligans: every 5 beers slammed takes a stroke off (max 3)
+      const beers = m.beers?.[pid] || 0, mulligans = mulligansFor(beers);
+      total -= mulligans;
+      return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total, toPar: total - par, played, scores: sc, beers, mulligans };
     });
     rows.sort((a, b) => b.played - a.played || a.total - b.total);
     let rank = 0, prev = null;
@@ -512,6 +537,7 @@ export class Room {
       order: m.order,
       balls: m.balls,
       scores: m.scores,
+      beers: m.beers || {},
       turn: m.turn,
       turnEndsAt: m.turnEndsAt,
       wind: m.wind,
@@ -542,6 +568,8 @@ export function sanitizeName(n) {
   const s = String(n || '').replace(/[<>&"'`]/g, '').trim().slice(0, 16);
   return s || 'Golfer';
 }
+
+export const mulligansFor = (beers) => Math.min(3, Math.floor((beers || 0) / 5));
 
 export function cleanSettings(s) {
   const out = { ...DEFAULT_SETTINGS };

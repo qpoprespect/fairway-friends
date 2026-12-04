@@ -40,6 +40,8 @@ const BOT = async (page) => page.evaluate(async () => {
   await A.click('#scr-title [data-goto="scr-friends"]');
   await A.waitForTimeout(500);
   await A.click('#btn-create');
+  await A.waitForTimeout(400);
+  await A.click('#modal .modal-buttons button >> nth=0');
   await A.waitForTimeout(1500);
   const code = (await A.textContent('#lobby-code')).trim();
   console.log('room code', code);

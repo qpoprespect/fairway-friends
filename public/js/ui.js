@@ -363,7 +363,7 @@ export class UI {
     $('res-sub').textContent = `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
       <span class="rk">${medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
-      <span class="nm">${escapeHtml(r.name)}</span><span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`).join('');
+      <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span><span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>+${v}</b></div>`).join('')}</div>

@@ -95,16 +95,18 @@ export class Roam {
       const yaw = Math.atan2(f.tee.x - x, f.tee.z - z);
       this.pos[pid] = { x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, rsp: 0 };
     });
-    // one cart for every two golfers, parked on the other side of the tee
-    const n = Math.max(1, Math.ceil(order.length / 2));
-    for (let i = 0; i < n; i++) {
+    // everyone gets their own cart in their colour, parked in a row on the other side of the tee
+    order.forEach((pid, i) => {
+      if (i >= 8) return;
       const lat = 5 + i * 2.4, back = 1 + i * 0.5;
       const x = f.tee.x - t.dx * back + t.nx * lat, z = f.tee.z - t.dz * back + t.nz * lat;
       const yaw = Math.atan2(t.dx, t.dz);
-      const mesh = buildCart('#f4f4ee', ['#2e7d32', '#1565c0', '#c62828', '#6a1b9a'][i % 4]);
+      const mesh = buildCart(this.game.playerColor(pid), '#ffffff');
       this.game.scene.add(mesh);
-      this.carts.push({ id: i, x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, driver: null, pass: null, mesh, roll: 0 });
-    }
+      this.carts.push({ id: i, owner: pid, x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, driver: null, pass: null, mesh, roll: 0, tip: null });
+    });
+    this.knocked = {};
+    this._buildBeacon();
     // resync: positions and carts from the server
     for (const [pid, p] of Object.entries(this.snap.pos || {})) if (this.pos[pid]) Object.assign(this.pos[pid], { x: p.x, z: p.z, yaw: p.yaw, rx: p.x, rz: p.z, ryaw: p.yaw });
     for (const c of Object.values(this.snap.carts || {})) this.onCart(c, true);
@@ -114,8 +116,75 @@ export class Roam {
   dispose() {
     for (const c of this.carts) { c.mesh.parent?.remove(c.mesh); c.mesh.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.carts = [];
+    if (this.beacon) { this.beacon.parent?.remove(this.beacon); this.beacon = null; }
+    if (this.bridges) { this.bridges.parent?.remove(this.bridges); this.bridges.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.bridges = null; }
     if (this.girl) { this.girl.cart.parent?.remove(this.girl.cart); this.girl.ch.dispose(); this.girl = null; }
   }
+
+  // ---------------------------------------------------------------- where's my ball?
+  _buildBeacon() {
+    const col = this.game.playerColor(this.myId);
+    const g = new THREE.Group();
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 30, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+    beam.position.y = 15;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+    const tag = makeTextSprite('⛳ YOUR BALL', { color: '#fff', border: col, size: 40, scale: 0.05 });
+    tag.position.y = 3.2;
+    g.add(beam, ring, tag);
+    g.visible = false;
+    g.userData.ring = ring; g.userData.tag = tag;
+    this.game.scene.add(g);
+    this.beacon = g;
+  }
+
+  // ---------------------------------------------------------------- ramming
+  /** tip / knock events (sent to everyone, including whoever did the ramming) */
+  onAct(m) {
+    const g = this.game, now = performance.now();
+    if (m.act === 'tip') {
+      const c = this.carts.find((q) => q.id === m.target);
+      if (!c) return;
+      const sideSign = Math.sin(m.dir - c.ryaw) >= 0 ? -1 : 1;
+      c.tip = { t0: now, side: sideSign };
+      c.sp = 0; c.x = c.rx; c.z = c.rz; c.yaw = c.ryaw;
+      for (const seat of ['driver', 'pass']) {
+        const pid = c[seat];
+        if (!pid) continue;
+        c[seat] = null;
+        const p = this.pos[pid];
+        if (p) {
+          const off = (seat === 'driver' ? 1 : -1) * 1.6 * -sideSign;
+          const cy = Math.cos(c.ryaw), sy = Math.sin(c.ryaw);
+          p.x = p.rx = c.rx + off * cy; p.z = p.rz = c.rz - off * sy; p.sp = 0;
+        }
+        this._knock(pid, m.dir, 0.8);
+        if (pid === this.myId) this._sendMove(true);
+      }
+      if (m.playerId === this.myId) g.flash('💥 Tipped them over!', 'good');
+      g.particles.emit(new THREE.Vector3(c.rx, f0(this.field, c.rx, c.rz) + 0.6, c.rz), 30, { speed: 3, up: 2, colors: ['#8a7a5a', '#6bbf4a', '#cccccc'], life: 1, spread: 2 });
+      g.app.audio.splash?.();
+      g.shake = Math.max(g.shake, 0.3);
+    } else if (m.act === 'knock') {
+      this._knock(m.target, m.dir, 2.4);
+      if (m.playerId === this.myId) g.flash('🚗💨 Ran them over!', 'good');
+      if (m.target === this.myId) g.flash(`${g.playerName(m.playerId)} ran you over 😵`, 'bad');
+    }
+  }
+
+  _knock(pid, dir, push) {
+    const p = this.pos[pid];
+    this.knocked[pid] = performance.now() + 2600;
+    const ch = this.game.chars.get(pid);
+    if (ch) ch.blackout();
+    if (p && pid === this.myId) {
+      const nx = p.x + Math.sin(dir) * push, nz = p.z + Math.cos(dir) * push;
+      if (this._walkable(nx, nz)) { p.x = p.rx = nx; p.z = p.rz = nz; }
+      p.yaw = p.ryaw = dir + Math.PI;
+      this._sendMove(true);
+    }
+  }
+  isKnocked(pid) { return (this.knocked?.[pid] || 0) > performance.now(); }
 
   // ---------------------------------------------------------------- the beer cart girl
   _buildGirl() {
@@ -129,6 +198,7 @@ export class Roam {
     ch.root.add(tag);
     this.game.scene.add(cart, ch.root);
     this.girl = { cart, ch, x: 0, z: 0, yaw: 0, sp: 0 };
+    this._buildBridges();
     this._girlPose(this.game.net.serverNow() / 1000);
   }
 
@@ -144,12 +214,90 @@ export class Roam {
     const e = k * k * (3 - 2 * k);
     const s = (a + (b - a) * e) * f.length;
     const p = f.pointAt(s);
-    const lat = 15;
+    const lat = this._girlLat(s);
     const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
     const fwd = b >= a ? 1 : -1;
     g.sp = u < WAIT ? 0 : 1;
     g.x = x; g.z = z;
     g.yaw = Math.atan2(p.dx * fwd, p.dz * fwd);
+  }
+
+  /** Cart path offset from the fairway centre at distance s: the nearest side that's dry land, smoothed. */
+  _girlLat(s) {
+    const f = this.field;
+    if (!this._girlPath || this._girlPath.f !== f) {
+      const step = 2, n = Math.ceil(f.length / step) + 1;
+      const raw = new Float32Array(n);
+      const b = f.bounds;
+      const dry = (x, z) => x > b.minX + 3 && x < b.maxX - 3 && z > b.minZ + 3 && z < b.maxZ - 3 &&
+        [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5]].every(([dx, dz]) => { const su = f.surface(x + dx, z + dz); return su !== 'water' && su !== 'sand' && su !== 'green'; });
+      const offs = [15, 18, 12, 22, 26, 9, 30, 34];
+      // pick the side of the hole with the most dry cart path, and stay on it
+      let best = 1, bestDry = -1;
+      for (const sg of [1, -1]) {
+        let d = 0;
+        for (let i = 0; i < n; i += 2) { const p = f.pointAt(i * step); if (offs.some((o) => dry(p.x + p.nx * sg * o, p.z + p.nz * sg * o))) d++; }
+        if (d > bestDry) { bestDry = d; best = sg; }
+      }
+      let prev = 15 * best;
+      for (let i = 0; i < n; i++) {
+        const p = f.pointAt(i * step);
+        // dry spot on our side, nearest to where she is (creeks that cross the hole get a bridge)
+        const c = offs.map((o) => o * best).sort((a, b2) => Math.abs(a - prev) - Math.abs(b2 - prev)).find((o) => dry(p.x + p.nx * o, p.z + p.nz * o));
+        raw[i] = prev = c ?? prev;
+      }
+      // smooth the changes so she swings wide around ponds and bunkers
+      let sm = raw;
+      for (const R of [8, 8]) {
+        const out = new Float32Array(n);
+        for (let i = 0; i < n; i++) { let t = 0, w = 0; for (let k = -R; k <= R; k++) { const jj = Math.min(n - 1, Math.max(0, i + k)); const wt = R + 1 - Math.abs(k); t += sm[jj] * wt; w += wt; } out[i] = t / w; }
+        // smoothing must never pull her into the water: keep whichever is farther out
+        for (let i = 0; i < n; i++) { const p = f.pointAt(i * step); if (!dry(p.x + p.nx * out[i], p.z + p.nz * out[i])) out[i] = Math.abs(raw[i]) > Math.abs(out[i]) ? raw[i] : out[i]; }
+        sm = out;
+      }
+      this._girlPath = { f, step, sm };
+    }
+    const { step, sm } = this._girlPath;
+    const u = Math.max(0, Math.min(sm.length - 1.001, s / step)), i = Math.floor(u), k = u - i;
+    return sm[i] + (sm[i + 1] - sm[i]) * k;
+  }
+
+  /** Ground height for the cart path: on a bridge where it crosses water. */
+  _pathY(x, z) {
+    const f = this.field, h = f.height(x, z);
+    return f.surface(x, z) === 'water' ? Math.max(h, f.waterLevelAt(x, z) + 0.35) : h;
+  }
+
+  /** Wooden bridges wherever her route crosses water. */
+  _buildBridges() {
+    const f = this.field, g = new THREE.Group();
+    const plank = new THREE.MeshStandardMaterial({ color: '#8a6238', roughness: 0.85 }), rail = new THREE.MeshStandardMaterial({ color: '#5e4127', roughness: 0.9 });
+    const lo = 0.2 * f.length, hi = 0.9 * f.length;
+    let run = null;
+    const flush = () => {
+      if (!run) return;
+      const a = run[0], b = run[run.length - 1];
+      const ext = 3, len = Math.hypot(b.x - a.x, b.z - a.z) + ext * 2;
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z) || a.yaw;
+      const mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2;
+      const y = Math.max(...run.map((p) => this._pathY(p.x, p.z))) - 0.02;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.18, len), plank);
+      deck.position.set(mx, y - 0.09, mz); deck.rotation.y = yaw; deck.castShadow = deck.receiveShadow = true; g.add(deck);
+      for (const sd of [-1.35, 1.35]) {
+        const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, len), rail);
+        r.position.set(mx + Math.cos(yaw) * sd, y + 0.25, mz - Math.sin(yaw) * sd); r.rotation.y = yaw; g.add(r);
+      }
+      run = null;
+    };
+    for (let s = lo; s <= hi; s += 1) {
+      const p = f.pointAt(s), lat = this._girlLat(s);
+      const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
+      if (f.surface(x, z) === 'water') (run ||= []).push({ x, z, yaw: Math.atan2(p.dx, p.dz) });
+      else flush();
+    }
+    flush();
+    this.game.scene.add(g);
+    this.bridges = g;
   }
 
   nearGirl(x, z) { return this.girl && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
@@ -165,7 +313,12 @@ export class Roam {
     if (g.turn === pid && !sb.done && g.turnShotDone !== pid) return false;
     return true;
   }
-  meRoaming() { return !this.game.finished && this.roaming(this.myId) && !this.game.paused; }
+  /** Everyone has teed off (until then, we all watch the tee shots). */
+  teeDone() {
+    const s = this.snap;
+    return !!s && s.order.every((pid) => { const b = s.balls[pid]; return !b || b.done || b.pos || (b.strokes > 0 && s.turn !== pid); });
+  }
+  meRoaming() { return !this.game.finished && this.roaming(this.myId) && !this.game.paused && this.teeDone(); }
 
   /** Called while a golfer addresses their ball: that's where they'll start walking from. */
   noteAt(pid, x, z, yaw) {
@@ -197,6 +350,7 @@ export class Roam {
     const iDrove = c.driver === this.myId;
     c.driver = m.driver || null;
     c.pass = m.pass || null;
+    if (c.tip) { c.driver = null; c.pass = null; } // a late update can't put anyone back in a tipped cart
     if (c.driver !== this.myId || snap) {
       if (!iDrove || snap) { c.x = m.x; c.z = m.z; c.yaw = m.yaw; c.sp = m.sp || 0; }
       if (snap) { c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw; }
@@ -210,7 +364,7 @@ export class Roam {
   // ---------------------------------------------------------------- input
   /** F: get in / out of a cart, or chat up the cart girl. Returns true if handled. */
   interact() {
-    if (!this.meRoaming() || this.game.beer?.dead) return false;
+    if (!this.meRoaming() || this.game.beer?.dead || this.isKnocked(this.myId)) return false;
     const me = this.pos[this.myId];
     const mine = this.cartOf(this.myId);
     if (mine) { this._exitCart(mine); return true; }
@@ -218,7 +372,7 @@ export class Roam {
     let best = null, bd = 3.4;
     for (const c of this.carts) {
       const d = Math.hypot(c.rx - me.x, c.rz - me.z);
-      if (d < bd && (!c.driver || !c.pass)) { bd = d; best = c; }
+      if (d < bd && !c.tip && (!c.driver || !c.pass)) { bd = d; best = c; }
     }
     if (!best) return false;
     if (!best.driver) { best.driver = this.myId; best.x = best.rx; best.z = best.rz; best.yaw = best.ryaw; }
@@ -275,12 +429,13 @@ export class Roam {
     if (this.girl) {
       this._girlPose(g.net.serverNow() / 1000);
       const gl = this.girl;
-      gl.cart.position.set(gl.x, f.height(gl.x, gl.z), gl.z);
+      gl.cart.position.set(gl.x, this._pathY(gl.x, gl.z), gl.z);
       this._tilt(gl.cart, gl.x, gl.z, gl.yaw);
       const [sx, sz] = SEATS.driver;
       const cy = Math.cos(gl.yaw), sy = Math.sin(gl.yaw);
       const wx = gl.x + sz * sy + sx * cy, wz = gl.z + sz * cy - sx * sy;
       gl.ch.root.position.set(wx, gl.cart.position.y + SEAT_Y + 0.05 - 0.97, wz);
+      if (gl.cart.position.y > f.height(gl.x, gl.z) + 0.05) gl.cart.rotation.set(0, gl.yaw, 0);
       gl.ch.root.rotation.y = gl.yaw;
       gl.ch.update(dt);
       for (const w of gl.cart.userData.wheels) w.rotation.x += gl.sp * dt * 18;
@@ -306,10 +461,11 @@ export class Roam {
         c.yaw += steer * Math.min(1.6, Math.abs(c.sp) * 0.22) * Math.sign(c.sp || 1) * dt;
         const nx = c.x + Math.sin(c.yaw) * c.sp * dt, nz = c.z + Math.cos(c.yaw) * c.sp * dt;
         if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
+        this._ram(c, now);
         c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
         me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
         if (now - (c._sent || 0) > 100) { c._sent = now; this._sendCart(c); }
-      } else if (!mine && !busy) {
+      } else if (!mine && !busy && !this.isKnocked(this.myId)) {
         // walk
         const sprint = keys.ShiftLeft || keys.ShiftRight;
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
@@ -318,7 +474,7 @@ export class Roam {
         const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
         const nx = me.x + dx * dt, nz = me.z + dz * dt;
-        if (this._walkable(nx, nz)) { me.x = nx; me.z = nz; } else me.sp = 0;
+        if (this._walkable(nx, nz) && !this._inCart(nx, nz)) { me.x = nx; me.z = nz; } else me.sp = 0;
       } else if (!mine) me.sp = 0;
       me.rx = me.x; me.rz = me.z; me.ryaw = me.yaw; me.rsp = me.sp;
       if (!mine || mine.driver === this.myId) this._sendMove();
@@ -350,6 +506,14 @@ export class Roam {
       }
       c.mesh.position.set(c.rx, f.height(c.rx, c.rz), c.rz);
       this._tilt(c.mesh, c.rx, c.rz, c.ryaw);
+      if (c.tip) {
+        const age = (now - c.tip.t0) / 1000;
+        const k = age < 0.35 ? age / 0.35 : age < 3.4 ? 1 : Math.max(0, 1 - (age - 3.4) / 0.5);
+        const e = k * k * (3 - 2 * k);
+        c.mesh.rotation.z += c.tip.side * (Math.PI / 2) * e;
+        c.mesh.position.y += 0.62 * Math.sin((Math.PI / 2) * e) + (age < 0.35 ? Math.sin((age / 0.35) * Math.PI) * 0.4 : 0);
+        if (age > 3.9) c.tip = null;
+      }
       for (const w of c.mesh.userData.wheels) w.rotation.x += (c.sp || 0) * dt * 4.3;
       // riders follow their cart
       for (const seat of ['driver', 'pass']) {
@@ -360,7 +524,56 @@ export class Roam {
         p.rx = p.x = w.x; p.rz = p.z = w.z; p.ryaw = p.yaw = c.ryaw;
       }
     }
+    // the beacon over my ball
+    if (this.beacon) {
+      const sb = this.snap.balls[this.myId];
+      const show = !!(roam && sb && sb.pos && !sb.done && g.turn !== this.myId);
+      this.beacon.visible = show;
+      if (show) {
+        this.beacon.position.set(sb.pos[0], sb.pos[1], sb.pos[2]);
+        const pulse = 1 + Math.sin(now / 250) * 0.15;
+        this.beacon.userData.ring.scale.set(pulse, pulse, pulse);
+      }
+    }
     this._hud(roam, me, mine);
+  }
+
+  /** Circles along a cart's length, for bumping. */
+  _cartPts(c, x = c.rx, z = c.rz, yaw = c.ryaw) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    return [[x + fx * 0.6, z + fz * 0.6], [x - fx * 0.6, z - fz * 0.6]];
+  }
+  _inCart(x, z) {
+    return this.carts.some((c) => this._cartPts(c).some(([cx, cz]) => Math.hypot(cx - x, cz - z) < 1.05));
+  }
+  /** My cart hitting other carts or golfers: fast enough and they go over. */
+  _ram(c, now) {
+    const mine = this._cartPts(c, c.x, c.z, c.yaw);
+    const fast = Math.abs(c.sp);
+    for (const o of this.carts) {
+      if (o === c) continue;
+      const theirs = this._cartPts(o);
+      const hit = mine.some(([ax, az]) => theirs.some(([bx, bz]) => Math.hypot(ax - bx, az - bz) < 1.5));
+      if (!hit) continue;
+      if (fast > 6 && !o.tip && now - (o._ramT || 0) > 1500) {
+        o._ramT = now;
+        this.game.net.send({ t: 'act', act: 'tip', target: o.id, dir: round(c.yaw) });
+        c.sp *= 0.45;
+      } else {
+        // bump: back off the way we came
+        c.x -= Math.sin(c.yaw) * c.sp * 0.05; c.z -= Math.cos(c.yaw) * c.sp * 0.05;
+        c.sp *= -0.25;
+      }
+    }
+    for (const [pid, p] of Object.entries(this.pos)) {
+      if (pid === this.myId || c.driver !== this.myId || this.cartOf(pid) || !this.roaming(pid)) continue;
+      if (!mine.some(([ax, az]) => Math.hypot(ax - p.rx, az - p.rz) < 1.1)) continue;
+      if (fast > 4 && !this.isKnocked(pid) && now - (p._ramT || 0) > 1500) {
+        p._ramT = now;
+        this.game.net.send({ t: 'act', act: 'knock', target: pid, dir: round(c.yaw) });
+        c.sp *= 0.7;
+      } else if (!this.isKnocked(pid)) { c.sp *= -0.25; }
+    }
   }
 
   _tilt(obj, x, z, yaw) {
@@ -393,8 +606,16 @@ export class Roam {
       if (pid === this.myId) { this.camYaw = p.yaw; this.leaveCart(); this._sendMove(true); }
     }
     const c = this.cartOf(pid);
+    if (this.isKnocked(pid)) {
+      if (ch.state !== 'dead') ch.blackout();
+    } else if (this.knocked?.[pid]) {
+      // get back up (unless they actually blacked out from the beer)
+      delete this.knocked[pid];
+      const passedOut = pid === this.myId ? this.game.beer?.dead : this.game.beer?.deadOf[pid];
+      if (!passedOut && ch.state === 'dead') ch.setState('idle');
+    }
     const special = ['shotgun', 'puke', 'dead', 'drink', 'celebrate', 'sad', 'victory'].includes(ch.state);
-    if (c) {
+    if (c && !this.isKnocked(pid)) {
       const y = f.height(c.rx, c.rz);
       ch.root.position.set(p.rx, y + SEAT_Y + 0.05 - 0.97, p.rz);
       ch.root.rotation.y = c.ryaw;
@@ -432,28 +653,25 @@ export class Roam {
     if (!on) return;
     const s = this.snap, g = this.game;
     const sb = s.balls[this.myId];
-    const lines = [];
-    if (g.beer?.dead) lines.push('💀 Blacked out…');
-    else if (sb && sb.done) lines.push('Holed out — go heckle the boys 🍺');
-    else if (sb && !sb.pos) lines.push('Waiting to tee off');
-    else if ((s.ready || []).includes(this.myId)) lines.push("✅ At your ball — you're in line to hit");
-    else if (sb && sb.pos) {
-      const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
-      lines.push(`🏌️ Get to your ball first to hit first — <b>${Math.round(d)} m</b>`);
-    }
-    const prompts = [];
-    if (cart) prompts.push(cart.driver === this.myId ? '<kbd>W</kbd>/<kbd>S</kbd> drive • <kbd>A</kbd>/<kbd>D</kbd> steer • <kbd>F</kbd> hop out' : 'Riding shotgun • <kbd>F</kbd> hop out');
+    // one short line, plus a prompt only when there's something to press
+    let main;
+    if (g.beer?.dead) main = '💀 Blacked out…';
+    else if (this.isKnocked(this.myId)) main = '😵 Ouch…';
+    else if (sb && sb.done) main = 'Holed out 🍺';
+    else if (sb && !sb.pos) main = 'Waiting to tee off';
+    else if ((s.ready || []).includes(this.myId)) main = "✅ You're up next";
+    else if (sb && sb.pos) main = `⛳ Your ball <b>${Math.round(Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z))} m</b>`;
+    else main = '';
+    let prompt = '';
+    if (cart) prompt = '<kbd>F</kbd> hop out';
+    else if (this.nearGirl(me.x, me.z)) prompt = '<kbd>F</kbd> rizz the cart girl 😏';
     else {
-      prompts.push('<kbd>W</kbd>/<kbd>S</kbd> walk • <kbd>A</kbd>/<kbd>D</kbd> turn • <kbd>Shift</kbd> run');
-      if (this.nearGirl(me.x, me.z)) prompts.push('<kbd>F</kbd> rizz up the cart girl 😏');
-      else {
-        const near = this.carts.find((c) => Math.hypot(c.rx - me.x, c.rz - me.z) < 3.4 && (!c.driver || !c.pass));
-        if (near) prompts.push(`<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : 'drive the cart'}`);
-      }
+      const near = this.carts.find((c) => !c.tip && Math.hypot(c.rx - me.x, c.rz - me.z) < 3.4 && (!c.driver || !c.pass));
+      if (near) prompt = `<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : near.owner === this.myId ? 'get in your cart' : 'take ' + escapeHtml(g.playerName(near.owner)) + "'s cart"}`;
     }
-    if (s.mode === 'practice' || s.order.length === 1) prompts.push('<kbd>T</kbd> skip to ball');
-    const q = (s.ready || []).filter((pid) => pid !== this.myId).map((pid) => escapeHtml(g.playerName(pid)));
-    const html = `<div>${lines.join(' ')}</div><div class="sub">${prompts.join(' • ')}</div>${q.length ? `<div class="sub">At their ball: ${q.join(', ')}</div>` : ''}`;
+    // controls reminder only on the first hole
+    const help = s.holeNum === 0 && !cart ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk • <kbd>Shift</kbd> run' : s.holeNum === 0 && cart && cart.driver === this.myId ? 'Ram someone to tip them over 💥' : '';
+    const html = `<div>${main}</div>${prompt ? `<div class="sub">${prompt}</div>` : ''}${help ? `<div class="sub faint">${help}</div>` : ''}`;
     if (html !== this._lastHud) { this._lastHud = html; el.innerHTML = html; }
   }
 
@@ -489,5 +707,6 @@ export class Roam {
   }
 }
 
+function f0(f, x, z) { return f.height(x, z); }
 function round(v) { return Math.round(v * 100) / 100; }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }

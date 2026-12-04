@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getField } from '/shared/field.js';
 import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES } from '/shared/physics.js';
 import { COURSE_MAP } from '/shared/courses.js';
+import { mulligansFor } from '/shared/room.js';
 import { Character } from './character.js';
 import { Roam } from './roam.js';
 import { Beer } from './beer.js';
@@ -126,7 +127,11 @@ export class Game {
     this.unsubs = [
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
-      net.on('act', (m) => this.beer.onAct(m)),
+      net.on('act', (m) => {
+        if (m.act === 'tip' || m.act === 'knock') { this.roam.onAct(m); return; }
+        if (m.act === 'drink' && this.snap && m.n) { (this.snap.beers ||= {})[m.playerId] = m.n; this._refreshHud(); }
+        this.beer.onAct(m);
+      }),
       net.on('raceMove', (m) => this.race?.onMove(m)),
       net.on('match', (m) => this.queue.push(m)),
       net.on('shot', (m) => this.queue.push(m)),
@@ -448,7 +453,7 @@ export class Game {
       this.banner('Your turn!', 'mine');
     } else {
       this.remoteAim[pid] = { yaw, club, power: 0, charging: false, spin: 0 };
-      this.banner(`${this.playerName(pid)} is up`, '');
+      if (!this.roam.meRoaming()) this.banner(`${this.playerName(pid)} is up`, "");
     }
     this.camYawSmooth = yaw;
     const ch = this.chars.get(pid);
@@ -526,7 +531,7 @@ export class Game {
     const f = this.field, club = this.aim.club;
     const pos = this._ballPhysPos(this.myId);
     const posKey = `${pos.x.toFixed(1)},${pos.z.toFixed(1)}`;
-    const key = `${club}|${this.aim.spin}|${posKey}`;
+    const key = `${club}|${this.aim.spin}|${posKey}|${this.courage().toFixed(2)}`;
     const now = performance.now();
     const old = this._dist;
     if (old && old.key === key && (Math.abs(old.yaw - this.aim.yaw) < 0.02 || now - old.at < 300)) return old;
@@ -535,7 +540,7 @@ export class Game {
     const carry = (c, p) => {
       if (p <= 0) return 0;
       if (c === 'putter') return puttDistance(p, puttSurf, f.kind === 'mini');
-      const r = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club: c, power: p, spin: c === club ? this.aim.spin : 0, preview: true });
+      const r = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club: c, power: p, spin: c === club ? this.aim.spin : 0, preview: true, boost: this.courage() });
       return Math.hypot(r.land[0] - pos.x, r.land[2] - pos.z);
     };
     const d = [];
@@ -643,7 +648,7 @@ export class Game {
     const putt = this.aim.club === 'putter';
     const res = simulateShot(this.field, {
       start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw - side * (putt ? 0.03 : 0.045), club: this.aim.club, power, spin: this.aim.spin,
-      side, wind: this.snap.wind, t0, seed: (Math.random() * 1e9) | 0,
+      side, wind: this.snap.wind, t0, seed: (Math.random() * 1e9) | 0, boost: this.courage(),
     });
     const shot = { frames: res.frames, events: res.events, final: res.final, club: this.aim.club, power: Math.round(power * 1000) / 1000, yaw: this.aim.yaw, spin: this.aim.spin, t0, windup: WINDUP, carry: Math.round(res.carry) };
     this.shotSent = true;
@@ -756,6 +761,7 @@ export class Game {
   _celebrateHole(pb) {
     if (pb.celebrated) return;
     pb.celebrated = true;
+    this.celebPid = pb.pid;
     const a = this.app.audio;
     a.cup();
     const prev = this.snap.balls[pb.pid]?.strokes || 0;
@@ -924,7 +930,7 @@ export class Game {
       }
       k = this.introT < 0.05 ? 1000 : 6;
       if (u >= 1 && performance.now() >= this.holdUntil - 50) this.camMode = 'aim';
-    } else if (this.camMode === 'celebrate') {
+    } else if (this.camMode === 'celebrate' && !(this.roam.meRoaming() && this.celebPid !== this.myId)) {
       this.celebT += dt;
       const r = mini ? 3 : 7;
       const a = this.celebT * 0.5 + (this.celebA ??= Math.random() * 6);
@@ -932,7 +938,7 @@ export class Game {
       look = new THREE.Vector3(f.pin.x, f.pin.y + 0.5, f.pin.z);
       k = 2.5;
       if (this.celebT > 2.8 && !this.playback) { this.camMode = 'aim'; this.celebA = null; }
-    } else if (this.camMode === 'shot' && this.playback) {
+    } else if (this.camMode === 'shot' && this.playback && !(this.playback.pid !== this.myId && this.roam.meRoaming())) {
       const pb = this.playback;
       this.flightCamT += dt;
       const bp = pb.pos || pb.start;
@@ -1079,7 +1085,13 @@ export class Game {
       if (age > 3) { e.sprite.parent?.remove(e.sprite); return false; }
       return true;
     });
-    // HUD per-frame
+    // HUD per-frame: the map, clubs and meter only when you're up at your ball
+    const atBall = mine || (this.turn === this.myId && this.snap?.state === 'playing' && !this.turnShotDone) || (this.playback && this.playback.pid === this.myId);
+    const hud = $('hud');
+    if (hud.classList.contains('aiming') !== !!atBall) {
+      hud.classList.toggle('aiming', !!atBall);
+      if (atBall && !this._hintShown) { this._hintShown = true; hud.classList.add('first-turn'); setTimeout(() => hud.classList.remove('first-turn'), 9000); }
+    }
     this._updateHudFrame();
     this._updateBeerHud();
     if (!this._mmT || now - this._mmT > 70) { this._mmT = now; this._drawMinimap(); }
@@ -1208,6 +1220,7 @@ export class Game {
     const rows = s.order.map((pid) => {
       let tot = 0, par = 0;
       s.scores[pid]?.forEach((sc, i) => { if (sc != null) { tot += sc; const e = s.schedule[i]; par += COURSE_MAP[e.courseId].holes[e.hole].par; } });
+      tot -= mulligansFor(s.beers?.[pid]);
       const b = s.balls[pid];
       const curRel = b ? (b.done ? 0 : 0) : 0;
       return { pid, toPar: tot - par + curRel, strokes: b?.strokes || 0, holed: b?.holed, done: b?.done, total: tot };
@@ -1220,7 +1233,8 @@ export class Game {
         <span class="dot" style="background:${this.playerColor(r.pid)}"></span>
         <span class="nm">${escapeHtml(p?.name || '?')}</span>
         <span class="hs">${r.holed ? '⛳ ' + r.strokes : r.done ? '✖ ' + r.strokes : r.strokes ? r.strokes : '–'}</span>
-        <span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span></div>`;
+        <span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>
+        <span class="br">🍺${s.beers?.[r.pid] || 0}</span></div>`;
     }).join('');
     $('hud-practice').classList.toggle('hidden', s.mode !== 'practice');
   }
@@ -1254,7 +1268,8 @@ export class Game {
       const S = SURFACES[surf];
       const club = aim?.club || 'driver';
       $('hud-lie').textContent = `Lie: ${S?.label || surf}${S && S.lie < 1 && club !== 'putter' ? ` (${Math.round(S.lie * 100)}% power)` : ''}`;
-      $('hud-est').textContent = mine ? this.estText || '' : `${this.playerName(pid)}: ${CLUBS[club]?.name || ''}`;
+      const cg = Math.round((this.courage() - 1) * 100);
+      $('hud-est').textContent = mine ? (this.estText || '') + (cg > 0 && club !== 'putter' ? ` • 🍺 +${cg}% courage` : '') : `${this.playerName(pid)}: ${CLUBS[club]?.name || ''}`;
     }
     // shot clock
     const clk = $('hud-clock');
@@ -1276,6 +1291,9 @@ export class Game {
 
   // ---------------------------------------------------------------- Beer Golf
   /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
+  /** Liquid Courage: the drunker you are, the further you hit (up to +12%). */
+  courage() { return 1 + 0.12 * this.beerLevel(); }
+
   beerLevel(pid = this.myId) {
     const s = this.snap;
     if (!s) return 0;
@@ -1630,7 +1648,7 @@ export class Game {
       return `<div class="hs-row ${r.pid === this.myId ? 'me' : ''}"><span class="dot" style="background:${this.playerColor(r.pid)}"></span><span class="nm">${escapeHtml(p?.name || '?')}</span><span class="lbl ${rel < 0 ? 'neg' : rel > 0 ? 'pos' : ''}">${label}</span><span class="sc">${r.sc}</span></div>`;
     }).join('') + `<div class="hs-next">${next ? 'Next hole starting…' : 'Final results coming up…'}</div>`;
     el.classList.remove('hidden');
-    setTimeout(() => el.classList.add('hidden'), 6600);
+    setTimeout(() => el.classList.add('hidden'), 3400);
   }
 
   showScorecard(show) {
@@ -1677,8 +1695,8 @@ export class Game {
 export function renderScorecard(snap, myId, colorOf) {
   const sched = snap.schedule;
   const pars = sched.map((e) => COURSE_MAP[e.courseId].holes[e.hole].par);
-  const head = `<tr><th>Hole</th>${sched.map((_, i) => `<th class="${i === snap.holeNum ? 'cur' : ''}">${i + 1}</th>`).join('')}<th>Tot</th><th>±</th></tr>`;
-  const parRow = `<tr class="par"><td>Par</td>${pars.map((p) => `<td>${p}</td>`).join('')}<td>${pars.reduce((a, b) => a + b, 0)}</td><td></td></tr>`;
+  const head = `<tr><th>Hole</th>${sched.map((_, i) => `<th class="${i === snap.holeNum ? 'cur' : ''}">${i + 1}</th>`).join('')}<th>Tot</th><th>±</th><th>🍺</th></tr>`;
+  const parRow = `<tr class="par"><td>Par</td>${pars.map((p) => `<td>${p}</td>`).join('')}<td>${pars.reduce((a, b) => a + b, 0)}</td><td></td><td></td></tr>`;
   const rows = snap.order.map((pid) => {
     const p = snap.players.find((q) => q.id === pid);
     let tot = 0, par = 0;
@@ -1690,8 +1708,10 @@ export function renderScorecard(snap, myId, colorOf) {
       const cls = sc === 1 ? 'ace' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 0 ? 'par' : d === 1 ? 'bogey' : 'dbl';
       return `<td><span class="sc ${cls}">${sc}</span></td>`;
     }).join('');
+    const mull = mulligansFor(snap.beers?.[pid]);
+    tot -= mull;
     const tp = tot - par;
-    return `<tr class="${pid === myId ? 'me' : ''}"><td class="nm"><span class="dot" style="background:${colorOf(pid)}"></span>${escapeHtml(p?.name || 'Player')}</td>${cells}<td><b>${tot || '-'}</b></td><td class="${tp < 0 ? 'neg' : tp > 0 ? 'pos' : ''}">${fmtToPar(tp)}</td></tr>`;
+    return `<tr class="${pid === myId ? 'me' : ''}"><td class="nm"><span class="dot" style="background:${colorOf(pid)}"></span>${escapeHtml(p?.name || 'Player')}</td>${cells}<td><b>${tot || '-'}</b></td><td class="${tp < 0 ? 'neg' : tp > 0 ? 'pos' : ''}">${fmtToPar(tp)}</td><td class="beers">${snap.beers?.[pid] || 0}${mull ? ` <small>(−${mull})</small>` : ''}</td></tr>`;
   }).join('');
   const cname = [...new Set(sched.map((e) => COURSE_MAP[e.courseId].name))].join(' • ');
   return `<div class="sc-card"><div class="sc-title">Scorecard <small>${escapeHtml(cname)}</small></div><div class="sc-scroll"><table>${head}${parRow}${rows}</table></div><div class="sc-legend"><span class="sc ace">1</span> Ace <span class="sc eagle">2</span> Eagle <span class="sc birdie">3</span> Birdie <span class="sc bogey">5</span> Bogey</div></div>`;

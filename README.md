@@ -4,7 +4,7 @@ A 3D multiplayer golf game for the browser. Create a private lobby, send the roo
 
 - **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
 - **Modes:** just two. **Beer Golf** on the real courses: a beer after every hole, the beer button, walking and golf carts, the cart girl, and the race home. **Mini Golf** at Crazy Putt Park. Both can be played solo or in a private lobby with friends.
-- **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties. Live leaderboard, scorecard and hole-out celebrations.
+- **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties (after a penalty you re-hit straight away from the same spot). Live leaderboard, scorecard and hole-out celebrations.
 - **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
 - **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
 
@@ -66,10 +66,10 @@ Choose one of these options:
 1. **Play → Play With Friends → Create Lobby.** You get a 5-character room code. Use **Copy code** or **Copy invite link**.
 2. Friends choose **Join Lobby** and type the code, or simply open the invite link.
 3. The host picks Beer Golf or Mini Golf, the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
-4. Everyone tees off in order. After that, on golf holes, nobody gets teleported: you **walk to your ball or hop in a golf cart with the boys**, and whoever gets to their ball first hits first. If someone never walks over, they're moved to their ball after 90 seconds. In mini golf, the player farthest from the hole plays next. Everyone sees every golfer, cart, shot and score in real time.
+4. Everyone tees off in order while the others watch. Nobody can wander off until the last tee shot is down. After that, on golf holes, nobody gets teleported: you **walk to your ball or jump in your own golf cart** (everyone gets one in their colour; buddies can ride along), and whoever gets to their ball first hits first. If someone never walks over, they're moved to their ball after 90 seconds. In mini golf, the player farthest from the hole plays next. Everyone sees every golfer, cart, shot and score in real time.
 5. After the last hole, everyone **races home** in the carts at night through the neighbourhood. Your place in the round sets your head start: the winner leaves first and each place after waits 1.5 s longer. Dodge the traffic, parked cars, houses and trees, because a crash at speed kills you. The steering wanders the more you've had to drink.
 
-**Beer button (any golf mode):** press **B** to shotgun a beer. Each one makes you drowsier: the golfer sways, the screen goes hazy, and your aim, power meter and steering wobble. About a minute after you start drinking you throw up, which sobers you back up. You carry 10 beers; when you run out, find the pink **cart girl** driving around the course and press **F** to rizz her up for more (pick a line, but some lines work better than others). Drink more than 20 in a round and you black out: you collapse, the screen goes dark, and you take +2 strokes.
+**Beer button (any golf mode):** press **B** to shotgun a beer. Each one makes you drowsier: the golfer sways, the screen goes hazy, and your aim, power meter and steering wobble. About a minute after you start drinking you throw up, which sobers you back up. You carry 10 beers; when you run out, find the pink **cart girl** driving around the course and press **F** to rizz her up for more (pick a line, but some lines work better than others). **Why drink?** *Liquid Courage*: the drunker you are, the further you hit (up to +12% distance; the meter and club distances include it). *Beer Mulligans*: every 5 beers you slam takes a stroke off your total (up to 3). Every beer you slam goes on the **beer chart** (🍺 column on the leaderboard and the Tab scorecard). Drink more than 20 in a round and you black out: you collapse, the screen goes dark, and you take +2 strokes.
 
 **Beer Golf:** every player downs a beer after each hole. Golfers sway, droop and flush, the screen goes hazy, and your aim and power meter wobble more with every beer.
 
@@ -86,14 +86,16 @@ Choose one of these options:
 | Zoom | Mouse wheel |
 | Scorecard | **Tab** |
 | Chat | **Enter** |
-| Emotes | **5–9**, or the buttons on the right |
+| Emotes | **5–9** |
 | Walk (between shots) | **W / S** move, **A / D** turn, **Shift** run |
-| Golf cart | **F** near a cart to drive it or ride shotgun, **F** again to hop out. **W / S** gas and brake, **A / D** steer |
+| Golf cart | **F** near a cart to drive it or ride shotgun, **F** again to hop out. **W / S** gas and brake, **A / D** steer. Ram another cart at speed to tip it over, or run your buddies down |
 | Shotgun a beer | **B**, or the beer button |
 | Rizz the cart girl | **F** when you're next to her cart |
 | Skip the walk (solo) | **T** |
 | Race home | **W** gas, **S** brake, **A / D** steer |
 | Pause / menu | **Esc** |
+
+The screen stays clean while you walk around: just your ball's marker (a beam with ⛳ YOUR BALL), the distance to it and the beer button. The map, aim arrow, clubs and power meter appear when you step up to your ball.
 
 Tips: the power meter is marked in meters for the selected club, and the yellow ⚑ line is the power that carries to the pin. Each club button shows that club's full carry from your current spot. The dotted guide shows the flight of a perfectly struck shot, with no wind. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
 

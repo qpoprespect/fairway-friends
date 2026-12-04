@@ -1,6 +1,7 @@
 // The beer button: shotgun a beer whenever you like. You get drowsy, a minute later you throw it all up,
 // you only carry 10 (rizz up the cart girl for more) and if you put down more than 20 you black out.
 import * as THREE from 'three';
+import { mulligansFor } from '/shared/room.js';
 
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
@@ -56,10 +57,17 @@ export class Beer {
     if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     this.stock--;
     this.total++;
+    if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + 1; g._refreshHud(); }
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v });
     if (this.pukeAt == null) this.pukeAt = performance.now() + PUKE_AFTER;
+    // why you'd do this to yourself: the perks
+    const slammed = g.snap?.beers?.[this.myId] || 0;
+    this._later(() => {
+      if (mulligansFor(slammed) > mulligansFor(slammed - 1)) g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good');
+      else g.flash(`🍺 Liquid courage: +${Math.round((g.courage() - 1) * 100)}% distance${mulligansFor(slammed) < 3 ? ` • ${5 - (slammed % 5)} more for a mulligan` : ''}`, 'good');
+    }, 2600);
     if (this.total > BLACKOUT_AT) this._later(() => this._blackout(), 3500);
     else if (this.total >= BLACKOUT_AT - 3) this._later(() => g.flash(`⚠️ ${this.total} beers… the world is spinning`, 'bad'), 3500);
     this.hud();
@@ -162,7 +170,10 @@ export class Beer {
     if (!btn) return;
     const show = !!(this.game.snap && this.game.snap.state === 'playing');
     btn.classList.toggle('hidden', !show);
-    const txt = this.dead ? '💀 Blacked out' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${this.stock} left • ${this.total} down</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const slammed = this.game.snap?.beers?.[this.myId] || 0;
+    const mull = mulligansFor(slammed);
+    const perk = mull >= 3 ? 'all 3 mulligans earned 👑' : `${5 - (slammed % 5)} more = −1 stroke`;
+    const txt = this.dead ? '💀 Blacked out' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead);
     const p = this.pukeAt != null ? Math.max(0, Math.ceil((this.pukeAt - performance.now()) / 1000)) : null;

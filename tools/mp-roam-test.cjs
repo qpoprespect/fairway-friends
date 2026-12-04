@@ -40,6 +40,8 @@ const BOT = async (page) => page.evaluate(async () => {
   await A.click('#scr-title [data-goto="scr-friends"]');
   await A.waitForTimeout(500);
   await A.click('#btn-create');
+  await A.waitForTimeout(400);
+  await A.click('#modal .modal-buttons button >> nth=0');
   await A.waitForTimeout(1500);
   const code = (await A.textContent('#lobby-code')).trim();
   await B.click('#scr-title [data-goto="scr-friends"]');
@@ -61,37 +63,42 @@ const BOT = async (page) => page.evaluate(async () => {
   await A.waitForFunction(() => { const g = window.__app.game; return g.snap.turn == null && !g.playback && g.roam.meRoaming(); }, null, { timeout: 400000 });
   await B.waitForFunction(() => { const g = window.__app.game; return g.snap.turn == null && !g.playback && g.roam.meRoaming(); }, null, { timeout: 400000 });
   const ids = await Promise.all([A, B].map((p) => p.evaluate(() => window.__app.game.myId)));
-  // Host drives cart 0, Guest rides shotgun
-  await A.evaluate(() => { const g = window.__app.game, c = g.roam.carts[0], me = g.roam.pos[g.myId]; me.x = c.rx + 1.2; me.z = c.rz; g.roam.interact(); });
-  await A.waitForTimeout(800);
-  await B.evaluate(() => { const g = window.__app.game, c = g.roam.carts[0], me = g.roam.pos[g.myId]; me.x = c.rx - 1.2; me.z = c.rz; g.roam.interact(); });
-  await B.waitForTimeout(800);
-  console.log('cart seats seen by guest', await B.evaluate(() => { const c = window.__app.game.roam.carts[0]; return [c.driver, c.pass]; }), ids);
-  await A.keyboard.down('KeyW');
-  await A.waitForTimeout(4000);
-  await A.keyboard.up('KeyW');
-  await A.waitForTimeout(800);
-  const cartA = await A.evaluate(() => { const c = window.__app.game.roam.carts[0]; return [c.rx.toFixed(1), c.rz.toFixed(1)]; });
-  const cartB = await B.evaluate(() => { const c = window.__app.game.roam.carts[0]; return [c.rx.toFixed(1), c.rz.toFixed(1)]; });
-  const guestPos = await B.evaluate(() => { const g = window.__app.game, ch = g.chars.get(g.myId); return [ch.root.position.x.toFixed(1), ch.root.position.z.toFixed(1), ch.state]; });
-  console.log('cart on host', cartA, 'cart on guest', cartB, 'guest char', guestPos);
-  await B.screenshot({ path: out + '/guest-riding.png' });
-  // Host hops out, shotguns: guest should see it
-  await A.keyboard.press('KeyF');
-  await A.waitForTimeout(400);
-  await A.keyboard.press('KeyB');
+  // Host jumps in their own cart and rams the Guest's cart
+  const own = (p) => p.evaluate(() => { const g = window.__app.game; return g.roam.carts.find((c) => c.owner === g.myId).id; });
+  const [cA, cB] = [await own(A), await own(B)];
+  console.log('own carts', cA, cB);
+  await B.evaluate((cB) => { const g = window.__app.game, c = g.roam.carts[cB], me = g.roam.pos[g.myId]; me.x = c.rx + 1.2; me.z = c.rz; g.roam.interact(); }, cB);
   await B.waitForTimeout(1200);
-  console.log('guest sees host state', await B.evaluate((id) => window.__app.game.chars.get(id).state, ids[0]));
-  await B.screenshot({ path: out + '/guest-sees-shotgun.png' });
-  // Guest walks to its ball (teleport the walk), gets the turn
-  await B.keyboard.press('KeyF');
+  await A.evaluate(([cA, cB]) => {
+    const g = window.__app.game, c = g.roam.carts[cA], t = g.roam.carts[cB], me = g.roam.pos[g.myId];
+    me.x = c.rx + 1.2; me.z = c.rz; g.roam.interact();
+    // line up 5 m behind their cart, pointing at it, already moving
+    const yaw = t.ryaw; c.x = c.rx = t.rx - Math.sin(yaw) * 5; c.z = c.rz = t.rz - Math.cos(yaw) * 5; c.yaw = c.ryaw = yaw; c.sp = 11;
+    g.keys.KeyW = true;
+  }, [cA, cB]);
+  await A.waitForFunction((cB) => !!window.__app.game.roam.carts[cB].tip, cB, { timeout: 60000 });
+  await A.evaluate(() => { window.__app.game.keys.KeyW = false; });
+  await B.waitForFunction((cB) => !!window.__app.game.roam.carts[cB].tip, cB, { timeout: 30000 });
+  await B.waitForTimeout(500);
+  console.log('guest sees own cart tipped; guest in cart?', await B.evaluate(() => { const g = window.__app.game; return !!g.roam.cartOf(g.myId) + ' state ' + g.chars.get(g.myId).state; }));
+  await B.screenshot({ path: out + '/guest-tipped.png' });
+  await A.screenshot({ path: out + '/host-tipped.png' });
+  // now run the guest over on foot
+  await B.waitForTimeout(4000);
+  await A.evaluate((gid) => {
+    const g = window.__app.game, c = g.roam.cartOf(g.myId), p = g.roam.pos[gid];
+    const yaw = c.ryaw; c.x = c.rx = p.rx - Math.sin(yaw) * 4; c.z = c.rz = p.rz - Math.cos(yaw) * 4; c.sp = 9; g.keys.KeyW = true;
+  }, ids[1]);
+  await B.waitForFunction(() => { const g = window.__app.game; return g.roam.isKnocked(g.myId); }, null, { timeout: 60000 });
+  await A.evaluate(() => { window.__app.game.keys.KeyW = false; });
   await B.waitForTimeout(400);
-  await B.evaluate(() => { const g = window.__app.game, sb = g.snap.balls[g.myId], me = g.roam.pos[g.myId]; me.x = sb.pos[0] + 1; me.z = sb.pos[2] + 1; });
-  await B.waitForFunction(() => window.__app.game.isMyTurn(), null, { timeout: 30000 });
-  console.log('guest got to the ball first and is up. host sees turn =', await A.evaluate(() => window.__app.game.snap.turn), 'guest id', ids[1]);
-  const hostView = await A.evaluate((id) => { const g = window.__app.game, p = g.roam.pos[id]; return p ? [p.rx.toFixed(1), p.rz.toFixed(1)] : null; }, ids[1]);
-  console.log('host sees guest walking pos', hostView);
-  await A.screenshot({ path: out + '/host.png' });
+  console.log('guest knocked over:', await B.evaluate(() => window.__app.game.chars.get(window.__app.game.myId).state));
+  await A.screenshot({ path: out + '/host-knock.png' });
+  // beer chart: guest slams one, host sees it
+  await B.waitForTimeout(3500);
+  await B.keyboard.press('KeyB');
+  await A.waitForTimeout(1500);
+  console.log('host beer chart', await A.evaluate(() => JSON.stringify(window.__app.game.snap.beers)), await A.textContent('#hud-board'));
   console.log('errors:', [...A.errors, ...B.errors].join('\n'));
   await browser.close();
 })();
