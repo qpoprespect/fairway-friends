@@ -415,11 +415,7 @@ export class Roam {
     if (mine) { this._exitCart(mine); return true; } // you can always get out
     if (!this.meRoaming() || this.game.beer?.dead || this.isKnocked(this.myId)) return false;
     if (this.nearGirl(me.x, me.z)) { this.game.beer?.openRizz(); return true; }
-    let best = null, bd = 3.4;
-    for (const c of this.carts) {
-      const d = Math.hypot(c.rx - me.x, c.rz - me.z);
-      if (d < bd && !c.tip && (!c.driver || !c.pass)) { bd = d; best = c; }
-    }
+    const best = this._pickCart(me);
     if (!best) return false;
     if (!best.driver) { best.driver = this.myId; best.x = best.rx; best.z = best.rz; best.yaw = best.ryaw; }
     else best.pass = this.myId;
@@ -427,6 +423,18 @@ export class Roam {
     this.game.chars.get(this.myId)?.setState('sit');
     this.camYaw = best.ryaw;
     return true;
+  }
+
+  /** The cart F would put you in. Carts park side by side: prefer your own, then a free driver's seat, then the closest. */
+  _pickCart(me) {
+    let best = null, bs = Infinity;
+    for (const c of this.carts) {
+      const d = Math.hypot(c.rx - me.x, c.rz - me.z);
+      if (d > 3.6 || c.tip || (c.driver && c.pass)) continue;
+      const score = d - (c.owner === this.myId ? 3 : 0) - (!c.driver ? 1.5 : 0);
+      if (score < bs) { bs = score; best = c; }
+    }
+    return best;
   }
 
   _exitCart(c) {
@@ -721,7 +729,7 @@ export class Roam {
     if (cart) prompt = '<kbd>F</kbd> hop out';
     else if (this.nearGirl(me.x, me.z)) prompt = '<kbd>F</kbd> rizz the cart girl 😏';
     else {
-      const near = this.carts.find((c) => !c.tip && Math.hypot(c.rx - me.x, c.rz - me.z) < 3.4 && (!c.driver || !c.pass));
+      const near = this._pickCart(me);
       if (near) prompt = `<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : near.owner === this.myId ? 'get in your cart' : 'take ' + escapeHtml(g.playerName(near.owner)) + "'s cart"}`;
     }
     // controls reminder only on the first hole
