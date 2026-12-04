@@ -26,6 +26,7 @@
       <div class="menu-buttons">
         <button class="btn big primary" data-goto="scr-play">▶&nbsp; Play</button>
         <button class="btn big" data-goto="scr-friends">👥&nbsp; Play With Friends</button>
+        <button class="btn big shop-btn" data-goto="scr-shop">🛒&nbsp; Pro Shop <span class="money-pill" id="menu-money">$0</span></button>
         <button class="btn big" data-goto="scr-custom">🎨&nbsp; Customize</button>
         <button class="btn big" data-goto="scr-settings">⚙️&nbsp; Settings</button>
       </div>
@@ -129,6 +130,24 @@
   </section>
 
   <!-- ===================== SETTINGS ===================== -->
+  <!-- ===================== PRO SHOP ===================== -->
+  <section class="screen" id="scr-shop">
+    <div class="panel wide">
+      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>🛒 Pro Shop</h1><span class="money-pill big" id="shop-money">$0</span></div>
+      <div class="shop-layout">
+        <div class="shop-items" id="shop-items"></div>
+        <div class="slots" id="slots">
+          <div class="slots-title">🎰 The Gamble Machine</div>
+          <div class="slots-reels"><span class="reel">🍺</span><span class="reel">⛳</span><span class="reel">7️⃣</span></div>
+          <div class="slots-msg" id="slots-msg">Feeling lucky?</div>
+          <div class="slots-bets" id="slots-bets"></div>
+          <button class="btn primary big" id="slots-spin">PULL 🎰</button>
+          <div class="slots-pay">7️⃣7️⃣7️⃣ ×25 • 💰💰💰 ×12 • any three ×6 • any pair ×1.4</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="screen" id="scr-settings">
     <div class="panel">
       <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Settings</h1><span></span></div>

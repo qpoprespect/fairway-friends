@@ -2,6 +2,8 @@
 import { COURSES, COURSE_MAP } from '/shared/courses.js';
 import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar } from './cosmetics.js';
 import { escapeHtml, renderScorecard } from './game.js';
+import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
+import { spin, BETS, randomSymbol } from './slots.js';
 
 const $ = (id) => document.getElementById(id);
 const COURSE_ART = {
@@ -80,6 +82,7 @@ export class UI {
       const id = b.dataset.goto;
       if (id === 'scr-custom') this.openCustomize();
       else if (id === 'scr-settings') this.openSettings();
+      else if (id === 'scr-shop') this.openShop();
       else this.show(id);
     }));
     // play modes
@@ -153,8 +156,91 @@ export class UI {
     navigator.clipboard?.writeText(text).then(() => this.toast('Copied to clipboard!', 'ok'), () => this.toast(text));
   }
 
+  // ---------------------------------------------------------------- Pro Shop
+  openShop() {
+    this.show('scr-shop');
+    this._renderShop();
+    if (!this._slotsBound) this._bindSlots();
+  }
+
+  _renderShop() {
+    const p = this.app.profile;
+    $('shop-money').textContent = `$${p.money}`;
+    this._renderProfileChip();
+    const sections = [['beer', '🍺 Beer', 'What your B button shotguns'], ['zyn', '🟢 Zyns', 'Press Z mid-round to pop one'], ['cart', '🛺 Golf Carts', 'Your ride between shots']];
+    $('shop-items').innerHTML = sections.map(([cat, title, sub]) => `<div class="shop-sec"><div class="shop-sec-head"><b>${title}</b><small>${sub}</small></div><div class="shop-grid">` +
+      SHOP_ITEMS.filter((i) => i.cat === cat).map((it) => {
+        const own = it.kind === 'equip' && owns(p, it.id), on = own && equipped(p, it.cat) === it.id;
+        let btn;
+        if (on) btn = '<button class="btn small" disabled>Equipped ✓</button>';
+        else if (own) btn = `<button class="btn small" data-equip="${it.id}">Equip</button>`;
+        else btn = `<button class="btn small primary" data-buy="${it.id}" ${p.money < it.price ? 'disabled' : ''}>${p.money < it.price ? `Need $${it.price - p.money} more` : `Buy $${it.price}`}</button>`;
+        const have = it.kind === 'consumable' ? `<small class="have">You have ${count(p, it.id)}</small>` : '';
+        return `<div class="shop-card ${on ? 'on' : ''}"><div class="shop-ico">${it.icon}</div><div class="shop-info"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(it.desc)}</small>${have}</div><div class="shop-act">${it.price ? `<span class="price">$${it.price}</span>` : '<span class="price">free</span>'}${btn}</div></div>`;
+      }).join('') + '</div></div>').join('');
+    $('shop-items').querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => {
+      const r = buy(p, b.dataset.buy);
+      this.toast(r.msg, r.ok ? 'ok' : 'error');
+      if (r.ok) { this.app.audio.click?.(); this._syncGear(); }
+      this._renderShop();
+    }));
+    $('shop-items').querySelectorAll('[data-equip]').forEach((b) => b.addEventListener('click', () => {
+      if (equip(p, b.dataset.equip)) this._syncGear();
+      this._renderShop();
+    }));
+    this._renderBets();
+  }
+
+  /** Friends' games see your gear (e.g. your Monster Cart). */
+  _syncGear() {
+    const app = this.app;
+    if (app.online?.status === 'online') app.online.send({ t: 'profile', name: app.profile.name, cosmetics: app.profile.cosmetics });
+  }
+
+  _renderBets() {
+    const p = this.app.profile;
+    if (!BETS.includes(this._bet)) this._bet = BETS[0];
+    $('slots-bets').innerHTML = BETS.map((b) => `<button class="btn small ${b === this._bet ? 'primary' : ''}" data-bet="${b}" ${p.money < b ? 'disabled' : ''}>$${b}</button>`).join('');
+    $('slots-bets').querySelectorAll('[data-bet]').forEach((b) => b.addEventListener('click', () => { this._bet = +b.dataset.bet; this._renderBets(); }));
+    $('slots-spin').disabled = !!this._spinning || p.money < this._bet;
+  }
+
+  _bindSlots() {
+    this._slotsBound = true;
+    $('slots-spin').addEventListener('click', () => {
+      if (this._spinning) return;
+      const p = this.app.profile;
+      const r = spin(p, this._bet);
+      if (!r.ok) { this.toast(r.msg, 'error'); return; }
+      this._spinning = true;
+      $('slots-spin').disabled = true;
+      $('slots-msg').textContent = 'Spinning…';
+      $('slots-msg').className = 'slots-msg';
+      $('shop-money').textContent = `$${p.money - (r.win - this._bet)}`; // show the bet leaving until the reels stop
+      const reels = [...document.querySelectorAll('#slots .reel')];
+      reels.forEach((el, i) => {
+        el.classList.add('spin');
+        const tick = setInterval(() => { el.textContent = randomSymbol(); }, 70);
+        setTimeout(() => {
+          clearInterval(tick);
+          el.textContent = r.reels[i];
+          el.classList.remove('spin');
+          this.app.audio.click?.();
+          if (i === reels.length - 1) {
+            this._spinning = false;
+            $('slots-msg').textContent = r.msg;
+            $('slots-msg').className = 'slots-msg ' + (r.mult >= 6 ? 'big' : r.mult > 0 ? 'win' : 'lose');
+            if (r.mult >= 6) this.app.audio.cheer?.(0.4);
+            this._renderShop();
+          }
+        }, 700 + i * 450);
+      });
+    });
+  }
+
   _renderProfileChip() {
     const p = this.app.profile;
+    if ($('menu-money')) $('menu-money').textContent = `$${p.money ?? 0}`;
     $('pc-name').textContent = p.name;
     $('pc-level').textContent = p.level;
     $('pc-xp').style.width = `${Math.min(100, (p.xp / xpForLevel(p.level)) * 100)}%`;
@@ -377,6 +463,7 @@ export class UI {
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>+${v}</b></div>`).join('')}</div>
       <div class="xp-total">+${award.xp} XP</div>
+      ${award.cash ? `<div class="cash-total" title="${award.cash.lines.map(([l, v]) => `${l}: $${v}`).join(' • ')}">💵 +$${award.cash.money} <small>${award.cash.lines.map(([l, v]) => `${escapeHtml(l)} $${v}`).join(' • ')}</small><small>Balance $${this.app.profile.money} — spend it in the 🛒 Pro Shop</small></div>` : ''}
       <div class="lvl">Level ${p.level}${award.levelUp ? ' <span class="lvlup">LEVEL UP!</span>' : ''}</div>
       <div class="xpbar"><div style="width:${(p.xp / xpForLevel(p.level)) * 100}%"></div></div>
       ${award.unlocked.length ? `<div class="unlocks"><div class="sw-label">New unlocks</div>${award.unlocked.map((u) => `<span class="unlock">${itemIcon(u.cat, u.id)} ${u.name}</span>`).join('')}</div>` : ''}` : '';
