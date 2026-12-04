@@ -862,7 +862,8 @@ export class Game {
       ch.update(dt);
       // during the tee shots only the golfer on the tee is shown (the rest would be piled up beside it)
       const teeing = this.snap.roam && !this.roam.teeDone() && this.snap.state === 'playing';
-      ch.root.visible = !teeing || pid === this.turn || (this.playback && this.playback.pid === pid);
+      // (once you've hit your tee shot you disappear too: you're just watching now)
+      ch.root.visible = !teeing || (this.playback && this.playback.pid === pid) || (pid === this.turn && !sb.pos && !sb.strokes && this.turnShotDone !== pid);
       const pb = this.playback;
       if (pb && pb.pid === pid) return; // swing in progress, stay put
       if (this.turn === pid && this.snap.state === 'playing' && !sb.done && this.turnShotDone !== pid) {

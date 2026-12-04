@@ -51,6 +51,7 @@ export class Beer {
     const ch = g.chars.get(this.myId);
     if (!ch || !g.snap || g.snap.state !== 'playing' || g.finished) return;
     if (this.dead) return;
+    if (g.snap.roam && !g.roam?.teeDone()) { g.flash('No beers till everyone has teed off 🍺⛳', 'bad'); return; }
     if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
     if (this.busy()) return;
     if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
@@ -178,9 +179,10 @@ export class Beer {
     const slammed = this.game.snap?.beers?.[this.myId] || 0;
     const mull = mulligansFor(slammed);
     const perk = mull >= 3 ? 'all 3 mulligans earned 👑' : `${5 - (slammed % 5)} more = −1 stroke`;
-    const txt = this.dead ? '💀 Blacked out' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
+    const txt = this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `🍺 Shotgun a beer <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
-    btn.classList.toggle('empty', this.stock <= 0 || this.dead);
+    btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
     const t = $('hud-puke');
     if (t) {
       t.classList.toggle('hidden', !this.pukeQueued);
