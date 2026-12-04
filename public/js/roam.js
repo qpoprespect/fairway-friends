@@ -347,6 +347,9 @@ export class Roam {
   onCart(m, snap = false) {
     const c = this.carts.find((q) => q.id === m.id);
     if (!c) return;
+    // the echo of my own update: only the latest one counts (an older 'still driving' echo
+    // arriving after I hopped out must not put me back in the seat)
+    if (!snap && m.by === this.myId && m.seq < (this.cartSeq || 0)) return;
     const iDrove = c.driver === this.myId;
     c.driver = m.driver || null;
     c.pass = m.pass || null;
@@ -358,16 +361,17 @@ export class Roam {
   }
 
   _sendCart(c) {
-    this.game.net.send({ t: 'cart', id: c.id, x: round(c.x), z: round(c.z), yaw: round(c.yaw), sp: round(c.sp), driver: c.driver, pass: c.pass });
+    this.cartSeq = (this.cartSeq || 0) + 1;
+    this.game.net.send({ t: 'cart', id: c.id, x: round(c.x), z: round(c.z), yaw: round(c.yaw), sp: round(c.sp), driver: c.driver, pass: c.pass, seq: this.cartSeq });
   }
 
   // ---------------------------------------------------------------- input
   /** F: get in / out of a cart, or chat up the cart girl. Returns true if handled. */
   interact() {
-    if (!this.meRoaming() || this.game.beer?.dead || this.isKnocked(this.myId)) return false;
     const me = this.pos[this.myId];
-    const mine = this.cartOf(this.myId);
-    if (mine) { this._exitCart(mine); return true; }
+    const mine = me && this.cartOf(this.myId);
+    if (mine) { this._exitCart(mine); return true; } // you can always get out
+    if (!this.meRoaming() || this.game.beer?.dead || this.isKnocked(this.myId)) return false;
     if (this.nearGirl(me.x, me.z)) { this.game.beer?.openRizz(); return true; }
     let best = null, bd = 3.4;
     for (const c of this.carts) {

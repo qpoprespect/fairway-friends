@@ -857,6 +857,9 @@ export class Game {
       const L = this.beerLevel(pid);
       if (ch.drunk !== L || ch.hasBeer !== !!this.snap.beer) ch.setDrunk(L, !!this.snap.beer);
       ch.update(dt);
+      // during the tee shots only the golfer on the tee is shown (the rest would be piled up beside it)
+      const teeing = this.snap.roam && !this.roam.teeDone() && this.snap.state === 'playing';
+      ch.root.visible = !teeing || pid === this.turn || (this.playback && this.playback.pid === pid);
       const pb = this.playback;
       if (pb && pb.pid === pid) return; // swing in progress, stay put
       if (this.turn === pid && this.snap.state === 'playing' && !sb.done && this.turnShotDone !== pid) {

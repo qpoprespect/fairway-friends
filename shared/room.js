@@ -216,7 +216,7 @@ export class Room {
         if (cur.driver && cur.driver !== id) { next.x = cur.x; next.z = cur.z; next.yaw = cur.yaw; next.sp = cur.sp; }
         if (next.driver && next.driver === next.pass) next.pass = null;
         m.carts[cid] = next;
-        this.broadcast({ t: 'cart', ...next });
+        this.broadcast({ t: 'cart', ...next, by: id, seq: +msg.seq || 0 });
         break;
       }
       case 'race':
