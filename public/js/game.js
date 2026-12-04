@@ -1074,6 +1074,9 @@ export class Game {
       this._cancelSwing();
     }
     this._updatePlayback(dt);
+    // safety net: the server says it's someone's turn but we never got the 'turn' event for it
+    // (e.g. it arrived folded into another update) -> start the turn anyway so they can hit
+    if (this.snap?.state === 'playing' && this.snap.turn && this.snap.turn !== this.turn && !this.playback && !this.queue.length && !this.race) this._beginTurn(this.snap.turn);
     this.roam.update(dt);
     this.beer.update();
     this._updateGreenRead();

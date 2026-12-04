@@ -534,8 +534,8 @@ export class Roam {
       const ready = (this.snap.ready || []).includes(this.myId);
       const near = d < (mine ? AT_BALL + 4 : AT_BALL);
       if (near && !ready && now - (this._atBallSent || 0) > 1500) {
-        if (mine) this._exitCart(mine);
         const first = this.readySent !== sb.strokes;
+        if (mine && first) this._exitCart(mine); // hop out once on arrival; never again (you can get back in)
         this.readySent = sb.strokes;
         this._atBallSent = now;
         g.net.send({ t: 'atBall' });
