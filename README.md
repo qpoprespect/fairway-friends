@@ -1,4 +1,4 @@
-# ⛳ Fairway Friends
+# ⛳ Bogeys & Brews
 
 A 3D multiplayer golf game for the browser. Create a private lobby, send the room code to friends, and play turn by turn with 2–8 players on five themed golf courses and a mini golf park.
 
@@ -27,7 +27,7 @@ npm start
 Then open **http://localhost:3000**. The server prints its addresses at startup:
 
 ```
-  ⛳  Fairway Friends server running
+  ⛳  Bogeys & Brews server running
      Local:    http://localhost:3000
      Network:  http://192.168.1.23:3000   (share with friends on your network)
 ```

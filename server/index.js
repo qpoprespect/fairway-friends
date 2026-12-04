@@ -1,4 +1,4 @@
-// Fairway Friends game server: serves the web client and hosts multiplayer rooms over WebSockets.
+// Bogeys & Brews game server: serves the web client and hosts multiplayer rooms over WebSockets.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -184,7 +184,7 @@ setInterval(() => {
 
 server.listen(PORT, () => {
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
-  console.log('\n  ⛳  Fairway Friends server running');
+  console.log('\n  ⛳  Bogeys & Brews server running');
   console.log(`     Local:    http://localhost:${PORT}`);
   for (const ip of ips) console.log(`     Network:  http://${ip}:${PORT}   (share with friends on your network)`);
   console.log('\n  To play over the internet, expose this port (port-forward, or a tunnel such as `cloudflared tunnel --url http://localhost:' + PORT + '`) or deploy to any Node host.\n');

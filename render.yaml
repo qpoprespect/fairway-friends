@@ -1,4 +1,4 @@
-# Render Blueprint: deploys Fairway Friends as a free Node web service.
+# Render Blueprint: deploys Bogeys & Brews as a free Node web service.
 services:
   - type: web
     name: fairway-friends

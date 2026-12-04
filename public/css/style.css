@@ -66,10 +66,10 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 #scr-title { background: radial-gradient(ellipse at 30% 50%, rgba(5, 12, 26, 0.55), rgba(5, 12, 26, 0) 60%); justify-content: flex-start; padding-left: 7vw; }
 .title-wrap { display: flex; flex-direction: column; gap: 34px; }
 .logo { display: flex; align-items: center; gap: 18px; filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.5)); }
-.logo-ball { font-size: 74px; animation: bob 3s ease-in-out infinite; }
+.logo-ball { font-size: 58px; white-space: nowrap; animation: bob 3s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-8px) rotate(-6deg); } }
 .logo-main { font-size: 64px; font-weight: 700; line-height: 0.95; letter-spacing: -1px; }
-.logo-main span { display: block; background: linear-gradient(90deg, #8ff982, #2fd3c7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.logo-main span { display: block; background: linear-gradient(90deg, #ffd34d, #ff9f1c); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .logo-sub { font: 800 14px Nunito; letter-spacing: 6px; color: #cfe3ff; margin-top: 6px; }
 .menu-buttons { display: flex; flex-direction: column; gap: 14px; width: 330px; }
 .menu-buttons .btn { text-align: left; }
