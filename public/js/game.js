@@ -476,11 +476,9 @@ export class Game {
     if (!this.aim.charging) return;
     this.aim.charging = false;
     if (this.aim.power < 0.025 || !this.isMyTurn()) { this._cancelSwing(); return; }
-    // power is locked: the needle now sweeps back toward the green zone
-    this.aim.stage = 'accuracy';
-    this.aim.needleStart = Math.max(this.aim.power, ZONE_C + 0.25); // short putts still get a fair sweep
-    this.aim.accT = performance.now();
-    this.aim.needle = this.aim.needleStart;
+    // releasing swings straight away (no hook/slice timing step)
+    this.aim.stage = 'idle';
+    this._shoot(this.aim.power, 0);
   }
 
   // ---- distance help: carry (or putt roll) for each power, from the ball's current spot
@@ -557,10 +555,7 @@ export class Game {
       pin.classList.toggle('hidden', pp == null);
       if (pp != null) pin.style.left = `${pinPct}%`;
     }
-    const w = this._zoneWidth();
-    zone.style.display = '';
-    zone.style.left = `${(ZONE_C - w) * 100}%`;
-    zone.style.width = `${w * 200}%`;
+    zone.style.display = 'none';
     const acc = this.aim.stage === 'accuracy';
     needle.classList.toggle('hidden', !acc);
     if (acc) needle.style.left = `${Math.max(0, this.aim.needle) * 100}%`;

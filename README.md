@@ -74,7 +74,7 @@ Choose one of these options:
 
 | Action | Input |
 |---|---|
-| Swing | Hold **Space** or **left mouse** to set power, release, then tap again when the needle sweeps through the striped zone. Early taps hook left, late taps slice right. The zone is narrower for the driver and from rough or sand. |
+| Swing | Hold **Space** or **left mouse** to set power, release to hit. The marks on the power bar show how far each power goes. |
 | Aim | **A / D** or **← / →**, or drag with the right mouse button (hold **Shift** for fine aim) |
 | Change club | **Q / E**, or **1–4** |
 | Spin (backspin / topspin) | **W / S** |
