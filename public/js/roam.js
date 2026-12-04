@@ -60,7 +60,42 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
     for (const x of [-0.25, 0.25]) { const b = new THREE.Mesh(bag, M(x < 0 ? '#1f3b73' : '#7a1f1f', 0.6)); b.position.set(x, 1.0, -0.82); b.rotation.x = -0.25; b.castShadow = true; g.add(b); }
   }
   g.rotation.order = 'YXZ';
+  mergeStatic(g, [...g.userData.wheels, wheel, ws]);
   return g;
+}
+
+/** Bake a group's static meshes into one mesh per material (far fewer draw calls and shadow draws).
+ *  `keep` are meshes that move on their own (wheels...) and stay separate. */
+function mergeStatic(g, keep) {
+  const byMat = new Map();
+  for (const m of [...g.children]) {
+    if (!m.isMesh || keep.includes(m) || m.material.transparent) continue;
+    m.updateMatrix();
+    const geo = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+    if (!byMat.has(m.material)) byMat.set(m.material, { geos: [], shadow: false });
+    const e = byMat.get(m.material);
+    e.geos.push(geo); e.shadow ||= m.castShadow;
+    g.remove(m);
+  }
+  for (const [mat, { geos, shadow }] of byMat) {
+    const n = geos.reduce((t, q) => t + q.attributes.position.count, 0);
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3);
+    let o = 0;
+    for (const q of geos) {
+      pos.set(q.attributes.position.array, o * 3);
+      if (q.attributes.normal) nor.set(q.attributes.normal.array, o * 3);
+      o += q.attributes.position.count;
+      q.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = shadow;
+    g.add(mesh);
+  }
+  for (const w of keep) if (w) w.castShadow = false;
 }
 
 export class Roam {

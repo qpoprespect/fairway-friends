@@ -10,7 +10,7 @@ import { MenuCart } from './menucart.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
-import { loadProfile, loadSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
+import { loadProfile, loadSettings, saveSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -86,6 +86,17 @@ class App {
     const fps = p.n / p.t;
     p.n = 0; p.t = 0;
     let s = this._prScale;
+    // already at the lowest resolution and still choppy: turn the graphics quality down a notch
+    if (fps < 30 && s <= 0.55 && this.settings.quality !== 'low') {
+      if ((this._slowWindows = (this._slowWindows || 0) + 1) >= 2) {
+        this._slowWindows = 0;
+        this.settings.quality = this.settings.quality === 'high' ? 'medium' : 'low';
+        saveSettings(this.settings);
+        this.applyQuality();
+        this.ui.toast(`Lowered graphics to ${this.settings.quality} to keep it smooth (change it in Settings)`, 'ok');
+        return;
+      }
+    } else this._slowWindows = 0;
     if (fps < 45) s = Math.max(0.55, s - (fps < 30 ? 0.15 : 0.08));
     else if (fps > 57 && s < 1) s = Math.min(1, s + 0.05);
     if (s !== this._prScale) {
@@ -370,7 +381,7 @@ class App {
         // follow the cart from the side, with it on the right of the screen (the menu is on the left)
         const c = this.menuCart, fp = c.focus();
         const a = c.yaw + Math.PI * 0.5 + Math.sin(this.menuT * 0.12) * 0.3;
-        const target = new THREE.Vector3(fp.x + Math.sin(a) * 9, fp.y + 2.6, fp.z + Math.cos(a) * 9);
+        const target = new THREE.Vector3(fp.x + Math.sin(a) * 10, fp.y + 3.8, fp.z + Math.cos(a) * 10);
         if (this.camera.position.distanceTo(target) > 40) this.camera.position.copy(target);
         else this.camera.position.lerp(target, 1 - Math.exp(-dt * 2.5));
         const right = new THREE.Vector3().subVectors(fp, this.camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
@@ -386,6 +397,8 @@ class App {
       const fc = this.screenId !== 'scr-custom' && this.menuCart ? this.menuCart.focus() : this.previewChar ? this.previewChar.root.position : f.tee;
       this.world.setFocus(fc.x, fc.y, fc.z);
     }
+    // the golfer on the tee is only on screen in Customize (the menu camera follows the cart)
+    if (this.previewChar && this.menuCart) this.previewChar.root.visible = this.screenId === 'scr-custom' || this.mode === 'results';
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);
     this.renderer.render(this.world.scene, this.camera);
