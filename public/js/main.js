@@ -214,7 +214,7 @@ class App {
       const holes = snap.mode === 'race' ? [] : snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
       award = awardMatch(this.profile, { holes, won: me.rank === 1, playerCount: standings.length, practice: snap.mode === 'practice' });
       // money for the Pro Shop: award.cash = { money, lines: [[label, $], ...] }
-      award.cash = awardMoney(this.profile, { rank: me.rank, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash });
+      award.cash = awardMoney(this.profile, { rank: me.rank, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash || (snap.mode === 'race' && me.time == null) });
     }
     this.resultsInfo = { standings, snap, myId };
     // keep the world (last hole) and build a podium around the pin
