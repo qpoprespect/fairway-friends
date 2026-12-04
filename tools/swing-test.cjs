@@ -24,20 +24,6 @@ const { chromium } = require('playwright');
     await page.keyboard.down('Space');
     await page.waitForFunction(() => window.__app.game.aim.power > 0.8, null, { timeout: 10000 });
     await page.keyboard.up('Space');
-    // wait until the needle is where we want it
-    const target = { early: 0.3, perfect: 0.075, late: -0.5 }[wait];
-    if (wait === 'perfect') {
-      await page.waitForFunction(() => window.__app.game.aim.needle < 0.45, null, { timeout: 10000 });
-      await page.screenshot({ path: out + '/accuracy.png' });
-      // set the needle exactly (headless frame rate is too coarse to time a key press)
-      await page.evaluate(() => { const a = window.__app.game.aim; a.needleStart = 0.07; a.accT = performance.now(); });
-      await page.keyboard.press('Space');
-    } else if (wait === 'early') {
-      await page.waitForFunction((t) => window.__app.game.aim.needle < t, target, { timeout: 10000 });
-      await page.keyboard.press('Space');
-    } else {
-      // never press: the swing fires on its own as a full slice
-    }
     await page.waitForFunction(() => window.__app.game.playback, null, { timeout: 10000 });
     await page.waitForTimeout(600);
     await page.screenshot({ path: out + `/flash-${wait}.png` });

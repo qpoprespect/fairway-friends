@@ -8,7 +8,7 @@ const HOLE_END_MS = 7000;
 const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
 
-export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60 };
+export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: false };
 
 let idCounter = 1;
 
@@ -199,6 +199,7 @@ export class Room {
       shotInProgress: false,
       shotId: 0,
       mode: settings.mode,
+      beer: !!settings.beer,
       names: Object.fromEntries(order.map((pid) => [pid, { name: this.players.get(pid).name, cosmetics: this.players.get(pid).cosmetics }])),
     };
     this.sendLobby();
@@ -387,6 +388,7 @@ export class Room {
       shotId: m.shotId,
       state: this.state,
       mode: m.mode,
+      beer: !!m.beer,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
     };
   }
@@ -410,6 +412,7 @@ export function cleanSettings(s) {
   if (['short', 'front', 'full'].includes(s.holes)) out.holes = s.holes;
   if ([0, 30, 45, 60, 90].includes(+s.shotClock)) out.shotClock = +s.shotClock;
   if (typeof s.startHole === 'number') out.startHole = s.startHole;
+  out.beer = s.beer === true;
   return out;
 }
 

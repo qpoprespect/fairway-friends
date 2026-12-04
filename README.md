@@ -3,7 +3,7 @@
 A 3D multiplayer golf game for the browser. Create a private lobby, send the room code to friends, and play turn by turn with 2–8 players on five themed golf courses and a mini golf park.
 
 - **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
-- **Modes:** Quick Match (public matchmaking), Play With Friends (private room code), Tournament (holes from every course), Practice (solo, no clock, reset/skip) and Mini Golf.
+- **Modes:** Beer Golf (everyone drinks after each hole and gets wobblier), Play With Friends (private room code), Tournament (holes from every course), Practice (solo, no clock, reset/skip) and Mini Golf. Beer Golf can also be switched on in any friends lobby.
 - **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties. Live leaderboard, scorecard and hole-out celebrations.
 - **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
 - **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
@@ -68,7 +68,7 @@ Choose one of these options:
 3. The host picks the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
 4. Players take turns. Everyone tees off first, then whoever is farthest from the pin plays next. Everyone sees every ball, golfer, shot and score in real time.
 
-**Quick Match** puts you in a public room with whoever else is searching. It starts automatically 20 seconds after a second player joins.
+**Beer Golf:** every player downs a beer after each hole. Golfers sway, droop and flush, the screen goes hazy, and your aim and power meter wobble more with every beer.
 
 ## Controls
 
@@ -79,6 +79,7 @@ Choose one of these options:
 | Change club | **Q / E**, or **1–4** |
 | Spin (backspin / topspin) | **W / S** |
 | Overview camera | **V** |
+| Read the green (slope arrows) | **G**, or the Read Green button when putting |
 | Zoom | Mouse wheel |
 | Scorecard | **Tab** |
 | Chat | **Enter** |

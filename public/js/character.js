@@ -29,6 +29,28 @@ function eyeTexture(color) {
 const EYE_GEO = new THREE.SphereGeometry(0.0125, 18, 12);
 const LID_GEO = new THREE.SphereGeometry(0.0134, 16, 6, 0, Math.PI * 2, 0, 1.05);
 
+// beer bottle, lying along +y (rotated into the fist when held)
+let BEER = null;
+function beerBottle() {
+  if (!BEER) {
+    const glass = new THREE.MeshStandardMaterial({ color: '#7a3d0c', roughness: 0.15, metalness: 0.1 });
+    const label = new THREE.MeshStandardMaterial({ color: '#f3e7c4', roughness: 0.6 });
+    const cap = new THREE.MeshStandardMaterial({ color: '#d8b13a', roughness: 0.3, metalness: 0.6 });
+    BEER = {
+      parts: [
+        [new THREE.CylinderGeometry(0.028, 0.028, 0.13, 12), glass, 0],
+        [new THREE.CylinderGeometry(0.0285, 0.0285, 0.06, 12), label, -0.005],
+        [new THREE.CylinderGeometry(0.011, 0.026, 0.05, 10), glass, 0.09],
+        [new THREE.CylinderGeometry(0.011, 0.011, 0.035, 10), glass, 0.13],
+        [new THREE.CylinderGeometry(0.013, 0.013, 0.008, 10), cap, 0.15],
+      ],
+    };
+  }
+  const g = new THREE.Group();
+  for (const [geo, m, y] of BEER.parts) { const me = new THREE.Mesh(geo, m); me.position.y = y; g.add(me); }
+  return g;
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const X = new THREE.Vector3(1, 0, 0);
@@ -277,6 +299,9 @@ export class Character {
     this.stateT = 0;
     this.clubType = 'driver';
     this.handTargets = [new THREE.Vector3(), new THREE.Vector3()];
+    this.sipPhase = Math.random() * 9;
+    this.drunk = 0; // 0 sober .. 1 hammered (Beer Golf)
+    this.hasBeer = false;
     this._thumb = { R: null, L: null }; // last thumb direction per hand, keeps the grip from flipping
     this._prevQ = null; // last bone rotations, for rate-limited (glitch-free) motion
     this._dt = 1 / 60;
@@ -357,7 +382,9 @@ export class Character {
       lid.position.copy(eye.position);
       lid.rotation.x = 0.55;
       hb.add(eye, lid);
+      (this.lids ||= []).push(lid);
     }
+    this.lids = this.lids.slice(-2);
     // hands (the generated hand is a left hand; the right one is mirrored) — golf glove on the left
     this.hands = {};
     for (const side of ['L', 'R']) {
@@ -366,6 +393,11 @@ export class Character {
       this.bones['hand.' + side].add(h);
       this.hands[side] = h;
     }
+    this.beer = beerBottle();
+    this.beer.position.set(0.0, -0.078, 0.03); // in the fist
+    this.beer.rotation.z = -Math.PI / 2; // along the hand's thumb axis, cap toward the thumb
+    this.beer.visible = false;
+    this.bones['hand.L'].add(this.beer);
 
     // club
     this.club = new THREE.Group();
@@ -393,6 +425,7 @@ export class Character {
     hb.add(this.hat);
 
     this.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    this.setDrunk(this.drunk, this.hasBeer);
     this.updatePose(0);
   }
 
@@ -416,6 +449,19 @@ export class Character {
   }
 
   /** States: idle, address, celebrate, sad, walk, victory */
+  /** Beer Golf: how drunk this golfer looks (0..1), and whether they carry a beer between shots. */
+  setDrunk(level, hasBeer = true) {
+    this.drunk = Math.max(0, Math.min(1, level));
+    this.hasBeer = hasBeer;
+    const L = this.drunk;
+    if (this.mats) {
+      this.mats.head.color.setRGB(1, 1 - 0.16 * L, 1 - 0.2 * L); // flushed face
+      this.mats.skin.color.set(this.parts.type.skin).multiply(new THREE.Color(1, 1 - 0.12 * L, 1 - 0.15 * L));
+    }
+  }
+  /** Chug a beer (end of hole in Beer Golf). */
+  drink() { this.setState('drink'); }
+
   setState(s) {
     if (this.state !== s) { this.state = s; this.stateT = 0; }
   }
@@ -450,6 +496,7 @@ export class Character {
     for (const l of legs) l.set(0, 0, 0);
     this.pose.knee = 0;
     const putt = this.clubType === 'putter';
+    this._leftThumb = null;
     let clubDir = null;
     let gripBoth = false;
 
@@ -527,6 +574,19 @@ export class Character {
         break;
       }
       case 'victory': this._victory(st, (d) => { clubDir = d; }); break;
+      case 'drink': {
+        // bring the bottle up and tip it back
+        const up = Math.min(1, st / 0.5) * (st > 2.6 ? Math.max(0, 1 - (st - 2.6) / 0.4) : 1);
+        const tip = up * Math.min(1, Math.max(0, (st - 0.4) / 0.6));
+        this.handTargets[0].set(-0.25, 0.85, 0.04);
+        this.handTargets[1].set(0.25 - 0.19 * up, 0.86 + 0.7 * up, 0.04 + 0.1 * up);
+        this._leftThumb = new THREE.Vector3(-0.2, 1 - tip * 1.6, 0.6 - tip * 0.3).normalize();
+        headR.x = -0.45 * tip;
+        torso.x = -0.08 * tip;
+        clubDir = new THREE.Vector3(-0.1, -1, 0.3).normalize();
+        if (st > 3.0) this.setState('idle');
+        break;
+      }
       default: {
         // idle: weight shifts, breathing, looking around, club resting by the right foot
         const br = Math.sin(t * 1.6) * 0.008;
@@ -538,8 +598,34 @@ export class Character {
         this.handTargets[0].set(-0.26, 0.9, 0.16);
         this.handTargets[1].set(0.25, 0.85, 0.04);
         clubDir = new THREE.Vector3(-0.1, -1, 0.3).normalize();
+        if (this.hasBeer) {
+          // hold the beer up a little, with an occasional sip
+          const cyc = (t + this.sipPhase) % 9;
+          const sip = cyc < 1.8 ? Math.sin((cyc / 1.8) * Math.PI) : 0;
+          this.handTargets[1].set(0.25 - 0.17 * sip, 0.98 + 0.55 * sip, 0.16 + 0.05 * sip);
+          this._leftThumb = new THREE.Vector3(0, 1 - sip * 1.2, 0.5).normalize();
+          headR.x += -0.25 * sip;
+        }
       }
     }
+    // drowsiness: slow sway and stagger, nodding head, slumped shoulders
+    const L = this.drunk;
+    if (L > 0) {
+      const sw = Math.sin(t * 0.9) * 0.6 + Math.sin(t * 2.3 + 1) * 0.25;
+      body.rotation.z += sw * 0.045 * L;
+      body.rotation.x += Math.sin(t * 0.7 + 2) * 0.025 * L;
+      if (this.state !== 'swinging' && this.state !== 'address') body.position.x += Math.sin(t * 0.45) * 0.06 * L;
+      torso.z += sw * 0.05 * L;
+      torso.x += 0.06 * L;
+      headR.x += 0.12 * L + Math.max(0, Math.sin(t * 0.37)) * 0.25 * L * L;
+      headR.y += Math.sin(t * 0.8) * 0.12 * L;
+    }
+    if (this.lids) {
+      const blinkT = (t + this.sipPhase) % (4 - L * 1.5);
+      const blink = blinkT < 0.12 ? Math.sin((blinkT / 0.12) * Math.PI) : 0;
+      for (const lid of this.lids) lid.rotation.x = 0.55 + 0.6 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L);
+    }
+    if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad');
     this._applyRig(clubDir || new THREE.Vector3(0, -1, 0), gripBoth);
   }
 
@@ -581,6 +667,7 @@ export class Character {
       const holds = i === 0 || gripBoth;
       const X = new THREE.Vector3();
       if (holds) X.copy(clubDir); // thumbs point down the shaft
+      else if (side === 'L' && this._leftThumb) X.copy(this._leftThumb);
       else X.set(0, 0, 1);
       const shPos = new THREE.Vector3(), shQ = new THREE.Quaternion();
       this._bodySpace('upperArm.' + side, shPos, shQ, true);

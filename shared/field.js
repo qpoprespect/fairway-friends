@@ -95,6 +95,17 @@ export class HoleField {
     this.greenElev = 4 + (h.greenH || 0);
     const r = mulberry32(this.seed);
     this.tilt = h.tilt || [(r() - 0.5) * 0.05, (r() - 0.5) * 0.05];
+    // green contours (own random stream so the rest of the hole is unchanged):
+    // a steeper overall tilt, a ridge/tier across the green and rolling swales
+    {
+      const gr = mulberry32(this.seed ^ 0x6e3e51);
+      const a = gr() * Math.PI * 2, m = 0.012 + gr() * 0.014;
+      this.tilt = [this.tilt[0] * 0.4 + Math.cos(a) * m, this.tilt[1] * 0.4 + Math.sin(a) * m];
+      const ta = gr() * Math.PI * 2;
+      const size = Math.max(h.green[0], h.green[1]);
+      this.tier = gr() < 0.65 ? { dx: Math.cos(ta), dz: Math.sin(ta), off: (gr() - 0.5) * size * 0.8, amp: (gr() < 0.5 ? -1 : 1) * (0.14 + gr() * 0.14), w: 3.2 + gr() * 1.5 } : null;
+      this.swale = 0.1 + gr() * 0.12;
+    }
     this.bunkers = h.bunkers || [];
     this.waters = h.water || [];
     this.hills = h.hills || [];
@@ -178,7 +189,7 @@ export class HoleField {
     // Green
     const ge = ellipseVal(x, z, this.greenE);
     if (ge < 2.2) {
-      const gp = this.greenElev + this.tilt[0] * (x - this.greenC.x) + this.tilt[1] * (z - this.greenC.z) + this.noise2.noise(x / 13, z / 13) * 0.28;
+      const gp = this.greenSurface(x, z);
       h = lerp(h, gp, 1 - smoothstep(1.05, 2.0, ge));
     }
     for (const b of this.bunkers) {
@@ -190,6 +201,21 @@ export class HoleField {
     const dt = Math.sqrt(dtx * dtx + dtz * dtz);
     if (dt < 12) h = lerp(h, this.teeElev + 0.45, 1 - smoothstep(5, 11, dt));
     return h;
+  }
+
+  // Putting surface: tilt + tier + swales. Within ~1.5 m of the cup the contours fade into the
+  // plain tilt so the hole sits on a fair, puttable slope.
+  greenSurface(x, z) {
+    const plane = this.greenElev + this.tilt[0] * (x - this.greenC.x) + this.tilt[1] * (z - this.greenC.z);
+    const contour = (px, pz) => {
+      let c = this.noise2.noise(px / 13, pz / 13) * 0.28 + this.noise2.noise(px / 10 + 40, pz / 10 - 17) * this.swale;
+      const t = this.tier;
+      if (t) c += t.amp * smoothstep(-t.w, t.w, (px - this.greenC.x) * t.dx + (pz - this.greenC.z) * t.dz - t.off);
+      return c;
+    };
+    const dp = Math.hypot(x - this.pin.x, z - this.pin.z);
+    const near = 1 - smoothstep(1.2, 3.2, dp);
+    return plane + contour(x, z) * (1 - near) + contour(this.pin.x, this.pin.z) * near;
   }
 
   surface(x, z) {

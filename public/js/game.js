@@ -170,6 +170,7 @@ export class Game {
         if (e.code === 'KeyS') this._setSpin(this.aim.spin - 1);
       }
       if (e.code === 'KeyV') this.overview = !this.overview;
+      if (e.code === 'KeyG') this._toggleReadGreen();
       const em = ['Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'].indexOf(e.code);
       if (em >= 0) this.sendEmote(['👍', '😂', '😮', '🔥', '👏'][em]);
       if (this.snap?.mode === 'practice') {
@@ -214,6 +215,7 @@ export class Game {
     document.querySelectorAll('#hud-emotes [data-emote]').forEach((el) => bind(el, () => this.sendEmote(el.dataset.emote)));
     bind($('hud-menu-btn'), () => this.app.ui.openPause());
     bind($('hud-spin'), () => { if (this.isMyTurn()) this._setSpin(this.aim.spin >= 1 ? -1 : this.aim.spin + 1); });
+    bind($('hud-read'), () => this._toggleReadGreen());
     const input = $('hud-chat-input');
     this.onChatKey = (e) => {
       if (e.key === 'Enter') {
@@ -278,6 +280,10 @@ export class Game {
         break;
       case 'holeEnd':
         this._showHoleSummary();
+        if (this.snap.beer) {
+          setTimeout(() => { if (!this.finished) for (const [, ch] of this.chars) ch.drink(); }, 1400);
+          if (this.snap.holeNum + 1 < this.snap.schedule.length) setTimeout(() => { if (!this.finished) this.flash(`🍺 Bottoms up! Beer #${this.snap.holeNum + 1}`, 'good'); }, 1500);
+        }
         break;
       case 'matchEnd':
         this.finished = true;
@@ -313,6 +319,7 @@ export class Game {
     for (const e of this.emotes) e.sprite.parent?.remove(e.sprite);
     this.emotes = [];
     this.scene.add(this.arc, this.landRing);
+    this._disposeGreenRead();
     this._syncPlayers();
     this._placeBalls();
     this._buildMinimap();
@@ -430,9 +437,13 @@ export class Game {
     return 'wedge';
   }
 
+  // Start roughly toward the target but deliberately off-line, so every shot has to be aimed.
   _autoYaw(pos, club) {
     const t = this.field.aimTarget(pos.x, pos.z, CLUB_RANGE[club]);
-    return Math.atan2(t.x - pos.x, t.z - pos.z);
+    const base = Math.atan2(t.x - pos.x, t.z - pos.z);
+    if (this.field.kind === 'mini' && club === 'putter' && Math.hypot(this.field.pin.x - pos.x, this.field.pin.z - pos.z) < 0.6) return base;
+    const deg = club === 'putter' ? 7 + Math.random() * 13 : 10 + Math.random() * 18;
+    return base + (Math.random() < 0.5 ? -1 : 1) * deg * Math.PI / 180;
   }
 
   _setClub(c) {
@@ -800,6 +811,8 @@ export class Game {
       const ch = this.chars.get(pid);
       const sb = this.snap.balls[pid];
       if (!ch || !sb) return;
+      const L = this.beerLevel();
+      if (ch.drunk !== L || ch.hasBeer !== !!this.snap.beer) ch.setDrunk(L, !!this.snap.beer);
       ch.update(dt);
       const pb = this.playback;
       if (pb && pb.pid === pid) return; // swing in progress, stay put
@@ -954,6 +967,12 @@ export class Game {
       cam.position.y += (Math.random() - 0.5) * this.shake * 0.6;
     }
     cam.lookAt(this.camLook);
+    const L = this.beerLevel();
+    if (L > 0 && this.camMode !== 'intro') {
+      const tt = performance.now() / 1000;
+      cam.rotateZ((Math.sin(tt * 0.7) * 0.6 + Math.sin(tt * 1.9) * 0.4) * 0.035 * L);
+      cam.rotateX(Math.sin(tt * 0.9 + 1) * 0.012 * L);
+    }
     const fp = this.playback?.pos || (pid ? this._ballPhysPos(pid) : new THREE.Vector3(f.tee.x, f.tee.y, f.tee.z));
     this.world.setFocus(fp.x, fp.y, fp.z);
   }
@@ -970,10 +989,18 @@ export class Game {
         if (this.keys.KeyA || this.keys.ArrowLeft) this.aim.yaw += rate * dt;
         if (this.keys.KeyD || this.keys.ArrowRight) this.aim.yaw -= rate * dt;
       }
+      const L = this.beerLevel();
+      const tt = performance.now() / 1000;
+      if (L > 0) {
+        // the aim slowly drifts on its own; keep correcting it
+        const drift = Math.sin(tt * 0.53) * 0.6 + Math.sin(tt * 1.37 + 1) * 0.4;
+        this.aim.yaw += drift * (this.aim.club === 'putter' ? 0.06 : 0.11) * L * dt * (this.aim.charging ? 0.5 : 1);
+      }
       if (this.aim.charging) {
-        this.aim.phase += dt / 1.15;
+        this.aim.phase += (dt / 1.15) * (1 + 0.45 * L * Math.sin(tt * 3.1));
         if (this.aim.phase >= 2) this.aim.phase -= 2;
         this.aim.power = this.aim.phase < 1 ? this.aim.phase : 2 - this.aim.phase;
+        if (L > 0) this.aim.power = Math.max(0, Math.min(1, this.aim.power + Math.sin(tt * 11.3) * 0.02 * L));
       }
       if (this.aim.stage === 'accuracy') {
         this._moveNeedle();
@@ -988,6 +1015,7 @@ export class Game {
       this._cancelSwing();
     }
     this._updatePlayback(dt);
+    this._updateGreenRead();
     this._updateCharacters(dt);
     this._updateAimVisuals(mine);
     this._updateCamera(dt);
@@ -1004,6 +1032,7 @@ export class Game {
     });
     // HUD per-frame
     this._updateHudFrame();
+    this._updateBeerHud();
     if (!this._mmT || now - this._mmT > 70) { this._mmT = now; this._drawMinimap(); }
     const obsTime = this.playback && this.playback.shot.t0 ? this.playback.shot.t0 + (this.playback.t - (this.playback.shot.windup || WINDUP)) : this.net.serverNow() / 1000;
     return obsTime;
@@ -1196,9 +1225,111 @@ export class Game {
     document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => el.classList.toggle('active', el.dataset.club === (aim?.club || '')));
   }
 
+  // ---------------------------------------------------------------- Beer Golf
+  /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
+  beerLevel() {
+    const s = this.snap;
+    if (!s || !s.beer) return 0;
+    const beers = Math.max(0, s.holeNum);
+    return Math.min(1, beers / Math.max(2, Math.min(5, s.schedule.length - 1)));
+  }
+
+  _updateBeerHud() {
+    const s = this.snap;
+    const el = $('hud-beer');
+    const on = !!(s && s.beer);
+    el.classList.toggle('hidden', !on);
+    const L = this.beerLevel();
+    $('beer-fx').style.opacity = on ? String(Math.min(0.85, L * 0.85)) : '0';
+    if (!on) return;
+    const beers = Math.max(0, s.holeNum);
+    const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];
+    el.textContent = `🍺 × ${beers} • ${words[Math.min(words.length - 1, Math.round(L * (words.length - 1)))]}`;
+  }
+
+  // ---------------------------------------------------------------- read the green
+  _toggleReadGreen() {
+    if (!this.field) return;
+    this.readGreen = !this.readGreen;
+    if (this.readGreen && !this.greenRead) this._buildGreenRead();
+    if (this.greenRead) this.greenRead.mesh.visible = this.readGreen;
+    $('hud-read').classList.toggle('on', !!this.readGreen);
+  }
+
+  _disposeGreenRead() {
+    if (this.greenRead) {
+      this.greenRead.mesh.parent?.remove(this.greenRead.mesh);
+      this.greenRead.mesh.geometry.dispose();
+      this.greenRead.mesh.material.dispose();
+    }
+    this.greenRead = null;
+    this.readGreen = false;
+    $('hud-read')?.classList.remove('on');
+  }
+
+  // arrows across the putting surface pointing downhill; longer/redder = steeper. They creep downhill.
+  _buildGreenRead() {
+    const f = this.field;
+    const mini = f.kind === 'mini';
+    const step = mini ? 0.55 : 1.3;
+    const cx = mini ? f.pin.x : f.greenC.x, cz = mini ? f.pin.z : f.greenC.z;
+    const R = mini ? 7 : Math.max(f.hole.green[0], f.hole.green[1]) + 3;
+    const pts = [];
+    const e = 0.3;
+    for (let x = cx - R; x <= cx + R; x += step) for (let z = cz - R; z <= cz + R; z += step) {
+      const surf = f.surface(x, z);
+      if (!(surf === 'green' || surf === 'fringe' || surf === 'carpet')) continue;
+      if (Math.hypot(x - f.pin.x, z - f.pin.z) < 0.35) continue;
+      const gx = (f.height(x + e, z) - f.height(x - e, z)) / (2 * e), gz = (f.height(x, z + e) - f.height(x, z - e)) / (2 * e);
+      const sl = Math.hypot(gx, gz);
+      pts.push({ x, z, dx: -gx / (sl || 1), dz: -gz / (sl || 1), sl, ph: Math.random() });
+    }
+    // flat arrow pointing +z, lying on the ground
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.06, -0.3); shape.lineTo(0.06, -0.3); shape.lineTo(0.06, 0.02); shape.lineTo(0.16, 0.02); shape.lineTo(0, 0.3); shape.lineTo(-0.16, 0.02); shape.lineTo(-0.06, 0.02); shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2); // tip (+y in the shape) now points to +z
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4 });
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, pts.length));
+    mesh.count = pts.length;
+    mesh.renderOrder = 3;
+    mesh.frustumCulled = false;
+    const col = new THREE.Color(), flat = new THREE.Color('#ffffff'), mid = new THREE.Color('#ffd23f'), steep = new THREE.Color('#ff3b3b');
+    pts.forEach((p, i) => {
+      const k = Math.min(1, p.sl / 0.07);
+      col.copy(flat).lerp(mid, Math.min(1, k * 2)).lerp(steep, Math.max(0, k * 2 - 1));
+      mesh.setColorAt(i, col);
+    });
+    this.scene.add(mesh);
+    this.greenRead = { mesh, pts, step, mini };
+  }
+
+  _updateGreenRead() {
+    const g = this.greenRead;
+    const mine = this.isMyTurn();
+    const putting = mine && this.aim.club === 'putter';
+    $('hud-read').classList.toggle('hidden', !putting);
+    if (!g || !this.readGreen) return;
+    if (!putting && !this.overview) { g.mesh.visible = false; return; }
+    g.mesh.visible = true;
+    const f = this.field, t = performance.now() / 1000;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    g.pts.forEach((p, i) => {
+      const k = Math.min(1, p.sl / 0.07);
+      const flow = ((t * (0.25 + k * 0.6) + p.ph) % 1) - 0.5;
+      const x = p.x + p.dx * flow * g.step * 0.5, z = p.z + p.dz * flow * g.step * 0.5;
+      pos.set(x, f.height(x, z) + 0.03, z);
+      q.setFromAxisAngle(up, Math.atan2(p.dx, p.dz));
+      const len = (0.45 + 1.0 * k) * (g.mini ? 0.55 : 1.15);
+      sc.set(len * 0.8, 1, len);
+      m4.compose(pos, q, sc);
+      g.mesh.setMatrixAt(i, m4);
+    });
+    g.mesh.instanceMatrix.needsUpdate = true;
+  }
+
   // Wii-style course map in the bottom-right: the whole hole, shaded hills, trees,
   // every ball, and your aim line with the landing spot and distance.
-  _buildMinimap() {
+  _buildMinimap(region = null) {
     const f = this.field;
     const cv = $('minimap');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1208,15 +1339,16 @@ export class Game {
     const W = cv.width, H = cv.height;
     const phi = Math.atan2(f.pin.x - f.tee.x, f.pin.z - f.tee.z);
     const d = { x: Math.sin(phi), z: Math.cos(phi) }, r = { x: -Math.cos(phi), z: Math.sin(phi) };
-    const pts = f.path.map(([x, z]) => [x, z]);
+    let pts = f.path.map(([x, z]) => [x, z]);
     if (f.circles) for (const c of f.circles) pts.push([c[0] + c[2], c[1]], [c[0] - c[2], c[1]], [c[0], c[1] + c[2]], [c[0], c[1] - c[2]]);
+    if (region) pts = [[region.x + region.r, region.z], [region.x - region.r, region.z], [region.x, region.z + region.r], [region.x, region.z - region.r]];
     let minA = Infinity, maxA = -Infinity, minL = Infinity, maxL = -Infinity;
     for (const [x, z] of pts) {
       const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z, l = (x - f.tee.x) * r.x + (z - f.tee.z) * r.z;
       minA = Math.min(minA, a); maxA = Math.max(maxA, a); minL = Math.min(minL, l); maxL = Math.max(maxL, l);
     }
     const mini = f.kind === 'mini';
-    const marg = mini ? 2.5 : 30;
+    const marg = region ? 1 : mini ? 2.5 : 30;
     minA -= marg; maxA += marg; minL -= marg; maxL += marg;
     const scale = Math.min((H - 16 * dpr) / (maxA - minA), (W - 16 * dpr) / (maxL - minL));
     const cA = (minA + maxA) / 2, cL = (minL + maxL) / 2;
@@ -1246,8 +1378,8 @@ export class Game {
     const sg = small.getContext('2d');
     const img = sg.createImageData(gw, gh);
     const hs = f.height.bind(f);
-    const e = 1.5; // m, slope sample step
-    const stripeW = mini ? 0.6 : 7;
+    const e = region ? 0.5 : 1.5; // m, slope sample step
+    const stripeW = mini ? 0.6 : region ? 1.5 : 7;
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
       const [x, z] = this.mm.fromMap((i + 0.5) * cell, (j + 0.5) * cell);
       const surf = f.surface(x, z);
@@ -1257,7 +1389,7 @@ export class Game {
         // hill shading, light from the upper left of the map
         const h0 = hs(x, z);
         const dl = (hs(x + r.x * e, z + r.z * e) - h0) / e, da = (hs(x + d.x * e, z + d.z * e) - h0) / e;
-        k = 1 + Math.max(-0.28, Math.min(0.28, (-dl + da) * 0.9));
+        k = 1 + Math.max(-0.28, Math.min(0.28, (-dl + da) * (region ? 4 : 0.9)));
         if (surf === 'fairway' || surf === 'green' || surf === 'tee' || surf === 'carpet') {
           const a = (x - f.tee.x) * d.x + (z - f.tee.z) * d.z;
           k *= Math.floor(a / stripeW) % 2 ? 1.06 : 0.97; // mowing stripes
@@ -1301,12 +1433,45 @@ export class Game {
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.14)');
     g.fillStyle = vg; g.fillRect(0, 0, W, H);
     this.mmBg = bg;
+    this.mmRegion = region;
+    if (region) {
+      // contour hints on the zoomed green: little downhill ticks
+      const step = 1.6;
+      g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1.2 * dpr;
+      for (let x = region.x - region.r; x <= region.x + region.r; x += step) for (let z = region.z - region.r; z <= region.z + region.r; z += step) {
+        if (f.surface(x, z) !== 'green') continue;
+        const gx = (f.height(x + 0.3, z) - f.height(x - 0.3, z)) / 0.6, gz = (f.height(x, z + 0.3) - f.height(x, z - 0.3)) / 0.6;
+        const sl = Math.hypot(gx, gz);
+        if (sl < 0.004) continue;
+        const L = Math.min(1, sl / 0.07) * step * 0.45;
+        const [u0, v0] = this.mm.toMap(x, z), [u1, v1] = this.mm.toMap(x - gx / sl * L, z - gz / sl * L);
+        g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke();
+        g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.arc(u1, v1, 1.6 * dpr, 0, 7); g.fill();
+      }
+    }
+  }
+
+  // full-hole map normally; zoom in on the green when the player up is putting (golf courses)
+  _mapRegionFor() {
+    const f = this.field;
+    if (!f || f.kind === 'mini' || !this.turn || this.playback) return this.mmRegion || null;
+    const sb = this.snap.balls[this.turn];
+    if (!sb?.pos) return null;
+    const p = this._ballPhysPos(this.turn);
+    const s = f.surface(p.x, p.z);
+    if (s !== 'green' && s !== 'fringe') return null;
+    const d = Math.hypot(p.x - f.pin.x, p.z - f.pin.z);
+    if (d > 40) return null;
+    const r = Math.max(Math.max(f.hole.green[0], f.hole.green[1]) + 2, d + 3);
+    return { x: (p.x + f.pin.x) / 2 * 0.3 + f.greenC.x * 0.7, z: (p.z + f.pin.z) / 2 * 0.3 + f.greenC.z * 0.7, r };
   }
 
   _drawMinimap() {
     if (!this.mmBg || !this.snap) return;
     const cv = $('minimap');
-    if (this._mmCss !== (cv.clientWidth + 'x' + cv.clientHeight) && cv.clientWidth > 0) this._buildMinimap();
+    const want = this._mapRegionFor();
+    const sameRegion = (a, b) => (!a && !b) || (a && b && Math.abs(a.x - b.x) < 2 && Math.abs(a.z - b.z) < 2 && Math.abs(a.r - b.r) < 2);
+    if ((this._mmCss !== (cv.clientWidth + 'x' + cv.clientHeight) && cv.clientWidth > 0) || !sameRegion(want, this.mmRegion)) this._buildMinimap(want);
     const g = cv.getContext('2d');
     const dpr = this.mm.dpr;
     g.clearRect(0, 0, cv.width, cv.height);
@@ -1343,6 +1508,21 @@ export class Game {
         g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke();
         g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5 * dpr;
         g.beginPath(); g.moveTo(u0, v0); g.lineTo(u1, v1); g.stroke();
+        // big aim arrow from the ball, pointing where you're aiming
+        {
+          const ang = Math.atan2(v1 - v0, u1 - u0);
+          const al = Math.min(Math.hypot(u1 - u0, v1 - v0) * 0.45, 46 * dpr), aw = 11 * dpr;
+          const tx = u0 + Math.cos(ang) * (al + 8 * dpr), ty = v0 + Math.sin(ang) * (al + 8 * dpr);
+          const bx = u0 + Math.cos(ang) * 8 * dpr, by = v0 + Math.sin(ang) * 8 * dpr;
+          const nx = -Math.sin(ang), ny = Math.cos(ang);
+          const hx = tx - Math.cos(ang) * aw * 1.5, hy = ty - Math.sin(ang) * aw * 1.5;
+          g.beginPath();
+          g.moveTo(bx + nx * aw * 0.4, by + ny * aw * 0.4); g.lineTo(hx + nx * aw * 0.4, hy + ny * aw * 0.4);
+          g.lineTo(hx + nx * aw, hy + ny * aw); g.lineTo(tx, ty); g.lineTo(hx - nx * aw, hy - ny * aw);
+          g.lineTo(hx - nx * aw * 0.4, hy - ny * aw * 0.4); g.lineTo(bx - nx * aw * 0.4, by - ny * aw * 0.4); g.closePath();
+          g.fillStyle = mine ? '#ff5a3c' : this.playerColor(pid); g.strokeStyle = '#fff'; g.lineWidth = 2 * dpr;
+          g.fill(); g.stroke();
+        }
         const rad = Math.max(5 * dpr, (aim.club === 'putter' ? 0.6 : len * 0.07) * this.mm.scale);
         g.fillStyle = 'rgba(255,225,77,0.25)'; g.strokeStyle = '#ffe14d'; g.lineWidth = 2 * dpr;
         g.beginPath(); g.arc(u1, v1, rad, 0, 7); g.fill(); g.stroke();
@@ -1398,6 +1578,8 @@ export class Game {
   }
 
   _teardownHud() {
+    $('beer-fx').style.opacity = '0';
+    this._disposeGreenRead();
     $('hud').classList.add('hidden');
     $('hole-summary').classList.add('hidden');
     $('scorecard').classList.add('hidden');
