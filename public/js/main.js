@@ -6,6 +6,7 @@ import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
+import { MenuCart } from './menucart.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
@@ -267,7 +268,9 @@ class App {
     ch.setClub('driver');
     this.world.scene.add(ch.root);
     this.previewChar = ch;
-    this.menuActors = [ch];
+    // ...and out on the course, the same golfer drunk-driving a cart and throwing up
+    this.menuCart = new MenuCart(this.world.scene, field, this.profile.cosmetics, PLAYER_COLORS[0]);
+    this.menuActors = [ch, this.menuCart];
   }
 
   _clearMenuActors() {
@@ -276,6 +279,7 @@ class App {
     this.menuActors = [];
     this.podium = [];
     this.previewChar = null;
+    this.menuCart = null;
   }
 
   previewVictory(on) {
@@ -362,6 +366,15 @@ class App {
         // shift the character to the right of the screen
         const right = new THREE.Vector3().subVectors(look, this.camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
         this.camera.lookAt(look.addScaledVector(right, -1.0));
+      } else if (this.menuCart) {
+        // follow the cart from the side, with it on the right of the screen (the menu is on the left)
+        const c = this.menuCart, fp = c.focus();
+        const a = c.yaw + Math.PI * 0.5 + Math.sin(this.menuT * 0.12) * 0.3;
+        const target = new THREE.Vector3(fp.x + Math.sin(a) * 9, fp.y + 2.6, fp.z + Math.cos(a) * 9);
+        if (this.camera.position.distanceTo(target) > 40) this.camera.position.copy(target);
+        else this.camera.position.lerp(target, 1 - Math.exp(-dt * 2.5));
+        const right = new THREE.Vector3().subVectors(fp, this.camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
+        this.camera.lookAt(fp.clone().addScaledVector(right, -2.6));
       } else {
         const a = this.menuT * 0.04;
         const mid = f.pointAt(f.length * 0.55);
@@ -370,7 +383,8 @@ class App {
         this.camera.position.lerp(target, this.menuT < 0.1 ? 1 : 0.02);
         this.camera.lookAt(mid.x, f.height(mid.x, mid.z), mid.z);
       }
-      this.world.setFocus(this.previewChar ? this.previewChar.root.position.x : f.tee.x, f.tee.y, this.previewChar ? this.previewChar.root.position.z : f.tee.z);
+      const fc = this.screenId !== 'scr-custom' && this.menuCart ? this.menuCart.focus() : this.previewChar ? this.previewChar.root.position : f.tee;
+      this.world.setFocus(fc.x, fc.y, fc.z);
     }
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);

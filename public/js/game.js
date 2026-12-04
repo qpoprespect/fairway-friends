@@ -43,7 +43,7 @@ function puttDistance(power, surface, mini) {
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 
-class Particles {
+export class Particles {
   constructor(scene, size, max = 1500, additive = false) {
     this.max = max;
     this.pos = new Float32Array(max * 3);

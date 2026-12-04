@@ -14,8 +14,8 @@ const WALK = 4.6, SPRINT = 7.8, TURN = 2.6;
 const CART_MAX = 13, CART_REV = 4, CART_ACC = 6.5;
 const AT_BALL = 4.5;
 // seats in cart space (+z forward, +x is the cart's left)
-const SEATS = { driver: [0.3, -0.12], pass: [-0.3, -0.12] };
-const SEAT_Y = 0.62;
+export const SEATS = { driver: [0.3, -0.12], pass: [-0.3, -0.12] };
+export const SEAT_Y = 0.62;
 
 // ---------------------------------------------------------------- golf cart mesh
 export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
