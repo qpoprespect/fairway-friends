@@ -343,7 +343,7 @@ export class Race {
       else me.sp -= Math.sign(me.sp) * Math.min(Math.abs(me.sp), 3 * dt);
       if (me.sp > max) me.sp = Math.max(max, me.sp - 10 * dt);
       const tt = performance.now() / 1000;
-      const wobble = L * (0.75 * Math.sin(tt * 1.15) + 0.45 * Math.sin(tt * 2.9 + 1)) * Math.min(1, Math.abs(me.sp) / 5);
+      const wobble = L * 0.55 * (0.75 * Math.sin(tt * 1.15) + 0.45 * Math.sin(tt * 2.9 + 1)) * Math.min(1, Math.abs(me.sp) / 5);
       me.yaw += (turn + wobble) * 1.15 * Math.min(1, Math.abs(me.sp) / 6) * Math.sign(me.sp || 1) * dt;
       me.x += Math.sin(me.yaw) * me.sp * dt;
       me.z += Math.cos(me.yaw) * me.sp * dt;
@@ -354,7 +354,11 @@ export class Race {
         const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), rr = o.r + 0.8;
         if (d >= rr) continue;
         if (Math.abs(me.sp) > CRASH_SPEED && o.kind !== 'cone') { this._crash(me, true, (o.kind.startsWith('your') ? '' : 'a ') + o.kind); break; }
-        if (o.kind === 'cone' && o.mesh && !o.hit) { o.hit = true; o.vx = Math.sin(me.yaw) * me.sp * 0.8; o.vz = Math.cos(me.yaw) * me.sp * 0.8; o.vy = 3; me.sp *= 0.85; continue; }
+        if (o.kind === 'cone') {
+          // cones just get bowled over (once): never something you bounce off
+          if (!o.hit) { o.hit = true; o.vx = Math.sin(me.yaw) * me.sp * 0.8 + (dx > 0 ? -2 : 2); o.vz = Math.cos(me.yaw) * me.sp * 0.8; o.vy = 4; me.sp *= 0.92; }
+          continue;
+        }
         me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
         me.sp *= -0.3;
       }
@@ -411,7 +415,13 @@ export class Race {
     }
     // cones knocked flying
     for (const o of this.obstacles) {
-      if (!o.hit || !o.mesh || o.settled) continue;
+      if (!o.hit || !o.mesh || o.gone) continue;
+      if (o.settled) {
+        // lie there a moment, then vanish
+        o.fade = (o.fade || 0) + dt;
+        if (o.fade > 1.5) { o.mesh.visible = false; o.gone = true; }
+        continue;
+      }
       o.vy -= 9.8 * dt;
       o.mesh.position.x += o.vx * dt; o.mesh.position.z += o.vz * dt; o.mesh.position.y += o.vy * dt;
       o.mesh.rotation.x += 8 * dt; o.mesh.rotation.z += 5 * dt;
