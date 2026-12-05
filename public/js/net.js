@@ -8,6 +8,10 @@ class Emitter {
   emit(type, data) { for (const fn of this.handlers[type] || []) { try { fn(data); } catch (e) { console.error(e); } } for (const fn of this.handlers['*'] || []) fn(data); }
 }
 
+// not worth sending late after a reconnect / only the newest one matters
+const SKIP_OFFLINE = new Set(['aim', 'ping', 'emote', 'grab']);
+const LATEST_ONLY = new Set(['move', 'raceMove']);
+
 export class NetClient extends Emitter {
   constructor() {
     super();
@@ -83,7 +87,12 @@ export class NetClient extends Emitter {
 
   send(msg) {
     if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(msg));
-    else if (msg.t !== 'aim' && msg.t !== 'ping') this.queue.push(msg);
+    else if (!SKIP_OFFLINE.has(msg.t)) {
+      // while the connection is down: positions only need the latest one (not a replay of the whole outage)
+      if (LATEST_ONLY.has(msg.t)) this.queue = this.queue.filter((q) => q.t !== msg.t);
+      this.queue.push(msg);
+      if (this.queue.length > 200) this.queue.splice(0, this.queue.length - 200);
+    }
   }
 
   disconnect() {

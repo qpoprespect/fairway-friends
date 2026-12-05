@@ -71,7 +71,8 @@ export function consume(p, id) {
 
 /** Add (or with a negative n, take) money. Never goes below 0. Saves the profile. */
 export function addMoney(p, n) {
-  p.money = Math.max(0, Math.round(p.money + n));
+  if (!isFinite(n)) return p.money; // never let a bad number wipe out someone's savings
+  p.money = Math.max(0, Math.round((isFinite(p.money) ? p.money : 0) + n));
   saveProfile(p);
   return p.money;
 }

@@ -101,6 +101,8 @@ export class Room {
       delete this.match.balls[id];
       if (this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (this.match.order.length === 0) this.state = 'lobby';
+      // free roam with nobody up: the one who left may have been the last one still playing the hole
+      else if (this.state === 'playing' && !this.match.turn && !this.match.shotInProgress) this._nextTurn();
     }
     this._updateAutoStart();
     this.broadcast({ t: 'chat', system: true, text: `${p.name} left` });
@@ -114,6 +116,8 @@ export class Room {
     if (!p) return;
     p.connected = connected;
     if (!connected && this.state === 'lobby') { this.removePlayer(id); return; }
+    // the host left while everyone was away: whoever comes back first runs the lobby
+    if (connected && !this.players.get(this.hostId)?.connected) this.hostId = id;
     if (!connected && this.hostId === id) {
       const next = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (next) this.hostId = next.id;
@@ -492,7 +496,7 @@ export class Room {
         // ...but only when everyone is waiting on them, never while someone else is playing
         const check = () => {
           if (this.match !== m || this.state !== 'playing' || b.done || b.strokes !== strokes || m.turn === id || m.ready.includes(id)) return;
-          if (m.turn || m.shotInProgress || m.ready.length) { this._timeout(check, 10000); return; }
+          if (m.turn || m.shotInProgress || m.ready.some((pid) => this.players.get(pid)?.connected)) { this._timeout(check, 10000); return; }
           m.ready.push(id);
           this._nextTurn();
         };
