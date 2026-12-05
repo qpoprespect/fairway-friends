@@ -101,12 +101,15 @@ wss.on('connection', (ws) => {
         clearTimeout(c.dropTimer);
         c.name = sanitizeName(msg.name || c.name);
         c.cosmetics = msg.cosmetics || c.cosmetics;
-        ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token: c.token, serverTime: Date.now(), resumed: !!c.roomCode }));
+        // only 'resumed' when they're really still in their room (a refresh in the lobby drops you from it)
         const room = c.roomCode && rooms.get(c.roomCode);
-        if (room && room.players.has(pid)) {
+        const inRoom = !!(room && room.players.has(pid));
+        if (!inRoom) c.roomCode = null;
+        ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token: c.token, serverTime: Date.now(), resumed: inRoom }));
+        if (inRoom) {
           room.setConnected(pid, true);
           send(pid, { t: 'room', room: room.lobbySnapshot() });
-        } else c.roomCode = null;
+        }
         return;
       }
       pid = 'p' + crypto.randomBytes(5).toString('hex');
