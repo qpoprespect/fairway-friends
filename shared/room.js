@@ -12,10 +12,11 @@ const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
 
-// course pickups (free roam on golf holes): spawn spots s0..s15 come from a seed the clients lay out the same way.
-// Weapons (rocket, sky strike) are fired through the server, which stamps the time; victims report hits.
-const ITEM_SPAWNS = 16;
-const ITEM_RESPAWN_MS = 25000;
+// Orbital strike: on about 1 golf hole in 10 one drops on the course (spot s0, laid out by the clients from a seed).
+// Whoever grabs it first holds it; calling it in goes through the server, which stamps the time; the victim reports
+// where it locked on. It doesn't come back once taken.
+const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
+const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
 
 export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true };
@@ -343,7 +344,7 @@ export class Room {
     m.ready = [];
     m.carts = {};
     m.pos = {};
-    m.items = m.roam && m.mode !== 'race' ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
+    m.items = m.roam && m.mode !== 'race' && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
     m.turn = null;
     m.shotInProgress = false;
     this.state = 'playing';
@@ -352,42 +353,35 @@ export class Room {
     this._timeout(() => this._nextTurn(), HOLE_INTRO_MS);
   }
 
-  // ---------------------------------------------------------------- course pickups
-  /** Someone drove / walked through a pickup: first one wins. */
+  // ---------------------------------------------------------------- orbital strike pickup
+  /** Someone drove / walked through the orbital strike: first one wins. */
   _onGrab(id, msg) {
     const m = this.match, it = m?.items;
     if (!it || this.state !== 'playing' || !m.order.includes(id)) return;
     const key = String(msg.id || '').slice(0, 8), now = this.now();
-    if (!/^s\d{1,2}$/.test(key) || +key.slice(1) >= ITEM_SPAWNS) return;
-    if ((it.taken[key] || 0) > now) return; // too late, somebody beat you to it
-    it.taken[key] = now + ITEM_RESPAWN_MS;
-    this.broadcast({ t: 'grab', id: key, playerId: id, ms: ITEM_RESPAWN_MS });
+    if (key !== 's0' || it.taken[key]) return; // too late, somebody beat you to it
+    it.taken[key] = now + ITEM_GONE_MS;
+    this.broadcast({ t: 'grab', id: key, playerId: id, ms: ITEM_GONE_MS });
   }
 
-  /** Fire a held weapon (the client holds the item; we rate-limit and stamp the time everyone flies it from). */
+  /** Call in the orbital strike (the client holds it; we rate-limit and stamp the time everyone plays it from). */
   _onFire(id, msg) {
     const m = this.match, it = m?.items;
     if (!it || this.state !== 'playing' || !m.order.includes(id)) return;
     const now = this.now();
     if (now - (it.lastFire[id] || 0) < FIRE_GAP_MS) return;
     const out = { t: 'fire', id: 'f' + it.n, kind: msg.kind, by: id, at: now };
-    if (msg.kind === 'rocket') {
-      const x = +msg.x, z = +msg.z, yaw = +msg.yaw;
-      if (![x, z, yaw].every(isFinite)) return;
-      Object.assign(out, { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 1000) / 1000 });
-    } else if (msg.kind === 'strike') {
-      if (!m.order.includes(msg.target) || msg.target === id) return;
-      out.target = msg.target;
-    } else return;
+    if (msg.kind !== 'strike' || !m.order.includes(msg.target) || msg.target === id) return;
+    out.target = msg.target;
     it.n++;
     it.lastFire[id] = now;
     this.broadcast(out);
   }
 
-  /** A victim's screen reports a rocket hit, where a sky strike locked on, or that it dodged it. */
+  /** The victim's screen reports where the orbital strike locked on, or that they dodged it. */
   _onBoom(id, msg) {
     const m = this.match;
-    if (!m?.items || this.state !== 'playing' || !['hit', 'lock', 'dodge'].includes(msg.kind)) return;
+    if (!m?.items || this.state !== 'playing' || !['lock', 'dodge'].includes(msg.kind)) return;
     const x = +msg.x, z = +msg.z;
     if (!isFinite(x) || !isFinite(z)) return;
     this.broadcast({ t: 'boom', id: String(msg.id || '').slice(0, 12), kind: msg.kind, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, by: String(msg.by || '').slice(0, 40), playerId: id }, id);
