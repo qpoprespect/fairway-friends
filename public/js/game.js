@@ -177,6 +177,7 @@ export class Game {
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
+      if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
       if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
@@ -521,7 +522,7 @@ export class Game {
   }
 
   _startCharge() {
-    if (!this.isMyTurn() || this.paused) return;
+    if (!this.isMyTurn() || this.paused || this.beer?.gagging()) return;
     if (this.aim.stage === 'accuracy') { this._strike(); return; }
     if (this.aim.charging) return;
     this.aim.charging = true;
@@ -882,7 +883,7 @@ export class Game {
           ch._yaw = ch._yaw == null ? aim.yaw : lerpAngle(ch._yaw, aim.yaw, damp(10, dt));
         } else ch._yaw = aim.yaw;
         ch.setClub(aim.club);
-        if (ch.state !== 'address' && ch.state !== 'swinging') ch.setState('address');
+        if (ch.state !== 'address' && ch.state !== 'swinging' && ch.state !== 'puke') ch.setState('address'); // (gagging at the ball)
         ch.setBackswing(aim.charging ? aim.power : 0);
         this._placeCharAtBall(ch, this._ballPhysPos(pid), ch._yaw);
         this.roam.noteAt(pid, ch.root.position.x, ch.root.position.z, ch._yaw);
@@ -1323,6 +1324,7 @@ export class Game {
   sway(pid = this.myId) {
     if (pid !== this.myId) return this.beerLevel(pid);
     // past 30 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
+    if (this.beer?.steady) return 0; // just gagged it all up at the ball: rock steady for this shot
     return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0)) * (this.beer?.zynFactor ?? 1);
   }
 

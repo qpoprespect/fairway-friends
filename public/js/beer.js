@@ -71,7 +71,6 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v });
-    if (!this.fx().noPuke) this.pukeQueued = true; // it comes back up once this hole is finished (not champagne)
     // why you'd do this to yourself: the perks
     const slammed = g.snap?.beers?.[this.myId] || 0;
     this._later(() => {
@@ -102,7 +101,25 @@ export class Beer {
     this.game.particles.emit(p, n, { speed, up: 1.2, colors: ['#ffffff', '#fff3c8', '#f2c14e', '#e8a33a'], life: 0.8, gravity: 7, drag: 1.2, spread: 0.4 });
   }
 
-  _puke(pid) {
+  /** X at your ball (your turn): gag it all up. The next shot has zero sway, then you're back to your usual drunk. */
+  gag() {
+    const g = this.game, ch = g.chars.get(this.myId);
+    if (!ch || this.dead || g.finished) return;
+    if (!g.isMyTurn() || g._swinging()) { g.flash('🤢 Gag at your ball when it\'s your turn', ''); return; }
+    if (this.steady) { g.flash('Already steady — hit it!', ''); return; }
+    if (this.gagging() || this.busy()) return;
+    if ((this.personal[this.myId] || 0) <= 0 && this.wasted() <= 0) { g.flash("You're sober — nothing to bring up", ''); return; }
+    if (this.fx().noPuke) { g.flash('🍾 Champagne stays down — you can\'t gag it up', ''); return; }
+    this._puke(this.myId, false);
+    g.net.send({ t: 'act', act: 'puke' });
+    this.gagUntil = performance.now() + 3900;
+    this.steady = true;
+    g.flash('🤮 Got it all out — steady hands for this shot', 'good');
+    this.hud();
+  }
+  gagging() { return performance.now() < (this.gagUntil || 0) || (!!this.gagUntil && this.game.chars.get(this.myId)?.state === 'puke'); }
+
+  _puke(pid, sober = true) {
     const g = this.game;
     const ch = g.chars.get(pid);
     if (!ch) return;
@@ -114,7 +131,7 @@ export class Beer {
         g.particles.emit(q, 14, { speed: 0.9, up: -0.6, colors: ['#9bbf2f', '#b8c94a', '#c9a640', '#7d9a26', '#d8cf6a'], life: 1.2, gravity: 9, drag: 0.6, spread: 0.3 });
       }
     });
-    this._later(() => { this.personal[pid] = 0; }, 2400);
+    if (sober) this._later(() => { this.personal[pid] = 0; }, 2400);
   }
 
   _blackout() {
@@ -162,10 +179,10 @@ export class Beer {
     this.hud();
   }
 
-  /** The hole is over: whatever you chugged on it comes back up now. */
+  /** The hole is over (no automatic puking any more - gag with X at your ball if you want to steady up). */
   holeOver() {
     this.zynFactor = 1;
-    if (this.pukeQueued && !this.dead) { this.pukeQueued = false; this.pukeAt = performance.now() + 300; }
+    this.steady = false;
   }
 
   /** Z: pop a zyn (the strongest you've got). Steadies you for the rest of the hole. */
@@ -189,7 +206,7 @@ export class Beer {
     const ch = g.chars.get(m.playerId);
     switch (m.act) {
       case 'drink': this._shotgun(m.playerId, m.v); break;
-      case 'puke': this._puke(m.playerId); break;
+      case 'puke': this._puke(m.playerId, false); break;
       case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); break;
       case 'died': this.deadOf[m.playerId] = 'forever'; ch?.blackout(); g.flash(`☠️ ${g.playerName(m.playerId)} drank themselves to death`, 'bad'); break;
       case 'wake': if (this.deadOf[m.playerId] === 'forever') break; this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
@@ -200,6 +217,8 @@ export class Beer {
 
   update() {
     const g = this.game;
+    // the steady shot is used up once you've hit it (or the turn's gone)
+    if (this.steady && ((g.playback && g.playback.pid === this.myId) || (g.turn !== this.myId && !this.gagging()))) { this.steady = false; this.hud(); }
     if (this.pukeAt != null && performance.now() >= this.pukeAt && !this.dead) {
       const ch = g.chars.get(this.myId);
       const free = ch && !g.isMyTurn() && !(g.playback && g.playback.pid === this.myId) && ch.state !== 'address' && ch.state !== 'swinging' && ch.state !== 'shotgun' && g.turn !== this.myId;
@@ -241,10 +260,14 @@ export class Beer {
       if (z.textContent !== zt) z.textContent = zt;
       z.classList.toggle('hidden', !zt);
     }
+    // gag chip (the old 'holding it in' chip): only at your ball when you've been drinking
     const t = $('hud-puke');
     if (t) {
-      t.classList.toggle('hidden', !this.pukeQueued);
-      if (this.pukeQueued) t.textContent = '🤢 holding it in till the hole\'s over';
+      const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
+      const gt = !show || this.dead ? '' : this.steady ? '🤮 Steady — swing now!' : this.game.isMyTurn() && drunk && !this.fx().noPuke ? '🤢 X / tap: gag it up for a steady shot' : '';
+      if (t.textContent !== gt) t.textContent = gt;
+      t.classList.toggle('hidden', !gt);
+      if (!t._gagBound) { t._gagBound = true; t.style.cursor = 'pointer'; t.style.pointerEvents = 'auto'; t.addEventListener('click', () => this.game.beer?.gag()); }
     }
   }
 
