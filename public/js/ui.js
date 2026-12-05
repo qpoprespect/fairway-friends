@@ -1,6 +1,6 @@
 // Menu screens, lobby, customization, settings, pause & results UI.
 import { COURSES, COURSE_MAP } from '/shared/courses.js';
-import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar } from './cosmetics.js';
+import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar, WEIGHTS, weightOf } from './cosmetics.js';
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
 import { spin, BETS, randomSymbol } from './slots.js';
@@ -361,7 +361,7 @@ export class UI {
 
   renderCustomize() {
     const app = this.app, p = app.profile, c = p.cosmetics;
-    const tabs = [['character', 'Character'], ['outfit', 'Outfit'], ['hat', 'Hats'], ['club', 'Clubs'], ['ball', 'Balls'], ['victory', 'Victory']];
+    const tabs = [['character', 'Character'], ['weight', 'Weight'], ['outfit', 'Outfit'], ['hat', 'Hats'], ['club', 'Clubs'], ['ball', 'Balls'], ['victory', 'Victory']];
     $('cust-tabs').innerHTML = tabs.map(([id, n]) => `<button class="tab ${this.custTab === id ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('');
     $('cust-tabs').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { this.custTab = b.dataset.tab; this.renderCustomize(); }));
     const grid = $('cust-grid');
@@ -375,6 +375,7 @@ export class UI {
     let html = '';
     switch (this.custTab) {
       case 'character': html = `<div class="items">${items('character', 'character')}</div>`; break;
+      case 'weight': html = `<p class="hint">How hard the beers hit you. Lightweights get hammered fast but earn more; heavyweights can drink all day but earn less.</p><div class="items">${WEIGHTS.map((w) => `<div class="item ${weightOf(c).id === w.id ? 'selected' : ''}" data-weight="${w.id}"><span class="item-ico">${w.icon}</span><div class="item-name">${w.name}</div><div class="item-desc">${w.desc}</div></div>`).join('')}</div>`; break;
       case 'outfit': html = swatches('Shirt color', 'shirt', SHIRT_COLORS) + `<div class="sw-label">Shirt style</div><div class="items">${items('pattern', 'pattern')}</div>` + swatches('Pants color', 'pants', PANTS_COLORS); break;
       case 'hat': html = `<div class="items">${items('hat', 'hat')}</div>` + swatches('Hat color', 'hatColor', HAT_COLORS); break;
       case 'club': html = `<div class="items">${items('club', 'club')}</div>`; break;
@@ -383,6 +384,7 @@ export class UI {
     }
     grid.innerHTML = html;
     grid.querySelectorAll('.item').forEach((el) => (el.onclick = () => {
+      if (el.dataset.weight) { c.weight = el.dataset.weight; this._saveCosmetics(); return; }
       if (el.classList.contains('locked')) { this.toast(`Reach level ${CATALOG[el.dataset.cat].find((i) => i.id === el.dataset.id).unlock} to unlock`, 'error'); return; }
       c[el.dataset.key] = el.dataset.id;
       this._saveCosmetics();
@@ -463,9 +465,9 @@ export class UI {
       <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `
-      <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>+${v}</b></div>`).join('')}</div>
+      <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>${v < 0 ? '−' + -v : '+' + v}</b></div>`).join('')}</div>
       <div class="xp-total">+${award.xp} XP</div>
-      ${award.cash ? `<div class="cash-total" title="${award.cash.lines.map(([l, v]) => `${l}: $${v}`).join(' • ')}">💵 +$${award.cash.money} <small>${award.cash.lines.map(([l, v]) => `${escapeHtml(l)} $${v}`).join(' • ')}</small><small>Balance $${this.app.profile.money} — spend it in the 🛒 Pro Shop</small></div>` : ''}
+      ${award.cash ? `<div class="cash-total" title="${award.cash.lines.map(([l, v]) => `${l}: ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}">💵 +$${award.cash.money} <small>${award.cash.lines.map(([l, v]) => `${escapeHtml(l)} ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}</small><small>Balance $${this.app.profile.money} — spend it in the 🛒 Pro Shop</small></div>` : ''}
       <div class="lvl">Level ${p.level}${award.levelUp ? ' <span class="lvlup">LEVEL UP!</span>' : ''}</div>
       <div class="xpbar"><div style="width:${(p.xp / xpForLevel(p.level)) * 100}%"></div></div>
       ${award.unlocked.length ? `<div class="unlocks"><div class="sw-label">New unlocks</div>${award.unlocked.map((u) => `<span class="unlock">${itemIcon(u.cat, u.id)} ${u.name}</span>`).join('')}</div>` : ''}` : '';

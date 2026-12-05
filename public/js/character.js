@@ -1,6 +1,7 @@
 // Realistic golfers: skinned procedural humans (see human.js) posed with IK arms, golf swing and victory animations.
 import * as THREE from 'three';
 import { getHumanParts, BONES, BONE_PARENT, bonePositions, BODY_TYPES } from './human.js';
+import { weightOf } from './cosmetics.js';
 
 const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
 let QUALITY = 'high';
@@ -317,7 +318,7 @@ export class Character {
     const parts = getHumanParts(kind, QUALITY);
     const t = parts.type;
     this.parts = parts;
-    this.body.scale.setScalar(parts.scale);
+    this.body.scale.setScalar(parts.scale * weightOf(c).size); // heavyweights are a bit bigger, lightweights a bit smaller
 
     // skeleton in the bind pose (all bones unrotated)
     const bp = (this.rest = bonePositions(parts.joints));

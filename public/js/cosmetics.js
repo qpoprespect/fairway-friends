@@ -67,8 +67,24 @@ export const HAT_COLORS = ['#ffffff', '#e94b4b', '#3a7bff', '#2a2f3a', '#3ccf6e'
 export const PLAYER_COLORS = ['#ff5a5f', '#3aa0ff', '#ffc93c', '#4cd964', '#b36bff', '#ff8a3d', '#34e0d1', '#ff6fb5'];
 
 export const DEFAULT_COSMETICS = {
-  character: 'ace', hat: 'cap', hatColor: '#ffffff', pattern: 'solid', shirt: '#3a7bff', pants: '#f4f1e8', club: 'classic', ball: 'white', victory: 'jump',
+  character: 'ace', hat: 'cap', hatColor: '#ffffff', pattern: 'solid', shirt: '#3a7bff', pants: '#f4f1e8', club: 'classic', ball: 'white', victory: 'jump', weight: 'middle',
 };
+
+// Weight class (Customize): how hard the beers hit you, and how much cash & XP you get for putting up with it.
+// drunk = each beer counts as this many toward sway / wasted / blackout; reward = cash & XP multiplier; size = body size.
+export const WEIGHTS = [
+  { id: 'light', name: 'Lightweight', icon: '🪶', drunk: 1.5, reward: 1.5, size: 0.94, desc: 'Gets drunk fast (blacks out around 33 beers) • +50% cash & XP' },
+  { id: 'middle', name: 'Middleweight', icon: '🍺', drunk: 1, reward: 1, size: 1, desc: 'Normal tolerance, normal pay' },
+  { id: 'heavy', name: 'Heavyweight', icon: '🐻', drunk: 0.6, reward: 0.7, size: 1.07, desc: 'Holds their beer (blacks out around 83) • −30% cash & XP' },
+];
+export const weightOf = (cosmetics) => WEIGHTS.find((w) => w.id === cosmetics?.weight) || WEIGHTS[1];
+/** The weight-class line for a reward breakdown, and the new total: [line or null, total]. */
+export function weightAdjust(cosmetics, total, unit) {
+  const w = weightOf(cosmetics);
+  if (w.reward === 1 || total <= 0) return [null, total];
+  const d = Math.round(total * (w.reward - 1));
+  return [[`${w.icon} ${w.name} ${d > 0 ? '+' : '−'}${Math.round(Math.abs(w.reward - 1) * 100)}%`, d], total + d];
+}
 
 const KEY = 'fairwayFriends.profile.v1';
 const SKEY = 'fairwayFriends.settings.v1';
@@ -148,6 +164,8 @@ export function awardMatch(profile, { holes, won, playerCount, practice }) {
   add(`Eagles (${eagles})`, eagles * 100);
   add(`Holes in one (${hio})`, hio * 300);
   if (won && playerCount > 1) add('Victory!', 150 + playerCount * 25);
+  const [wline, wxp] = weightAdjust(profile.cosmetics, xp);
+  if (wline) { lines.push(wline); xp = wxp; }
   const before = profile.level;
   profile.xp += xp;
   while (profile.xp >= xpForLevel(profile.level)) {

@@ -1,7 +1,7 @@
 // The Pro Shop: money earned after every round, things to spend it on, and what they do.
 // Money and items live in the player's profile (localStorage, like XP). Equipped gear is copied into
 // profile.cosmetics.gear so friends' games see it too (e.g. a Monster Cart can't be tipped by anyone).
-import { saveProfile } from './cosmetics.js';
+import { saveProfile, weightAdjust } from './cosmetics.js';
 
 export const START_MONEY = 100;
 
@@ -86,7 +86,9 @@ export function awardMoney(p, { rank, playerCount, beers = 0, mode, crashed = fa
   else if (rank === 1) add('Finished', 25);
   if (mode === 'race' && crashed) lines.length = 1; // crashing costs you the bonuses
   add(`Beers slammed (${beers})`, Math.min(20, beers) * 5);
-  const money = lines.reduce((s, [, v]) => s + v, 0);
+  let money = lines.reduce((s, [, v]) => s + v, 0);
+  const [wline, wmoney] = weightAdjust(p.cosmetics, money);
+  if (wline) { lines.push(wline); money = wmoney; }
   addMoney(p, money);
   return { money, lines };
 }

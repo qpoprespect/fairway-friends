@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mulligansFor } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById } from './shop.js';
+import { weightOf } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
@@ -30,7 +31,8 @@ export class Beer {
     this.game = game;
     this.myId = game.myId;
     this.stock = STOCK;
-    this.total = 0;
+    this.total = 0; // beers slammed
+    this.units = 0; // how hard they've hit: each beer counts as your weight class's drunk factor (light 1.5, heavy 0.6)
     this.personal = {}; // pid -> 0..1 extra drunkenness from the button
     this.pukeAt = null;
     this.dead = false;
@@ -41,6 +43,9 @@ export class Beer {
     this.zynFactor = 1; // 1 = no zyn in; 0.5 / 0 = steadied for the rest of the hole
   }
   fx() { return beerFx(gearOf(this.game.app.profile.cosmetics)); }
+  _weight() { return weightOf(this.game.app.profile.cosmetics); }
+  /** How many beers it takes you to reach `units` (your weight class changes the limits). */
+  _beersFor(units) { return Math.floor(units / this._weight().drunk); }
   _beerItem() { return itemById(gearOf(this.game.app.profile.cosmetics).beer); }
   _beerName() { const it = this._beerItem(); return it && it.id !== 'beer-basic' ? (/^[AEIOU]/.test(it.name) ? 'an ' : 'a ') + it.name : 'a beer'; }
   _beerIcon() { return this._beerItem()?.icon || '🍺'; }
@@ -67,8 +72,10 @@ export class Beer {
     if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     this.stock--;
     this.total++;
+    const wasBelowWasted = this.units <= WASTED_AT;
+    this.units += this._weight().drunk;
     if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + 1; g._refreshHud(); }
-    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy);
+    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v });
     // why you'd do this to yourself: the perks
@@ -77,9 +84,9 @@ export class Beer {
       if (mulligansFor(slammed) > mulligansFor(slammed - 1)) g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good');
       else g.flash(`🍺 Liquid courage: +${Math.round((g.courage() - 1) * 100)}% distance${mulligansFor(slammed) < 3 ? ` • ${5 - (slammed % 5)} more for a mulligan` : ''}`, 'good');
     }, 2600);
-    if (this.total > BLACKOUT_AT) this._later(() => (Math.random() < 0.5 ? this._blackout() : this._die()), 3500);
-    else if (this.total >= BLACKOUT_AT - 5) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${BLACKOUT_AT} it's a coin flip whether you wake up`, 'bad'), 3500);
-    else if (this.total === WASTED_AT + 1) this._later(() => g.flash('🥴 Over 30… everything is getting blurry and quiet', 'bad'), 3500);
+    if (this.units > BLACKOUT_AT) this._later(() => (Math.random() < 0.5 ? this._blackout() : this._die()), 3500);
+    else if (this.units >= BLACKOUT_AT - 5 * this._weight().drunk) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${this._beersFor(BLACKOUT_AT)} it's a coin flip whether you wake up`, 'bad'), 3500);
+    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`🥴 Over ${this._beersFor(WASTED_AT)}… everything is getting blurry and quiet`, 'bad'), 3500);
     this.hud();
   }
 
@@ -146,7 +153,7 @@ export class Beer {
     $('blackout')?.classList.add('on');
     this._later(() => {
       this.dead = false;
-      this.total = 0;
+      this.total = 0; this.units = 0;
       this.pukeAt = null;
       this.pukeQueued = false;
       this.personal[this.myId] = 0;
@@ -160,7 +167,7 @@ export class Beer {
   }
 
   /** 0 below 30 beers, rising to 1 at 50: how wasted you are (extra sway, tunnel vision, muffled sound). */
-  wasted() { return this.died ? 0 : Math.max(0, Math.min(1, (this.total - WASTED_AT) / (BLACKOUT_AT - WASTED_AT))); }
+  wasted() { return this.died ? 0 : Math.max(0, Math.min(1, (this.units - WASTED_AT) / (BLACKOUT_AT - WASTED_AT))); }
 
   /** Lost the coin flip past 50: dead for the rest of the round. Multiplayer: spectate. Solo: round over. */
   _die() {
