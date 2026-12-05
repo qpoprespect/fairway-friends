@@ -392,8 +392,10 @@ export class Game {
       if (!ch) {
         ch = new Character(p.cosmetics);
         ch._key = key;
-        const tag = makeTextSprite(p.name + (p.id === this.myId ? ' (you)' : ''), { color: '#fff', border: this.playerColor(p.id), size: 34, scale: 0.035 });
-        tag.position.y = 2.35;
+        // small name tags over your friends; none over yourself (it sat in the middle of your screen)
+        const tag = makeTextSprite(p.name, { color: '#fff', bg: 'rgba(10,16,30,0.5)', border: this.playerColor(p.id), size: 34, scale: 0.024 });
+        tag.position.y = 2.3;
+        tag.visible = p.id !== this.myId;
         ch.root.add(tag);
         ch.tag = tag;
         this.scene.add(ch.root);

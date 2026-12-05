@@ -52,8 +52,6 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
     // beer cooler on the back
     box(0.9, 0.42, 0.5, M('#2f80ed', 0.4), 0, 0.85, -0.75);
     box(0.94, 0.08, 0.54, M('#ffffff', 0.4), 0, 1.08, -0.75);
-    const sign = makeTextSprite('🍺 BEER', { color: '#fff', border: '#ff6fae', size: 34, scale: 0.03 });
-    sign.position.set(0, 2.45, 0); g.add(sign);
   } else {
     // golf bags on the back
     const bag = new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10);
@@ -169,11 +167,11 @@ export class Roam {
   _buildBeacon() {
     const col = this.game.playerColor(this.myId);
     const g = new THREE.Group();
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 30, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 30, 8, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
     beam.position.y = 15;
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
-    const tag = makeTextSprite('⛳ YOUR BALL', { color: '#fff', border: col, size: 40, scale: 0.05 });
+    const tag = makeTextSprite('⛳ your ball', { color: '#fff', border: col, size: 34, scale: 0.028 });
     tag.position.y = 3.2;
     g.add(beam, ring, tag);
     g.visible = false;
@@ -239,9 +237,6 @@ export class Roam {
     ch.club.visible = false;
     ch.driving = true;
     ch.setState('sit');
-    const tag = makeTextSprite('Cart Girl 💖', { color: '#fff', border: '#ff6fae', size: 34, scale: 0.035 });
-    tag.position.y = 2.95;
-    ch.root.add(tag);
     this.game.scene.add(cart, ch.root);
     this.girl = { cart, ch, x: 0, z: 0, yaw: 0, sp: 0 };
     this._buildBridges();
@@ -667,7 +662,8 @@ export class Roam {
     // the beacon over my ball
     if (this.beacon) {
       const sb = this.snap.balls[this.myId];
-      const show = !!(roam && sb && sb.pos && !sb.done && g.turn !== this.myId);
+      // only while you're looking for it: once you're close it gets out of your face
+      const show = !!(roam && sb && sb.pos && !sb.done && g.turn !== this.myId && Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z) > 14);
       this.beacon.visible = show;
       if (show) {
         this.beacon.position.set(sb.pos[0], sb.pos[1], sb.pos[2]);
