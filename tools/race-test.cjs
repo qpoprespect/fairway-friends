@@ -53,6 +53,7 @@ const { chromium } = require('playwright');
       g.keys.KeyA = err > 0.03; g.keys.KeyD = err < -0.03;
     }, 30);
   }, crash);
+  await page.evaluate(() => { const el = document.getElementById('race-results'); new MutationObserver(() => { if (!el.classList.contains('hidden')) window.__rrShown = true; }).observe(el, { attributes: true }); });
   for (let i = 2; i <= 5; i++) {
     await page.waitForTimeout(6000);
     await page.screenshot({ path: out + `/${i}-drive.png` });
@@ -61,7 +62,7 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => { const me = window.__app.game?.race?.me; return !me || me.home || me.crash; }, null, { timeout: 300000 });
   await page.waitForTimeout(2500);
   await page.screenshot({ path: out + '/6-end.png' });
-  await page.waitForFunction(() => !document.getElementById('race-results').classList.contains('hidden'), null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__rrShown, null, { timeout: 30000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: out + '/7-results.png' });
   await page.waitForFunction(() => document.querySelector('#scr-results.active, #scr-results:not(.hidden)'), null, { timeout: 30000 }).catch(() => console.log('no results screen?'));
