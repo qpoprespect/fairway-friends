@@ -44,9 +44,11 @@ export class Beer {
   _beerIcon() { return this._beerItem()?.icon || '🍺'; }
 
   level(pid) { return this.personal[pid] || 0; }
+  /** Add beers to my stock (pickups etc). */
+  addStock(n = 1) { this.stock = Math.max(0, this.stock + n); this.hud(); }
   busy() {
     const ch = this.game.chars.get(this.myId);
-    return !!ch && ['shotgun', 'puke', 'dead'].includes(ch.state);
+    return !!ch && (ch.chugging || ['puke', 'dead'].includes(ch.state));
   }
   _later(fn, ms) { const t = setTimeout(() => { if (!this.game.finished) fn(); }, ms); this._timers.push(t); }
   dispose() { for (const t of this._timers) clearTimeout(t); this._closeRizz(); $('blackout')?.classList.remove('on'); }

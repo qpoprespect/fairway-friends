@@ -129,7 +129,7 @@ export class Game {
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
       net.on('act', (m) => {
-        if (m.act === 'tip' || m.act === 'knock') { this.roam.onAct(m); return; }
+        if (m.act === 'tip' || m.act === 'knock' || m.act === 'slip') { this.roam.onAct(m); return; }
         if (m.act === 'drink' && this.snap && m.n) { (this.snap.beers ||= {})[m.playerId] = m.n; this._refreshHud(); }
         this.beer.onAct(m);
       }),

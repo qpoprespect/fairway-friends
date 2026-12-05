@@ -209,6 +209,8 @@ export class Roam {
       g.particles.emit(new THREE.Vector3(c.rx, f0(this.field, c.rx, c.rz) + 0.6, c.rz), 30, { speed: 3, up: 2, colors: ['#8a7a5a', '#6bbf4a', '#cccccc'], life: 1, spread: 2 });
       g.app.audio.splash?.();
       g.shake = Math.max(g.shake, 0.3);
+    } else if (m.act === 'slip') {
+      this._knock(m.playerId, m.dir || 0, 0.6); // a friend went down (banana peel etc)
     } else if (m.act === 'knock') {
       this._knock(m.target, m.dir, 2.4);
       if (m.playerId === this.myId) g.flash('🚗💨 Ran them over!', 'good');
@@ -411,6 +413,22 @@ export class Roam {
     if (pid === this.myId) this.camYaw = yaw;
   }
 
+  // ---- hooks for pickups / power-ups
+  /** Where I am: { x, z, yaw, cart } (cart = the cart object I'm in, or null). */
+  myPos() { const me = this.pos[this.myId]; return me ? { x: me.x, z: me.z, yaw: me.yaw, cart: this.cartOf(this.myId) } : null; }
+  /** Speed boost (nitro): carts x1.6 top speed, walking x1.4, for ms. */
+  boost(ms = 3000) { this.boostUntil = performance.now() + ms; }
+  /** Spin out (banana peel / oil): if driving, the cart stops and spins round twice; if walking, you fall over. */
+  spinOut() {
+    const c = this.cartOf(this.myId);
+    if (c && c.driver === this.myId) { this.spinUntil = performance.now() + 1200; c.spin = 4 * Math.PI; c.sp *= 0.2; }
+    else if (!c && this.pos[this.myId]) {
+      const dir = this.pos[this.myId].yaw || 0;
+      this._knock(this.myId, dir, 0.6);
+      this.game.net.send({ t: 'act', act: 'slip', dir: round(dir) });
+    }
+  }
+
   /** I'm at my ball and in line to hit: stay there. */
   queued() { return (this.snap?.ready || []).includes(this.myId); }
 
@@ -541,7 +559,10 @@ export class Roam {
     const me = this.pos[this.myId];
     const roam = this.meRoaming() && me;
     const beer = g.beer;
-    const busy = beer && (beer.dead || beer.busy());
+    // you can shotgun while walking or driving; throwing up or being passed out stops you
+    const meCh = g.chars.get(this.myId);
+    const busy = beer && (beer.dead || meCh?.state === 'puke' || meCh?.state === 'dead');
+    const boost = now < (this.boostUntil || 0) ? 1.6 : 1;
     const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
     const mine = roam ? this.cartOf(this.myId) : null;
     if (roam && !typing) {
@@ -553,11 +574,12 @@ export class Roam {
         // drive the cart
         const c = mine;
         const cfx = cartFx(this.game.gear(c.owner));
-        const target = busy ? 0 : fwd > 0 ? CART_MAX * cfx.speed : fwd < 0 ? -CART_REV : 0;
+        const target = busy || now < (this.spinUntil || 0) ? 0 : fwd > 0 ? CART_MAX * cfx.speed * boost : fwd < 0 ? -CART_REV : 0;
         const acc = (fwd === 0 || Math.sign(target) !== Math.sign(c.sp) ? CART_ACC * 1.4 : CART_ACC) * cfx.accel;
         c.sp += Math.max(-acc * dt, Math.min(acc * dt, target - c.sp));
         const steer = turn + L * 0.5 * Math.sin(tt * 1.3);
         c.yaw += steer * Math.min(1.6, Math.abs(c.sp) * 0.22) * Math.sign(c.sp || 1) * dt;
+        if (c.spin > 0) { const d = Math.min(c.spin, dt * 11); c.yaw += d; c.spin -= d; } // spun out
         const wd = this._wade(c.x, c.z);
         const nx = c.x + Math.sin(c.yaw) * c.sp * wd * dt, nz = c.z + Math.cos(c.yaw) * c.sp * wd * dt;
         if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
@@ -569,7 +591,7 @@ export class Roam {
         // walk
         const sprint = keys.ShiftLeft || keys.ShiftRight;
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
-        const v = fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0;
+        const v = (fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0) * (boost > 1 ? 1.4 : 1);
         me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
         const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;

@@ -462,13 +462,42 @@ export class Character {
   /** Chug a beer (end of hole in Beer Golf). */
   drink() { this.setState('drink'); }
   /** Shotgun a beer: punch a hole, tip it back, crush it. ~3.4 s */
-  shotgun() { this.setState('shotgun'); }
+  /** Shotgun a beer. Walking, riding or standing around it's an upper-body move, so you can keep going. */
+  shotgun() {
+    if (['walk', 'sit', 'idle'].includes(this.state)) this.chugT = 0;
+    else this.setState('shotgun');
+  }
+  get chugging() { return this.state === 'shotgun' || this.chugT != null; }
   /** Throw up (bent over, heaving). ~3.6 s; onHeave(i) fires on each heave. */
   puke(onHeave) { this.setState('puke'); this.onHeave = onHeave; this._heaves = 0; }
   /** Black out and lie on the ground until set to another state. */
   blackout() { this.setState('dead'); }
   /** World position of the mouth (for drink spray / puke). */
   mouthWorld(out = new THREE.Vector3()) { this.root.updateMatrixWorld(true); return this.bones.head.localToWorld(out.set(0, 0.035, 0.1)); }
+
+  /** The shotgun's upper body. 0-0.5 bottle up horizontal at chest, right hand punches it; 0.6-2.2 tip it
+   *  right back and chug; 2.2-2.6 slam it down and crush it; 2.6-3.4 flex. Returns how far into the chug. */
+  _chugUpper(st) {
+    const torso = this.pose.torso, headR = this.pose.head;
+    const up = Math.min(1, st / 0.4);
+    const chug = Math.min(1, Math.max(0, (st - 0.55) / 0.35)) * (st > 2.2 ? Math.max(0, 1 - (st - 2.2) / 0.25) : 1);
+    const punch = st > 0.3 && st < 0.6 ? Math.sin(((st - 0.3) / 0.3) * Math.PI) : 0;
+    const flex = st > 2.45 ? Math.min(1, (st - 2.45) / 0.25) * (st > 3.2 ? Math.max(0, 1 - (st - 3.2) / 0.2) : 1) : 0;
+    const gulp = chug > 0.5 ? Math.sin(st * 22) * 0.02 : 0;
+    // left hand: the beer
+    const hold = 1 - flex;
+    this.handTargets[1].set(
+      (0.25 - 0.22 * up + 0.02 * chug) * hold + 0.32 * flex,
+      (0.86 + 0.49 * up + 0.25 * chug) * hold + 1.8 * flex,
+      (0.04 + 0.26 * up - 0.18 * chug) * hold + 0.0 * flex);
+    this._leftThumb = new THREE.Vector3(0.9 * up * (1 - chug) * hold - 0.2 * chug, -0.9 * chug + flex, 0.4 - 0.15 * chug).normalize();
+    // right hand: punches the can with the club tip, then joins in on the flex
+    this.handTargets[0].set(-0.25 + 0.2 * punch - 0.1 * flex, 0.86 + 0.3 * up * (1 - chug) + 0.2 * punch + 1.0 * flex, 0.05 + 0.25 * up * (1 - chug) + 0.1 * punch);
+    headR.x = -0.8 * chug + gulp + 0.15 * up * (1 - chug);
+    torso.x = -0.22 * chug + 0.05 * flex;
+    this._chugClub = new THREE.Vector3(-0.1 - 0.3 * flex, -1 + 2 * flex, 0.3).normalize();
+    return chug;
+  }
 
   setState(s) {
     if (this.state !== s) { this.state = s; this.stateT = 0; }
@@ -596,28 +625,11 @@ export class Character {
         break;
       }
       case 'shotgun': {
-        // 0-0.5 bottle up horizontal at chest, right hand punches it; 0.6-2.2 tip it right back and chug;
-        // 2.2-2.6 slam it down and crush it; 2.6-3.4 flex
-        const up = Math.min(1, st / 0.4);
-        const chug = Math.min(1, Math.max(0, (st - 0.55) / 0.35)) * (st > 2.2 ? Math.max(0, 1 - (st - 2.2) / 0.25) : 1);
-        const punch = st > 0.3 && st < 0.6 ? Math.sin(((st - 0.3) / 0.3) * Math.PI) : 0;
-        const flex = st > 2.45 ? Math.min(1, (st - 2.45) / 0.25) * (st > 3.2 ? Math.max(0, 1 - (st - 3.2) / 0.2) : 1) : 0;
-        const gulp = chug > 0.5 ? Math.sin(st * 22) * 0.02 : 0;
-        // left hand: the beer
-        const hold = 1 - flex;
-        this.handTargets[1].set(
-          (0.25 - 0.22 * up + 0.02 * chug) * hold + 0.32 * flex,
-          (0.86 + 0.49 * up + 0.25 * chug) * hold + 1.8 * flex,
-          (0.04 + 0.26 * up - 0.18 * chug) * hold + 0.0 * flex);
-        this._leftThumb = new THREE.Vector3(0.9 * up * (1 - chug) * hold - 0.2 * chug, -0.9 * chug + flex, 0.4 - 0.15 * chug).normalize();
-        // right hand: punches the can with the club tip, then joins in on the flex
-        this.handTargets[0].set(-0.25 + 0.2 * punch - 0.1 * flex, 0.86 + 0.3 * up * (1 - chug) + 0.2 * punch + 1.0 * flex, 0.05 + 0.25 * up * (1 - chug) + 0.1 * punch);
-        headR.x = -0.8 * chug + gulp + 0.15 * up * (1 - chug);
-        torso.x = -0.22 * chug + 0.05 * flex;
+        const chug = this._chugUpper(st);
+        clubDir = this._chugClub;
         body.position.y = -0.03 * chug;
         legs[0].z = -0.1 * chug; legs[1].z = 0.1 * chug;
         this.pose.knee = 0.12 * chug;
-        clubDir = new THREE.Vector3(-0.1 - 0.3 * flex, -1 + 2 * flex, 0.3).normalize();
         if (st > 3.4) this.setState('idle');
         break;
       }
@@ -697,6 +709,16 @@ export class Character {
         }
       }
     }
+    // shotgunning on the move (walking / in the cart): arms, head and chest only, the legs keep doing their thing
+    if (this.chugT != null) {
+      this.chugT += this._dt || 0;
+      if (this.chugT > 3.4 || !['walk', 'sit', 'idle'].includes(this.state)) this.chugT = null;
+      else {
+        torso.set(0, 0, 0); headR.set(0, 0, 0);
+        this._chugUpper(this.chugT);
+        clubDir = this._chugClub;
+      }
+    }
     // drowsiness: slow sway and stagger, nodding head, slumped shoulders
     const L = this.drunk;
     if (L > 0 && this.state !== 'dead' && this.state !== 'sit') {
@@ -714,7 +736,7 @@ export class Character {
       const blink = blinkT < 0.12 ? Math.sin((blinkT / 0.12) * Math.PI) : 0;
       for (const lid of this.lids) lid.rotation.x = 0.55 + 0.6 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L) + (this.state === 'dead' ? 1.2 : this.state === 'puke' ? 0.5 : 0);
     }
-    if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad' || this.state === 'sit') || this.state === 'shotgun';
+    if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad' || this.state === 'sit') || this.chugging;
     this._applyRig(clubDir || new THREE.Vector3(0, -1, 0), gripBoth);
   }
 

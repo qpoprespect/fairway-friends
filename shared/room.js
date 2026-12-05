@@ -173,10 +173,11 @@ export class Room {
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
       case 'act': { // beer button: drink / throw up / black out
-        if (!['drink', 'puke', 'dead', 'wake', 'rizz', 'tip', 'knock'].includes(msg.act)) return;
+        if (!['drink', 'puke', 'dead', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip'].includes(msg.act)) return;
         const m = this.match;
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
         if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + 1; out.n = m.beers[id]; }
+        if (msg.act === 'slip') out.dir = +msg.dir || 0;
         if (msg.act === 'tip' || msg.act === 'knock') {
           // ramming: target is a cart id or a golfer id; dir is the push direction
           out.target = msg.act === 'tip' ? +msg.target : String(msg.target || '').slice(0, 40);
