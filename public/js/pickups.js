@@ -1,60 +1,32 @@
-// Course pickups: grab stuff on the fairway while you drive / walk to your ball, race your buddies to it.
-//   🍺 Cold One  +1 beer          💵 Cash Bag  +$15 Pro Shop money
-//   🚀 Rocket Launcher  R fires a rocket straight ahead: knocks down whoever it hits
-//   ☄️ Sky Strike  R calls a beam from the sky on the nearest buddy (they can dodge it)
-// Layout comes from a seed in the snapshot (same spots for everyone); the server decides who got what first.
-// Weapons: the server stamps each shot with its time, every screen flies it the same way, and each victim's
-// own screen decides whether it got hit (then tells everyone where the boom was).
-// Rendering: one InstancedMesh per kind + glow bubbles + beams = 6 draw calls, plus small pools for rockets / strikes.
+// Orbital Strike: on about 1 in 10 golf holes one drops somewhere on the course. Grab it (drive / walk through it)
+// and press R to call a beam down from orbit on the nearest buddy: a red ring follows them, locks on, then BOOM
+// (they can dodge by getting out of the ring in time). The server decides who grabbed it first and stamps the
+// strike's time; the victim's own screen locks the spot and decides the hit.
 import * as THREE from 'three';
 import { mulberry32 } from '/shared/noise.js';
-import { addMoney } from './shop.js';
 
-const MAX_SPAWNS = 16; // = ITEM_SPAWNS on the server
+const MAX_SPAWNS = 1; // one orbital strike per hole at most
 const KINDS = {
-  beer: { icon: '🍺', color: '#ffc21a', glow: '#ffd75a' },
-  cash: { icon: '💵', color: '#2fbf4f', glow: '#7dffa0' },
-  rocket: { icon: '🚀', color: '#e8402c', glow: '#ff8a5a' },
-  strike: { icon: '☄️', color: '#b04cff', glow: '#d79bff' },
+  strike: { icon: '🛰️', color: '#b04cff', glow: '#d79bff' },
 };
-const WEAPONS = new Set(['rocket', 'strike']);
 const DRY = new Set(['fairway', 'rough']);
-const BOUNTY = 5;
-// rocket
-const ROCKET_SPEED = 45, ROCKET_RANGE = 70, ROCKET_HIT = 2.4, ROCKET_Y = 1.1;
-// sky strike: ring follows the victim, then locks, then the beam lands
+// orbital strike: ring follows the victim, then locks, then the beam lands
 const STRIKE_TRACK = 1.6, STRIKE_LAND = 2.2, STRIKE_R = 3.2, STRIKE_SHOW = 1.0;
 
-/** Where this hole's pickups go: same seed + same hole = same spots on every screen. */
+/** Where this hole's orbital strike lands: same seed + same hole = same spot on every screen. */
 export function layoutPickups(field, seed) {
   const r = mulberry32(seed >>> 0);
-  const n = 8 + Math.floor(r() * 5);
-  const out = [];
   const L = field.length || 0;
-  if (L < 60) return out;
-  const half = (field.fwHalf || 0) + 14;
-  for (let i = 0; i < n && out.length < MAX_SPAWNS; i++) {
-    const roll = r();
-    const kind = roll < 0.4 ? 'beer' : roll < 0.55 ? 'cash' : roll < 0.85 ? 'rocket' : 'strike';
-    for (let tries = 0; tries < 30; tries++) {
-      const p = field.pointAt(35 + r() * (L - 65));
-      const lat = (r() * 2 - 1) * half;
-      const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
-      if (!DRY.has(field.surface(x, z))) continue;
-      if (Math.hypot(x - field.pin.x, z - field.pin.z) < 25) continue;
-      if (out.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue;
-      out.push({ id: 's' + out.length, kind, x, z });
-      break;
-    }
+  if (L < 60) return [];
+  const half = (field.fwHalf || 0) + 10;
+  for (let tries = 0; tries < 60; tries++) {
+    const p = field.pointAt(L * (0.3 + r() * 0.45));
+    const lat = (r() * 2 - 1) * half;
+    const x = p.x + p.nx * lat, z = p.z + p.nz * lat;
+    if (!DRY.has(field.surface(x, z))) continue;
+    return [{ id: 's0', kind: 'strike', x, z }];
   }
-  return out;
-}
-
-/** Closest distance from (px,pz) to the segment a->b. */
-function segDist(px, pz, ax, az, bx, bz) {
-  const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
-  const t = L2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / L2)) : 0;
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+  return [];
 }
 
 export class Pickups {
@@ -64,7 +36,7 @@ export class Pickups {
     this.items = []; // spawns: { id, kind, x, z, until }
     this.shots = new Map(); // weapons in flight: id -> shot
     this.pending = {}; // id -> time I asked for it (don't spam)
-    this.slot = null; // 'rocket' | 'strike' | null
+    this.slot = null; // 'strike' | null
     this.seed = null;
     this.field = null;
     this.t = 0;
@@ -75,13 +47,6 @@ export class Pickups {
       net.on('fire', (m) => this.onFire(m)),
       net.on('boom', (m) => this.onBoom(m)),
       net.on('match', (m) => { if (m.event?.type === 'resync') this._apply(m.match?.items, true); }),
-      net.on('act', (m) => {
-        // bounty: tip someone's cart over, get paid
-        if (m.act === 'tip' && m.playerId === game.myId && !game.finished) {
-          addMoney(game.app.profile, BOUNTY);
-          setTimeout(() => game.flash(`💥 Tipped them over! 💵 +$${BOUNTY} bounty`, 'good'), 30);
-        }
-      }),
     ];
     this.onKey = (e) => {
       if (e.code !== 'KeyR' || e.repeat || e.target?.tagName === 'INPUT') return;
@@ -92,12 +57,7 @@ export class Pickups {
 
   _build() {
     const std = (c, ei = 0.55) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: ei, roughness: 0.4, metalness: 0.2 });
-    const geos = {
-      beer: new THREE.CylinderGeometry(0.24, 0.24, 0.62, 10),
-      cash: new THREE.BoxGeometry(0.62, 0.42, 0.3),
-      rocket: new THREE.CapsuleGeometry(0.16, 0.6, 3, 8),
-      strike: new THREE.IcosahedronGeometry(0.36, 0),
-    };
+    const geos = { strike: new THREE.IcosahedronGeometry(0.42, 0) };
     this.meshes = {};
     for (const k of Object.keys(KINDS)) {
       const m = new THREE.InstancedMesh(geos[k], std(KINDS[k].color), MAX_SPAWNS);
@@ -118,15 +78,10 @@ export class Pickups {
     this.beam.count = 0; this.beam.frustumCulled = false;
     this.beam.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPAWNS * 3), 3);
     this.scene.add(this.beam);
-    // weapon visuals: shared geometry / materials, small pools created on first use
-    const rg = new THREE.CylinderGeometry(0.13, 0.13, 1.1, 8); rg.rotateX(Math.PI / 2);
-    const ng = new THREE.ConeGeometry(0.13, 0.35, 8); ng.rotateX(Math.PI / 2); ng.translate(0, 0, 0.72);
-    const fg = new THREE.ConeGeometry(0.2, 0.7, 6); fg.rotateX(-Math.PI / 2); fg.translate(0, 0, -0.9);
-    this.wGeo = { body: rg, nose: ng, flame: fg, ring: new THREE.RingGeometry(STRIKE_R - 0.45, STRIKE_R, 32), core: new THREE.CircleGeometry(STRIKE_R, 24), beam: new THREE.CylinderGeometry(STRIKE_R * 0.75, STRIKE_R, 80, 16, 1, true) };
+    // strike visuals: shared geometry, a small pool created on first use
+    this.wGeo = { ring: new THREE.RingGeometry(STRIKE_R - 0.45, STRIKE_R, 32), core: new THREE.CircleGeometry(STRIKE_R, 24), beam: new THREE.CylinderGeometry(STRIKE_R * 0.75, STRIKE_R, 80, 16, 1, true) };
     this.wGeo.ring.rotateX(-Math.PI / 2); this.wGeo.core.rotateX(-Math.PI / 2); this.wGeo.beam.translate(0, 40, 0);
     const add = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    this.wMat = { body: std('#d8dde2', 0.15), nose: std('#e8402c', 0.5), flame: add('#ffb030', 0.9) };
-    this.rocketPool = [];
     this.strikePool = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
     this._c = new THREE.Color();
@@ -137,18 +92,6 @@ export class Pickups {
     this.hud.id = 'hud-items';
     this.hud.style.cssText = 'display:none;font:600 14px Fredoka,Nunito,sans-serif;color:#fff;background:rgba(10,20,30,0.72);border:1px solid rgba(255,255,255,0.25);border-radius:12px;padding:5px 12px;pointer-events:none;text-shadow:0 1px 2px #000';
     box?.appendChild(this.hud);
-  }
-
-  _rocketMesh() {
-    let r = this.rocketPool.find((q) => !q.visible);
-    if (!r) {
-      r = new THREE.Group();
-      r.add(new THREE.Mesh(this.wGeo.body, this.wMat.body), new THREE.Mesh(this.wGeo.nose, this.wMat.nose), new THREE.Mesh(this.wGeo.flame, this.wMat.flame));
-      this.scene.add(r);
-      this.rocketPool.push(r);
-    }
-    r.visible = true;
-    return r;
   }
 
   _strikeMesh() {
@@ -189,7 +132,6 @@ export class Pickups {
 
   _clearShots() {
     this.shots.clear();
-    for (const r of this.rocketPool) r.visible = false;
     for (const s of this.strikePool) { s.ring.visible = false; s.beam.visible = false; }
   }
 
@@ -205,12 +147,7 @@ export class Pickups {
     }
     if (m.playerId !== g.myId) return;
     const audio = g.app.audio;
-    switch (it.kind) {
-      case 'beer': g.beer?.addStock(1); g.flash('🍺 Cold One! +1 beer', 'good'); audio.click?.(); break;
-      case 'cash': addMoney(g.app.profile, 15); g.flash('💵 Cash bag! +$15', 'good'); audio.pole?.(); break;
-      case 'rocket': this.slot = 'rocket'; g.flash('🚀 Rocket launcher! Press R to fire', 'good'); audio.clubSwitch?.(); break;
-      case 'strike': this.slot = 'strike'; g.flash('☄️ Sky strike! Press R to call it in', 'good'); audio.clubSwitch?.(); break;
-    }
+    if (it.kind === 'strike') { this.slot = 'strike'; g.flash('🛰️ ORBITAL STRIKE! Press R to call it in on your buddy', 'good'); audio.clubSwitch?.(); }
   }
 
   /** R: use whatever you're holding. */
@@ -219,15 +156,12 @@ export class Pickups {
     if (!this.slot || !this._active() || !g.roam.meRoaming()) return;
     const p = g.roam.myPos();
     if (!p) return;
-    if (this.slot === 'rocket') {
-      this.slot = null;
-      g.net.send({ t: 'fire', kind: 'rocket', x: p.x + Math.sin(p.yaw) * 1.5, z: p.z + Math.cos(p.yaw) * 1.5, yaw: p.yaw });
-    } else if (this.slot === 'strike') {
+    if (this.slot === 'strike') {
       const target = this._nearestVictim(p);
-      if (!target) { g.flash('☄️ Nobody out on the course to strike', 'bad'); return; }
+      if (!target) { g.flash('🛰️ Nobody out on the course to strike', 'bad'); return; }
       this.slot = null;
       g.net.send({ t: 'fire', kind: 'strike', target });
-      g.flash(`☄️ Sky strike on ${g.playerName(target)}!`, 'good');
+      g.flash(`🛰️ Orbital strike on ${g.playerName(target)}!`, 'good');
     }
   }
 
@@ -246,36 +180,20 @@ export class Pickups {
   onFire(m) {
     if (!this.field || this.shots.has(m.id)) return;
     const g = this.game;
-    if (m.kind === 'rocket') {
-      const mesh = this._rocketMesh();
-      this.shots.set(m.id, { kind: 'rocket', id: m.id, by: m.by, x: m.x, z: m.z, yaw: m.yaw, at: m.at, mesh, lastD: 0, smoke: 0 });
-      g.app.audio.swing?.(1);
-    } else if (m.kind === 'strike') {
+    if (m.kind === 'strike') {
       const vis = this._strikeMesh();
       this.shots.set(m.id, { kind: 'strike', id: m.id, by: m.by, target: m.target, at: m.at, vis, lock: null, landed: false });
-      if (m.target === g.myId) g.flash(`😵 ${g.playerName(m.by)} called a sky strike on you! ☄️ INCOMING — run!`, 'bad');
-      else if (m.by !== g.myId) g.flash(`☄️ ${g.playerName(m.by)} called a sky strike on ${g.playerName(m.target)}`, '');
+      if (m.target === g.myId) g.flash(`😵 ${g.playerName(m.by)} called an orbital strike on you! 🛰️ INCOMING — run!`, 'bad');
+      else if (m.by !== g.myId) g.flash(`🛰️ ${g.playerName(m.by)} called an orbital strike on ${g.playerName(m.target)}`, '');
     }
   }
 
-  /** A victim's screen reports what happened: a rocket hit, or where a strike locked on / whether it got dodged. */
+  /** The victim's screen reports where the strike locked on, or that they dodged it. */
   onBoom(m) {
     const s = this.shots.get(m.id);
     const g = this.game;
-    if (m.kind === 'lock') { if (s && s.kind === 'strike' && !s.lock) s.lock = { x: m.x, z: m.z }; return; }
-    if (m.kind === 'dodge') { if (m.by === g.myId) g.flash(`😅 ${g.playerName(m.playerId)} dodged your sky strike`, ''); return; }
-    // rocket hit
-    if (s && s.kind === 'rocket') this._endRocket(s, m.x, m.z);
-    else if (!s && this.field) this._explode(m.x, m.z);
-    if (m.by === g.myId && m.playerId !== g.myId) g.flash(`🚀💥 Direct hit on ${g.playerName(m.playerId)}!`, 'good');
-  }
-
-  _endRocket(s, x, z) {
-    if (s.done) return;
-    s.done = true;
-    s.mesh.visible = false;
-    this._explode(x, z);
-    this.shots.delete(s.id);
+    if (m.kind === 'lock') { if (s && !s.lock) s.lock = { x: m.x, z: m.z }; return; }
+    if (m.kind === 'dodge' && m.by === g.myId) g.flash(`😅 ${g.playerName(m.playerId)} dodged your orbital strike`, '');
   }
 
   _explode(x, z, big = 1) {
@@ -312,13 +230,17 @@ export class Pickups {
     if (!on) { this._hide(); return; }
     this.t += dt;
     const now = performance.now();
+    if (this._announced !== this.seed && this.items.some((it) => it.until <= now)) {
+      this._announced = this.seed;
+      g.flash('🛰️ An orbital strike dropped on this hole! Go grab it', 'good');
+    }
     // touch detection
     if (this._canBeHit()) {
       const me = g.roam.myPos();
       if (me) {
         const rad = me.cart ? 2.1 : 1.3;
         for (const it of this.items) {
-          if (it.until > now || (WEAPONS.has(it.kind) && this.slot)) continue;
+          if (it.until > now || this.slot) continue;
           if (Math.hypot(it.x - me.x, it.z - me.z) < rad && (!this.pending[it.id] || now - this.pending[it.id] > 800)) {
             this.pending[it.id] = now;
             g.net.send({ t: 'grab', id: it.id });
@@ -336,29 +258,7 @@ export class Pickups {
     const me = g.roam.myPos();
     for (const s of [...this.shots.values()]) {
       const age = (tNow - s.at) / 1000;
-      if (s.kind === 'rocket') {
-        const d = Math.min(ROCKET_RANGE, Math.max(0, age * ROCKET_SPEED));
-        const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-        const x = s.x + fx * d, z = s.z + fz * d;
-        // am I in its path? (my own screen decides, so a hit always matches what I saw)
-        if (s.by !== g.myId && me && d > s.lastD && this._canBeHit() &&
-            segDist(me.x, me.z, s.x + fx * s.lastD, s.z + fz * s.lastD, x, z) < ROCKET_HIT) {
-          this._knockMe(x, z);
-          g.net.send({ t: 'boom', id: s.id, kind: 'hit', x: me.x, z: me.z, by: s.by });
-          g.flash(`🚀 ${g.playerName(s.by)} rocketed you! 😵`, 'bad');
-          this._endRocket(s, me.x, me.z);
-          continue;
-        }
-        s.lastD = d;
-        if (d >= ROCKET_RANGE) { this._endRocket(s, x, z); continue; }
-        const y = f.height(x, z) + ROCKET_Y;
-        s.mesh.position.set(x, y, z);
-        s.mesh.rotation.set(0, s.yaw, 0);
-        s.mesh.children[2].scale.setScalar(0.8 + Math.random() * 0.5);
-        // smoke trail
-        s.smoke += dt;
-        if (s.smoke > 0.03) { s.smoke = 0; g.particles.emit(new THREE.Vector3(x - fx * 1.1, y, z - fz * 1.1), 2, { speed: 0.4, up: 0.5, colors: ['#bbbbbb', '#dddddd', '#999999'], life: 0.9, gravity: -0.5, drag: 2 }); }
-      } else {
+      {
         const r = g.roam, tp = r.pos[s.target];
         if (!tp && !s.lock) { this._endStrike(s); continue; }
         // the victim's screen locks the spot (from where they really are)
@@ -386,7 +286,7 @@ export class Pickups {
           if (s.target === g.myId) {
             if (me && this._canBeHit() && Math.hypot(me.x - at.x, me.z - at.z) < STRIKE_R) {
               this._knockMe(at.x, at.z);
-              g.flash('☄️ BOOM! You got sky-struck 😵', 'bad');
+              g.flash('🛰️ BOOM! Orbital strike got you 😵', 'bad');
             } else {
               if (this._canBeHit()) g.flash('😅 Dodged it!', 'good');
               g.net.send({ t: 'boom', id: s.id, kind: 'dodge', x: at.x, z: at.z, by: s.by });
@@ -409,14 +309,14 @@ export class Pickups {
   }
 
   _draw(now) {
-    const f = this.field, counts = { beer: 0, cash: 0, rocket: 0, strike: 0 };
+    const f = this.field, counts = { strike: 0 };
     let gi = 0;
     const m = this._m, q = this._q, e = this._e, v = this._v, s = this._s;
     for (const it of this.items) {
       if (it.until > now) continue;
       const ph = it.x * 0.37 + it.z * 0.21;
       const y = (it.y ??= f.height(it.x, it.z)) + 1.1 + Math.sin(this.t * 2.2 + ph) * 0.18;
-      e.set(it.kind === 'rocket' ? 0.9 : 0, this.t * 2 + ph, it.kind === 'beer' ? 0.25 : 0);
+      e.set(0.3, this.t * 2 + ph, 0.2);
       q.setFromEuler(e); v.set(it.x, y, it.z); s.set(1.5, 1.5, 1.5);
       m.compose(v, q, s);
       this.meshes[it.kind].setMatrixAt(counts[it.kind]++, m);
@@ -440,7 +340,8 @@ export class Pickups {
 
   _hud(on) {
     if (!this.hud) return;
-    const html = !on ? '' : this.slot === 'rocket' ? '🚀 Rocket — <kbd>R</kbd> to fire' : this.slot === 'strike' ? '☄️ Sky Strike — <kbd>R</kbd> to call it in' : '🏁 Pickups on the course!';
+    const live = this.items.some((it) => it.until <= performance.now());
+    const html = !on ? '' : this.slot === 'strike' ? '🛰️ Orbital Strike — <kbd>R</kbd> to call it in' : live ? '🛰️ Orbital strike on the course — grab it!' : '';
     if (html !== this._lastHud) {
       this._lastHud = html;
       this.hud.innerHTML = html;
@@ -465,10 +366,8 @@ export class Pickups {
     for (const u of this.unsubs) u();
     window.removeEventListener('keydown', this.onKey);
     for (const mesh of [...Object.values(this.meshes), this.glow, this.beam]) { this.scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose?.(); }
-    for (const r of this.rocketPool) this.scene.remove(r);
     for (const s of this.strikePool) { this.scene.remove(s.ring, s.beam); s.ring.material.dispose(); s.core.material.dispose(); s.beam.material.dispose(); }
     for (const geo of Object.values(this.wGeo)) geo.dispose();
-    for (const mat of Object.values(this.wMat)) mat.dispose();
     this.hud?.remove();
   }
 }
