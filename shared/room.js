@@ -12,6 +12,13 @@ const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
 
+// course pickups (free roam on golf holes): spawn spots s0..s15 come from a seed the clients lay out the same way;
+// banana peels dropped by players are p<n>
+const ITEM_SPAWNS = 16;
+const ITEM_RESPAWN_MS = 25000;
+const PEEL_MAX = 12;
+const PEEL_IMMUNE_MS = 2000;
+
 export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true };
 
 let idCounter = 1;
@@ -226,6 +233,12 @@ export class Room {
         this.broadcast({ t: 'cart', ...next, by: id, seq: +msg.seq || 0 });
         break;
       }
+      case 'grab':
+        this._onGrab(id, msg);
+        break;
+      case 'drop':
+        this._onDrop(id, msg);
+        break;
       case 'race':
         this._onRace(id, msg);
         break;
@@ -318,12 +331,57 @@ export class Room {
     m.ready = [];
     m.carts = {};
     m.pos = {};
+    m.items = m.roam && m.mode !== 'race' ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, peels: {}, n: 0, lastDrop: {} } : null;
     m.turn = null;
     m.shotInProgress = false;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
     if (m.mode === 'race') { this._timeout(() => this._startRace(), 1500); return; }
     this._timeout(() => this._nextTurn(), HOLE_INTRO_MS);
+  }
+
+  // ---------------------------------------------------------------- course pickups
+  /** Someone drove / walked through a pickup: first one wins. */
+  _onGrab(id, msg) {
+    const m = this.match, it = m?.items;
+    if (!it || this.state !== 'playing' || !m.order.includes(id)) return;
+    const key = String(msg.id || '').slice(0, 8), now = this.now();
+    if (/^s\d{1,2}$/.test(key) && +key.slice(1) < ITEM_SPAWNS) {
+      if ((it.taken[key] || 0) > now) return; // too late, somebody beat you to it
+      it.taken[key] = now + ITEM_RESPAWN_MS;
+      this.broadcast({ t: 'grab', id: key, playerId: id, ms: ITEM_RESPAWN_MS });
+    } else {
+      const pe = it.peels[key];
+      if (!pe || (pe.by === id && now - pe.at < PEEL_IMMUNE_MS)) return;
+      delete it.peels[key];
+      this.broadcast({ t: 'grab', id: key, playerId: id, by: pe.by });
+    }
+  }
+
+  /** Drop a banana peel where you are (the client holds the item; we only rate-limit). */
+  _onDrop(id, msg) {
+    const m = this.match, it = m?.items;
+    if (!it || this.state !== 'playing' || !m.order.includes(id)) return;
+    const x = +msg.x, z = +msg.z, now = this.now();
+    if (!isFinite(x) || !isFinite(z) || now - (it.lastDrop[id] || 0) < 1500) return;
+    it.lastDrop[id] = now;
+    let gone = null;
+    const ids = Object.keys(it.peels);
+    if (ids.length >= PEEL_MAX) { gone = ids[0]; delete it.peels[gone]; }
+    const key = 'p' + it.n++;
+    it.peels[key] = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, by: id, at: now };
+    this.broadcast({ t: 'drop', id: key, x: it.peels[key].x, z: it.peels[key].z, by: id, gone });
+  }
+
+  _itemsSnapshot() {
+    const it = this.match?.items;
+    if (!it) return null;
+    const now = this.now();
+    const taken = {};
+    for (const [k, until] of Object.entries(it.taken)) if (until > now) taken[k] = until - now; // ms until it comes back
+    const peels = {};
+    for (const [k, p] of Object.entries(it.peels)) peels[k] = { x: p.x, z: p.z, by: p.by, age: now - p.at };
+    return { seed: it.seed, taken, peels };
   }
 
   _distToPin(pid) {
@@ -596,6 +654,7 @@ export class Room {
       ready: m.ready || [],
       carts: m.carts || {},
       pos: m.pos || {},
+      items: this._itemsSnapshot(),
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
     };
   }

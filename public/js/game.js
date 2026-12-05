@@ -8,6 +8,7 @@ import { Character } from './character.js';
 import { Roam } from './roam.js';
 import { Beer } from './beer.js';
 import { Race } from './race.js';
+import { Pickups } from './pickups.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 import { gearOf, beerFx } from './shop.js';
@@ -125,6 +126,7 @@ export class Game {
     this._buildAimVisuals();
     this.roam = new Roam(this);
     this.beer = new Beer(this);
+    this.pickups = new Pickups(this);
     this.unsubs = [
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
@@ -1081,6 +1083,7 @@ export class Game {
     // (e.g. it arrived folded into another update) -> start the turn anyway so they can hit
     if (this.snap?.state === 'playing' && this.snap.turn && this.snap.turn !== this.turn && !this.playback && !this.queue.length && !this.race) this._beginTurn(this.snap.turn);
     this.roam.update(dt);
+    this.pickups.update(dt);
     this.beer.update();
     this._updateGreenRead();
     this._updateCharacters(dt);
@@ -1631,6 +1634,7 @@ export class Game {
         if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 90 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
       }
     }
+    this.pickups.drawMinimap(g, this.mm.toMap, dpr);
     this.roam.drawMinimap(g, this.mm.toMap, dpr, (id) => this.playerColor(id));
     // flag
     const fh = 18 * dpr;
@@ -1701,6 +1705,7 @@ export class Game {
     for (const [, c] of this.chars) c.dispose();
     for (const [, b] of this.balls) { b.mesh.parent?.remove(b.mesh); b.trail.parent?.remove(b.trail); }
     this.roam.dispose();
+    this.pickups.dispose();
     this.beer.dispose();
     this.race?.dispose();
     this.scene.remove(this.arc, this.landRing);
