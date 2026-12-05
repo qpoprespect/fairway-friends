@@ -454,6 +454,7 @@ export class UI {
     const medals = ['🥇', '🥈', '🥉'];
     $('res-title').textContent = me && me.rank === 1 && standings.length > 1 ? 'Victory!' : standings.length > 1 ? 'Match Complete' : 'Round Complete';
     const race = snap.mode === 'race';
+    if (me?.died && !race) $('res-title').textContent = 'You Died ☠️';
     if (race) $('res-title').textContent = me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
     $('res-sub').textContent = race ? '🚗 Driving' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">

@@ -403,7 +403,7 @@ export class Roam {
     const s = this.snap;
     return !!s && s.order.every((pid) => { const b = s.balls[pid]; return !b || b.done || b.pos || (b.strokes > 0 && s.turn !== pid); });
   }
-  meRoaming() { return !this.game.finished && this.roaming(this.myId) && !this.game.paused && this.teeDone(); }
+  meRoaming() { return !this.game.finished && !this.game.beer?.died && this.roaming(this.myId) && !this.game.paused && this.teeDone(); } // (dead: you spectate)
 
   /** Called while a golfer addresses their ball: that's where they'll start walking from. */
   noteAt(pid, x, z, yaw) {

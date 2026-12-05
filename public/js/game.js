@@ -1317,7 +1317,11 @@ export class Game {
     return gearOf(this.snap?.players?.find((p) => p.id === pid)?.cosmetics);
   }
   /** How much the drink shows in my hands and eyes (a zyn steadies you; doesn't cost you Liquid Courage). */
-  sway(pid = this.myId) { return this.beerLevel(pid) * (pid === this.myId ? this.beer?.zynFactor ?? 1 : 1); }
+  sway(pid = this.myId) {
+    if (pid !== this.myId) return this.beerLevel(pid);
+    // past 30 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
+    return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0)) * (this.beer?.zynFactor ?? 1);
+  }
 
   beerLevel(pid = this.myId) {
     const s = this.snap;
@@ -1335,6 +1339,16 @@ export class Game {
     el.classList.toggle('hidden', !on);
     const L = this.beerLevel();
     $('beer-fx').style.opacity = String(Math.min(0.85, this.sway() * 0.85));
+    // after 30 beers: tunnel vision, blur and muffled ears, stacking with every beer
+    const w = this.beer?.wasted() || 0;
+    if (w !== this._wasted) {
+      this._wasted = w;
+      $('wasted-fx').style.opacity = String(w);
+      this.app.renderer.domElement.style.filter = w > 0.05 ? `blur(${(w * 2.6).toFixed(2)}px) saturate(${(1 - w * 0.4).toFixed(2)})` : '';
+      this.app.audio.setMuffle(w);
+    }
+    // came back into a match you'd already died in
+    if (s?.dead?.[this.myId] && this.beer && !this.beer.died) { this.beer.died = this.beer.dead = true; }
     if (!on) return;
     const beers = Math.max(0, s.holeNum);
     const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];
@@ -1686,6 +1700,9 @@ export class Game {
 
   _teardownHud() {
     $('beer-fx').style.opacity = '0';
+    $('wasted-fx').style.opacity = '0';
+    this.app.renderer.domElement.style.filter = '';
+    this.app.audio.setMuffle(0);
     this._disposeGreenRead();
     $('hud').classList.add('hidden');
     $('hole-summary').classList.add('hidden');

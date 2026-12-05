@@ -1,5 +1,6 @@
 // The beer button: shotgun a beer whenever you like. You get drowsy, and once the hole is over you throw it all up,
-// you only carry 10 (rizz up the cart girl for more) and if you put down more than 20 you black out.
+// you only carry 10 (rizz up the cart girl for more). Past 30 the world really starts to go (sway, tunnel
+// vision, muffled ears); put down more than 50 and it's a coin flip: black out, or die and sit the round out.
 import * as THREE from 'three';
 import { mulligansFor } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById } from './shop.js';
@@ -7,7 +8,8 @@ import { gearOf, beerFx, count, consume, itemById } from './shop.js';
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
-const BLACKOUT_AT = 20; // the 21st beer is the one that gets you
+const BLACKOUT_AT = 50; // the 51st beer is the coin flip
+const WASTED_AT = 30; // after this many, every beer makes it worse (sway, vision, hearing)
 const LINES = [
   ['Are you a birdie? Because you just made my day under par.', 0.7],
   ['I must be in the bunker, because I just fell for you.', 0.6],
@@ -76,8 +78,9 @@ export class Beer {
       if (mulligansFor(slammed) > mulligansFor(slammed - 1)) g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good');
       else g.flash(`🍺 Liquid courage: +${Math.round((g.courage() - 1) * 100)}% distance${mulligansFor(slammed) < 3 ? ` • ${5 - (slammed % 5)} more for a mulligan` : ''}`, 'good');
     }, 2600);
-    if (this.total > BLACKOUT_AT) this._later(() => this._blackout(), 3500);
-    else if (this.total >= BLACKOUT_AT - 3) this._later(() => g.flash(`⚠️ ${this.total} beers… the world is spinning`, 'bad'), 3500);
+    if (this.total > BLACKOUT_AT) this._later(() => (Math.random() < 0.5 ? this._blackout() : this._die()), 3500);
+    else if (this.total >= BLACKOUT_AT - 5) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${BLACKOUT_AT} it's a coin flip whether you wake up`, 'bad'), 3500);
+    else if (this.total === WASTED_AT + 1) this._later(() => g.flash('🥴 Over 30… everything is getting blurry and quiet', 'bad'), 3500);
     this.hud();
   }
 
@@ -139,6 +142,26 @@ export class Beer {
     this.hud();
   }
 
+  /** 0 below 30 beers, rising to 1 at 50: how wasted you are (extra sway, tunnel vision, muffled sound). */
+  wasted() { return this.died ? 0 : Math.max(0, Math.min(1, (this.total - WASTED_AT) / (BLACKOUT_AT - WASTED_AT))); }
+
+  /** Lost the coin flip past 50: dead for the rest of the round. Multiplayer: spectate. Solo: round over. */
+  _die() {
+    const g = this.game;
+    if (this.dead) return;
+    this.dead = true;
+    this.died = true;
+    this.pukeAt = null; this.pukeQueued = false;
+    g.roam?.leaveCart();
+    g.chars.get(this.myId)?.blackout();
+    g.net.send({ t: 'act', act: 'died' });
+    const solo = (g.snap?.order?.length || 1) <= 1;
+    g.bigText('YOU DIED ☠️', 'bad', `${this.total} beers. ${solo ? 'Your round is over.' : "You're out — spectating the rest of the round."}`);
+    $('blackout')?.classList.add('on');
+    this._later(() => $('blackout')?.classList.remove('on'), 4000);
+    this.hud();
+  }
+
   /** The hole is over: whatever you chugged on it comes back up now. */
   holeOver() {
     this.zynFactor = 1;
@@ -168,7 +191,8 @@ export class Beer {
       case 'drink': this._shotgun(m.playerId, m.v); break;
       case 'puke': this._puke(m.playerId); break;
       case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); break;
-      case 'wake': this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
+      case 'died': this.deadOf[m.playerId] = 'forever'; ch?.blackout(); g.flash(`☠️ ${g.playerName(m.playerId)} drank themselves to death`, 'bad'); break;
+      case 'wake': if (this.deadOf[m.playerId] === 'forever') break; this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
       case 'zyn': g.showEmote(m.playerId, '🟢'); break;
       case 'rizz': if (m.v > 0.5) g.showEmote(m.playerId, '💖'); else g.showEmote(m.playerId, '💀'); break;
     }
@@ -205,7 +229,7 @@ export class Beer {
     const mull = mulligansFor(slammed);
     const perk = mull >= 3 ? 'all 3 mulligans earned 👑' : `${5 - (slammed % 5)} more = −1 stroke`;
     const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
-    const txt = this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
     // zyn tin (made here so it needs no markup): how many you've got and whether one's in

@@ -185,7 +185,7 @@ export class Room {
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
       case 'act': { // beer button: drink / throw up / black out
-        if (!['drink', 'puke', 'dead', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip'].includes(msg.act)) return;
+        if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip'].includes(msg.act)) return;
         const m = this.match;
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
         if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + 1; out.n = m.beers[id]; }
@@ -201,6 +201,7 @@ export class Room {
           }
           this.broadcast(out); // everyone, including the rammer, so it plays the same everywhere
         } else this.broadcast(out, id);
+        if (msg.act === 'died' && m && !m.dead?.[id] && (this.state === 'playing' || this.state === 'holeEnd')) this._died(id);
         if (msg.act === 'dead' && m && this.state === 'playing') {
           const b = m.balls[id];
           this.broadcast({ t: 'chat', system: true, text: `💀 ${this.players.get(id)?.name || 'Someone'} drank too much and blacked out${b && !b.done ? ' (+2 strokes)' : ''}` });
@@ -336,6 +337,7 @@ export class Room {
     }
     m.par = def.par;
     m.maxStrokes = maxStrokesFor(def.par, m.mode);
+    for (const pid of m.order) if (m.dead?.[pid]) Object.assign(m.balls[pid], { strokes: m.maxStrokes, done: true });
     // golf holes: after the tee shots everyone walks / drives to their ball, first one there plays
     m.roam = course.kind !== 'mini';
     m.ready = [];
@@ -512,6 +514,26 @@ export class Room {
     }, duration * 1000 + 700);
   }
 
+  /** Drank past 50 and lost the coin flip: out for the rest of the round (max strokes every hole left).
+   *  Multiplayer: you spectate. If nobody's left alive, the round ends right there. */
+  _died(id) {
+    const m = this.match;
+    (m.dead ||= {})[id] = true;
+    const b = m.balls[id];
+    if (this.state === 'playing' && b && !b.done) { b.strokes = Math.max(b.strokes, m.maxStrokes); b.done = true; b.holed = false; }
+    m.ready = (m.ready || []).filter((pid) => pid !== id);
+    this.broadcast({ t: 'chat', system: true, text: `☠️ ${this.players.get(id)?.name || 'Someone'} drank ${m.beers?.[id] || 'way too many'} beers and didn't make it. RIP` });
+    this._sendMatch({ type: 'died', playerId: id });
+    if (m.order.every((pid) => m.dead[pid])) {
+      // nobody left: finish the round now (this hole's card is filled in first)
+      if (this.state === 'playing') for (const pid of m.order) { const bb = m.balls[pid]; m.scores[pid][m.holeNum] = bb.done ? bb.strokes : m.maxStrokes; }
+      this._clearTimers();
+      this._timeout(() => { if (this.match === m) this._endMatch(); }, 3500);
+      return;
+    }
+    if (this.state === 'playing' && !m.shotInProgress && (m.turn === id || !m.turn)) this._nextTurn();
+  }
+
   _checkMax(pid) {
     const m = this.match;
     const b = m.balls[pid];
@@ -539,7 +561,7 @@ export class Room {
   /** After the round: everyone drives (drunk) home — first one home wins, crash and you're dead. */
   _startRace() {
     const m = this.match;
-    const racers = m.order.filter((pid) => this.players.get(pid)?.connected);
+    const racers = m.order.filter((pid) => this.players.get(pid)?.connected && !m.dead?.[pid]);
     if (!m.roam || m.mode === 'practice' || this.settings.raceHome === false || !racers.length) { this._endMatch(); return; }
     this._clearTimers();
     this.state = 'race';
@@ -637,7 +659,7 @@ export class Room {
       // Beer Mulligans: every 5 beers slammed takes a stroke off (max 3)
       const beers = m.beers?.[pid] || 0, mulligans = mulligansFor(beers);
       total -= mulligans;
-      return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total, toPar: total - par, played, scores: sc, beers, mulligans };
+      return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total, toPar: total - par, played, scores: sc, beers, mulligans, died: !!m.dead?.[pid] };
     });
     rows.sort((a, b) => b.played - a.played || a.total - b.total);
     let rank = 0, prev = null;
@@ -655,6 +677,7 @@ export class Room {
       balls: m.balls,
       scores: m.scores,
       beers: m.beers || {},
+      dead: m.dead || {},
       turn: m.turn,
       turnEndsAt: m.turnEndsAt,
       wind: m.wind,

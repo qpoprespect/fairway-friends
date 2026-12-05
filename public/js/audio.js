@@ -18,7 +18,10 @@ export class AudioEngine {
     this.master = ctx.createGain();
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4;
-    this.master.connect(comp).connect(ctx.destination);
+    // drunk ears: a low-pass + volume dip between the mix and the speakers (setMuffle)
+    this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000;
+    this.muffleGain = ctx.createGain();
+    this.master.connect(this.muffle).connect(this.muffleGain).connect(comp).connect(ctx.destination);
     this.sfx = ctx.createGain(); this.sfx.connect(this.master);
     this.music = ctx.createGain(); this.music.connect(this.master);
     this.amb = ctx.createGain(); this.amb.connect(this.master);
@@ -40,6 +43,17 @@ export class AudioEngine {
     this.rollFilter = f;
     if (this.pendingMusic) { this.playMusic(this.pendingMusic); this.pendingMusic = null; }
     if (this.pendingAmbient) { this.setAmbient(this.pendingAmbient); this.pendingAmbient = null; }
+  }
+
+  /** 0 = normal hearing, 1 = underwater (very drunk). */
+  setMuffle(w) {
+    if (!this.ctx || !this.muffle) return;
+    w = Math.max(0, Math.min(1, w));
+    if (Math.abs(w - (this._muf || 0)) < 0.01) return;
+    this._muf = w;
+    const t = this.ctx.currentTime;
+    this.muffle.frequency.setTargetAtTime(20000 * Math.pow(1 - w, 3) + 300 * w + 200, t, 0.3);
+    this.muffleGain.gain.setTargetAtTime(1 - 0.55 * w, t, 0.3);
   }
 
   applyVolumes() {
