@@ -224,6 +224,9 @@ export class Game {
     this.onContext = (e) => e.preventDefault();
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    // tabbing away while holding W/A/S/D never sends the key-up: forget held keys so you don't keep driving off
+    this.onBlur = () => { for (const k in this.keys) this.keys[k] = false; this.dragging = false; };
+    window.addEventListener('blur', this.onBlur);
     canvas.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
@@ -1695,6 +1698,7 @@ export class Game {
     const canvas = this.app.renderer.domElement;
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
@@ -1733,7 +1737,7 @@ export function renderScorecard(snap, myId, colorOf) {
       return `<td><span class="sc ${cls}">${sc}</span></td>`;
     }).join('');
     const mull = mulligansFor(snap.beers?.[pid]);
-    tot -= mull;
+    if (par) tot -= mull; // (no total yet before the first hole is finished)
     const tp = tot - par;
     return `<tr class="${pid === myId ? 'me' : ''}"><td class="nm"><span class="dot" style="background:${colorOf(pid)}"></span>${escapeHtml(p?.name || 'Player')}</td>${cells}<td><b>${tot || '-'}</b></td><td class="${tp < 0 ? 'neg' : tp > 0 ? 'pos' : ''}">${fmtToPar(tp)}</td><td class="beers">${snap.beers?.[pid] || 0}${mull ? ` <small>(−${mull})</small>` : ''}</td></tr>`;
   }).join('');

@@ -228,7 +228,7 @@ export class Beer {
   openRizz() {
     const g = this.game;
     if (performance.now() < this.rizzUntil) { g.flash(`She's ignoring you for ${Math.ceil((this.rizzUntil - performance.now()) / 1000)}s 🙄`, 'bad'); return; }
-    if (this.stock >= this.fx().restock) { g.flash("You've already got a full case 🍺", ''); }
+    if (this.stock >= this.fx().restock) { g.flash("You've already got a full case 🍺", ''); return; }
     const el = $('rizz');
     if (!el) return;
     const picks = LINES.slice().sort(() => Math.random() - 0.5).slice(0, 3);
@@ -244,7 +244,7 @@ export class Beer {
       this._later(() => {
         if (ok) {
           this.pity = 0;
-          this.stock = this.fx().restock;
+          this.stock = Math.max(this.stock, this.fx().restock); // (never take away beers you picked up)
           g.flash(`Cart Girl: "${REPLIES_OK[Math.floor(Math.random() * REPLIES_OK.length)]}" — beer restocked (${this.stock}) 🍺`, 'good');
           g.app.audio.cheer?.(0.25);
         } else {

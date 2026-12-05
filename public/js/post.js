@@ -32,5 +32,5 @@ export class Post {
     this.composer.render();
   }
 
-  dispose() { this.composer.dispose(); }
+  dispose() { for (const p of this.composer.passes) p.dispose?.(); this.composer.dispose(); }
 }

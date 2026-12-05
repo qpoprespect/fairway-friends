@@ -431,7 +431,7 @@ export class UI {
       const n = $('set-name').value.replace(/[<>&"'`]/g, '').trim().slice(0, 16);
       if (n) { this.app.profile.name = n; saveProfile(this.app.profile); this.app.onProfileChanged(); this._renderProfileChip(); }
     };
-    $('set-reset').onclick = () => this.modal('Reset progress?', '<p>This resets your level, XP and stats. This cannot be undone.</p>', [['Reset', () => { localStorage.removeItem('fairwayFriends.profile.v1'); location.reload(); }, 'danger'], ['Cancel', null, 'ghost']]);
+    $('set-reset').onclick = () => this.modal('Reset progress?', '<p>This resets your level, XP, stats, money and everything you bought in the Pro Shop. This cannot be undone.</p>', [['Reset', () => { localStorage.removeItem('fairwayFriends.profile.v1'); location.reload(); }, 'danger'], ['Cancel', null, 'ghost']]);
     this.show('scr-settings');
   }
 
