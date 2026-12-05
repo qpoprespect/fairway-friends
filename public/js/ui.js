@@ -88,7 +88,7 @@ export class UI {
     // play modes
     $('mode-beer').onclick = () => this.modal('🍺 Fun Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
       ['Host for Friends', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
-      ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. A beer after every hole.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
+      ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. Press B to slam a beer any time after tee-off.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
       ['Cancel', null, 'ghost'],
     ]);
     $('mode-race').onclick = () => this.modal('🚗 Driving', '<p>No golf, just the race home. Everyone starts drunk, the roads are dark and full of traffic. First one home wins — crash and you die.</p>', [

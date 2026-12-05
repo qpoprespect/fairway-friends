@@ -306,10 +306,6 @@ export class Game {
       case 'holeEnd':
         this._showHoleSummary();
         this.beer?.holeOver();
-        if (this.snap.beer) {
-          setTimeout(() => { if (!this.finished) for (const [, ch] of this.chars) if (ch.state !== 'puke') ch.drink(); }, 1400);
-          if (this.snap.holeNum + 1 < this.snap.schedule.length) setTimeout(() => { if (!this.finished) this.flash(`🍺 Bottoms up! Beer #${this.snap.holeNum + 1}`, 'good'); }, 1500);
-        }
         break;
       case 'raceStart':
         if (!this.race) this.race = new Race(this);
@@ -1326,10 +1322,8 @@ export class Game {
   beerLevel(pid = this.myId) {
     const s = this.snap;
     if (!s) return 0;
-    const extra = this.beer ? this.beer.level(pid) : 0;
-    if (!s.beer) return Math.min(1, extra);
-    const beers = Math.max(0, s.holeNum);
-    return Math.min(1, beers / Math.max(2, Math.min(5, s.schedule.length - 1)) + extra);
+    // only the beers you actually slam count (no automatic beer between holes any more)
+    return Math.min(1, this.beer ? this.beer.level(pid) : 0);
   }
 
   _updateBeerHud() {
@@ -1350,7 +1344,7 @@ export class Game {
     // came back into a match you'd already died in
     if (s?.dead?.[this.myId] && this.beer && !this.beer.died) { this.beer.died = this.beer.dead = true; }
     if (!on) return;
-    const beers = Math.max(0, s.holeNum);
+    const beers = s.beers?.[this.myId] || 0;
     const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];
     el.textContent = `🍺 × ${beers} • ${words[Math.min(words.length - 1, Math.round(L * (words.length - 1)))]}`;
   }

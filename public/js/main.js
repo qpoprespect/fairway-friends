@@ -382,6 +382,9 @@ class App {
       this._liteAcc = (this._liteAcc || 0) + this.clock.getDelta();
       if (this._liteAcc < 1 / 32) return;
     } else this._liteAcc = 0;
+    // (before drawing: changing the resolution resizes the canvas, which clears it - doing that after the
+    // frame was drawn showed a black frame until the next one: the "screen flashes black" bug)
+    if (!this._lite) this._adaptResolution(); else this._perf.last = 0; // (menu fps is capped on purpose - don't count it)
     const dt = Math.min(0.05, this._lite && LIGHT_DEVICE ? this._liteAcc : this.clock.getDelta());
     this._liteAcc = 0;
     let obsTime = Date.now() / 1000;
@@ -467,7 +470,7 @@ class App {
     // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
     if (this.post && !this._lite && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
     else this.renderer.render(this.world.scene, this.camera);
-    if (!this._lite) this._adaptResolution(); else this._perf.last = 0; // (menu fps is capped on purpose - don't count it)
+
     if (this.settings.showFps) {
       this._fps.n++; this._fps.t += dt;
       if (this._fps.t > 0.5) { $('fps').textContent = `${Math.round(this._fps.n / this._fps.t)} FPS`; this._fps.n = 0; this._fps.t = 0; }
