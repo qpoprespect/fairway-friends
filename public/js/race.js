@@ -54,7 +54,8 @@ function buildCar(color, lights = true) {
   const tyre = new THREE.CylinderGeometry(0.36, 0.36, 0.25, 12); tyre.rotateZ(Math.PI / 2);
   const tyreMat = new THREE.MeshLambertMaterial({ color: '#111' });
   for (const [wx, wz] of [[0.95, 1.4], [-0.95, 1.4], [0.95, -1.4], [-0.95, -1.4]]) { const w = new THREE.Mesh(tyre, tyreMat); w.position.set(wx, 0.36, wz); car.add(w); }
-  const head = new THREE.MeshBasicMaterial({ color: lights ? '#fff6d8' : '#9aa3a8' }), tail = new THREE.MeshBasicMaterial({ color: lights ? '#ff2a2a' : '#6a1a1a' });
+  // lit lamps are brighter than white so they glow on high graphics
+  const head = new THREE.MeshBasicMaterial({ color: lights ? new THREE.Color('#fff6d8').multiplyScalar(3) : '#9aa3a8' }), tail = new THREE.MeshBasicMaterial({ color: lights ? new THREE.Color('#ff2a2a').multiplyScalar(4) : '#6a1a1a' });
   for (const x of [-0.65, 0.65]) {
     const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.16, 0.05), head); h.position.set(x, 0.78, 2.16); car.add(h);
     const t = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), tail); t.position.set(x, 0.8, -2.16); car.add(t);
@@ -78,7 +79,7 @@ function buildHouse(R) {
   roof.position.y = h + 1.5; roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
   g.add(body, roof);
   // the front (+z) faces the road: door, lit windows, porch light
-  const lit = new THREE.MeshBasicMaterial({ color: '#ffd27a' }), dark = new THREE.MeshBasicMaterial({ color: '#27324a' });
+  const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(2) }), dark = new THREE.MeshBasicMaterial({ color: '#27324a' });
   const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.1), new THREE.MeshLambertMaterial({ color: '#4a2f1a' }));
   door.position.set(0, 1.05, d / 2 + 0.02); g.add(door);
   for (let fl = 0; fl < (h > 4 ? 2 : 1); fl++) for (const x of [-w * 0.3, w * 0.3]) {

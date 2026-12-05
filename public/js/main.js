@@ -7,6 +7,7 @@ import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
 import { MenuCart } from './menucart.js';
+import { Post } from './post.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
@@ -66,7 +67,11 @@ class App {
     this._prScale = 1;
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = q !== 'low';
+    this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.world.setQuality(q);
+    // glow/bloom only on high
+    if (q === 'high' && !this.post) { try { this.post = new Post(this.renderer, this.world.scene, this.camera); } catch (e) { console.warn('post fx off', e); } }
+    else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
     if (!initial) {
       this.renderer.shadowMap.needsUpdate = true;
       this.world.scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => (m.needsUpdate = true)); } });
@@ -109,6 +114,7 @@ class App {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.post?.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -409,7 +415,9 @@ class App {
     if (this.previewChar && this.menuCart) this.previewChar.root.visible = this.screenId === 'scr-custom' || this.mode === 'results';
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);
-    this.renderer.render(this.world.scene, this.camera);
+    // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
+    if (this.post && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
+    else this.renderer.render(this.world.scene, this.camera);
     this._adaptResolution();
     if (this.settings.showFps) {
       this._fps.n++; this._fps.t += dt;

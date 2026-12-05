@@ -430,15 +430,26 @@ function iconSprite(draw, scale = 0.06) {
 
 // ------------------------------------------------------------------ shaders
 const skyVert = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`;
-const skyFrag = `uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSun; uniform float uSunSize; uniform float uNight;
+const skyFrag = `uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uBottom; uniform vec3 uSunDir; uniform vec3 uSun; uniform float uSunSize; uniform float uNight; uniform float uTime;
 varying vec3 vDir;
+float hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(hsh(i), hsh(i+vec2(1,0)), f.x), mix(hsh(i+vec2(0,1)), hsh(i+vec2(1,1)), f.x), f.y); }
+float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p = p * 2.03 + 17.1; a *= 0.5; } return v; }
 void main(){
   vec3 d = normalize(vDir);
   float h = d.y;
   vec3 col = mix(uHorizon, uTop, pow(smoothstep(-0.02, 0.55, h), 0.75));
   col = mix(col, uBottom, smoothstep(0.0, -0.25, h));
   float sd = max(dot(d, normalize(uSunDir)), 0.0);
-  col += uSun * (pow(sd, uSunSize) * (uNight > 0.5 ? 2.0 : 6.0) + pow(sd, 10.0) * (uNight > 0.5 ? 0.08 : 0.28));
+  // soft high wispy clouds drifting with time (daytime only)
+  if (uNight < 0.5 && h > 0.0) {
+    vec2 cp = d.xz / (h + 0.12) * 1.4 + vec2(uTime * 0.012, uTime * 0.004);
+    float cl = smoothstep(0.5, 0.82, fbm(cp * vec2(1.0, 2.2))) * smoothstep(0.0, 0.18, h);
+    vec3 cc = mix(vec3(1.0), uSun, 0.35) * (1.05 + 0.6 * pow(sd, 6.0));
+    col = mix(col, cc, cl * 0.7);
+  }
+  col += uSun * (pow(sd, uSunSize) * (uNight > 0.5 ? 2.0 : 6.0) + pow(sd, 10.0) * (uNight > 0.5 ? 0.08 : 0.28) + pow(sd, 3.0) * (uNight > 0.5 ? 0.0 : 0.12));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -486,6 +497,19 @@ void main(){
   #include <fog_fragment>
 }`;
 
+// Terrain: pick between the two mowing-stripe colours per pixel (anti-aliased), so fairway/green
+// stripes are clean straight bands. Also a little ambient darkening in hollows is baked into vertex colours.
+function mowStripes(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'attribute vec3 colorB;\nattribute vec2 mow;\nvarying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\n' + sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+  vColorB = colorB; vMow = mow; vWXZ = (modelMatrix * vec4(position, 1.0)).xz;`);
+    sh.fragmentShader = 'varying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\nfloat stripe(float u){ float q = abs(fract(u - 0.75) - 0.5); return clamp((q - 0.25) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+  float stF = stripe(vMow.x * 0.5);
+  float stG = stripe((vWXZ.x * 0.7 + vWXZ.y * 0.7) / 4.4);
+  diffuseColor.rgb *= mix(vColor, vColorB, mix(stF, stG, clamp(vMow.y, 0.0, 1.0)));`);
+  };
+}
+
 // ------------------------------------------------------------------ World
 export class World {
   constructor(quality = 'high') {
@@ -495,7 +519,7 @@ export class World {
     // sky
     this.skyMat = new THREE.ShaderMaterial({
       vertexShader: skyVert, fragmentShader: skyFrag, side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { uTop: { value: C('#3a7bd5') }, uHorizon: { value: C('#cfe8ff') }, uBottom: { value: C('#9fb8c8') }, uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3) }, uSun: { value: C('#fff6e0') }, uSunSize: { value: 900 }, uNight: { value: 0 } },
+      uniforms: { uTop: { value: C('#3a7bd5') }, uHorizon: { value: C('#cfe8ff') }, uBottom: { value: C('#9fb8c8') }, uSunDir: { value: new THREE.Vector3(0.4, 0.6, 0.3) }, uSun: { value: C('#fff6e0') }, uSunSize: { value: 900 }, uNight: { value: 0 }, uTime: { value: 0 } },
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(4500, 32, 16), this.skyMat);
     this.sky.renderOrder = -10;
@@ -576,21 +600,25 @@ export class World {
   }
 
   // ---------------------------------------------------------------- golf terrain
-  _terrainColor(field, x, z, h, ny, surf, out) {
+  // `par` forces which mowing stripe (0/1) fairways & greens get; the shader blends the two per pixel so
+  // stripes have crisp straight edges instead of following the 2 m terrain grid. Returns true on striped surfaces.
+  _terrainColor(field, x, z, h, ny, surf, out, par) {
     const c = field.course.colors;
+    let striped = false;
     if (surf === 'ob') surf = h < field.waterLevel ? 'water' : field.style === 'desert' ? 'waste' : field.style === 'island' && h < field.waterLevel + 1.3 ? 'beach' : 'deep';
     const n = field.noise2.noise(x / 7, z / 7) * 0.5 + field.noise.noise(x / 31, z / 31) * 0.5;
     let col;
     switch (surf) {
       case 'green': {
-        const st = Math.floor((x * 0.7 + z * 0.7) / 2.2) & 1;
+        const st = par ?? (Math.floor((x * 0.7 + z * 0.7) / 2.2) & 1);
         col = C(st ? c.green : c.green2);
+        striped = true;
         break;
       }
       case 'fringe': col = C(c.green).lerp(C(c.fairway), 0.6); break;
       case 'fairway': case 'tee': {
-        const s = field.pathInfo(x, z).s;
-        col = C(Math.floor(s / 9) & 1 ? c.fairway : c.fairway2);
+        col = C((par ?? (Math.floor(field.pathInfo(x, z).s / 9) & 1)) ? c.fairway : c.fairway2);
+        striped = true;
         break;
       }
       case 'rough': col = C(c.rough).lerp(C(c.fairway2), 0.15 + n * 0.15); break;
@@ -623,6 +651,34 @@ export class World {
     col.lerp(new THREE.Color(lum, lum, lum), 0.1); // a touch less candy-saturated
     const v = 1 + n * 0.07;
     out.setRGB(col.r * v, col.g * v, col.b * v);
+    return striped;
+  }
+
+  /** Soft dark patch on the ground under every tree (reads as shade/ambient occlusion even far from the sun's shadow map). */
+  _darkenUnderTrees(geo, trees) {
+    if (!trees?.length) return;
+    const pos = geo.attributes.position.array, A = geo.attributes.color.array, B = geo.attributes.colorB.array;
+    // bucket vertices on a coarse hash so each tree only touches its neighbours
+    const cell = 6, grid = new Map();
+    const key = (i, j) => i * 100003 + j;
+    for (let k = 0; k < pos.length / 3; k++) {
+      const kk = key(Math.floor(pos[k * 3] / cell), Math.floor(pos[k * 3 + 2] / cell));
+      let l = grid.get(kk); if (!l) grid.set(kk, (l = [])); l.push(k);
+    }
+    for (const t of trees) {
+      if (t.type === 'lamp') continue;
+      const r = (t.type === 'bush' || t.type === 'shrub' ? 1.8 : t.type === 'cactus' ? 1.4 : 4.2) * (t.s || 1);
+      const i0 = Math.floor((t.x - r) / cell), i1 = Math.floor((t.x + r) / cell), j0 = Math.floor((t.z - r) / cell), j1 = Math.floor((t.z + r) / cell);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const l = grid.get(key(i, j)); if (!l) continue;
+        for (const k of l) {
+          const dx = pos[k * 3] - t.x, dz = pos[k * 3 + 2] - t.z, d = Math.sqrt(dx * dx + dz * dz) / r;
+          if (d >= 1) continue;
+          const f = 1 - 0.5 * (1 - d * d);
+          for (let c = 0; c < 3; c++) { A[k * 3 + c] *= f; B[k * 3 + c] *= f; }
+        }
+      }
+    }
   }
 
   _gridMesh(field, minX, maxX, minZ, maxZ, res, colorFn) {
@@ -676,7 +732,20 @@ export class World {
       while (x0 > a - 2600) { st *= 1.22; x0 -= st; lo.unshift(x0); x1 += st; hi.push(x1); }
       return [...lo, ...inner, ...hi];
     };
-    const geo = this._gridMeshXZ(field, axis(b.minX, b.maxX), axis(b.minZ, b.maxZ), (x, z, h, ny, out) => this._terrainColor(field, x, z, h, ny, field.surface(x, z), out));
+    // per vertex: colour for stripe 0 (the normal colour attribute), colour for stripe 1, and the
+    // along-the-hole distance + "is green" that the shader turns into mowing stripes
+    const colB = [], mow = [], tmpB = new THREE.Color();
+    const geo = this._gridMeshXZ(field, axis(b.minX, b.maxX), axis(b.minZ, b.maxZ), (x, z, h, ny, out) => {
+      const surf = field.surface(x, z);
+      const striped = this._terrainColor(field, x, z, h, ny, surf, out, 0);
+      if (striped) this._terrainColor(field, x, z, h, ny, surf, tmpB, 1); else tmpB.copy(out);
+      colB.push(tmpB.r, tmpB.g, tmpB.b);
+      mow.push(field.pathInfo(x, z).s / 9, surf === 'green' ? 1 : 0);
+    });
+    geo.setAttribute('colorB', new THREE.Float32BufferAttribute(colB, 3));
+    geo.setAttribute('mow', new THREE.Float32BufferAttribute(mow, 2));
+    this._darkenUnderTrees(geo, field.trees);
+    mowStripes(mat);
     const terrain = new THREE.Mesh(geo, mat);
     terrain.receiveShadow = true;
     g.add(terrain);
@@ -782,7 +851,7 @@ export class World {
       mesh.instanceMatrix.needsUpdate = true;
       this.holeGroup.add(mesh);
       if (type === 'lamp') {
-        const head = new THREE.InstancedMesh(treeGeometry('lampHead'), new THREE.MeshBasicMaterial({ color: '#fff4cf' }), list.length);
+        const head = new THREE.InstancedMesh(treeGeometry('lampHead'), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4cf').multiplyScalar(3) }), list.length);
         list.forEach((t, i) => { mesh.getMatrixAt(i, m4); head.setMatrixAt(i, m4); });
         this.holeGroup.add(head);
         // a few real lights near the action + glow sprites everywhere
@@ -1248,6 +1317,7 @@ export class World {
   update(dt, camera, obsTime) {
     this.time += dt;
     swayUniforms.uTime.value = this.time;
+    this.skyMat.uniforms.uTime.value = this.time;
     this.sky.position.copy(camera.position);
     if (this.stars) this.stars.position.copy(camera.position);
     if (this.moon) { for (const m of this.moon) m.position.copy(this.sunDir).multiplyScalar(3800).add(camera.position); }
