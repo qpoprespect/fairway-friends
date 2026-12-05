@@ -86,12 +86,12 @@ export class UI {
       else this.show(id);
     }));
     // play modes
-    $('mode-beer').onclick = () => this.modal('🍺 Beer Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
+    $('mode-beer').onclick = () => this.modal('🍺 Fun Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
       ['Host for Friends', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
-      ['Play Solo', () => this.pickCourse({ title: 'Beer Golf', subtitle: 'Pick a course. A beer after every hole.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
+      ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. A beer after every hole.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
       ['Cancel', null, 'ghost'],
     ]);
-    $('mode-race').onclick = () => this.modal('🌙 Drunk Drive Home', '<p>No golf, just the race home. Everyone starts drunk, the roads are dark and full of traffic. First one home wins — crash and you die.</p>', [
+    $('mode-race').onclick = () => this.modal('🚗 Driving', '<p>No golf, just the race home. Everyone starts drunk, the roads are dark and full of traffic. First one home wins — crash and you die.</p>', [
       ['Play Solo', () => app.startLocal({ mode: 'race', courseId: 'country', holes: 'short' }), 'primary'],
       ['Host for Friends', () => app.createLobby({ mode: 'race', courseId: 'country', holes: 'short' })],
       ['Cancel', null, 'ghost'],
@@ -103,9 +103,9 @@ export class UI {
     ]);
     // friends
     $('btn-create').onclick = () => this.modal('Host a Lobby', '<p>What are we playing?</p>', [
-      ['🍺 Beer Golf', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
+      ['🍺 Fun Golf', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
       ['🎡 Mini Golf', () => app.createLobby({ mode: 'mini', courseId: 'mini', holes: 'front' })],
-      ['🌙 Drunk Drive Home', () => app.createLobby({ mode: 'race', courseId: 'country', holes: 'short' })],
+      ['🚗 Driving', () => app.createLobby({ mode: 'race', courseId: 'country', holes: 'short' })],
       ['Cancel', null, 'ghost'],
     ]);
     const joinInput = $('join-code');
@@ -299,7 +299,7 @@ export class UI {
     const app = this.app;
     const host = room.hostId === app.net.playerId;
     $('lobby-code').textContent = room.code;
-    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : room.settings.mode === 'race' ? '🌙 Drunk Drive Home Lobby' : '🍺 Beer Golf Lobby';
+    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : room.settings.mode === 'race' ? '🚗 Driving Lobby' : '🍺 Fun Golf Lobby';
     $('lobby-sub').textContent = room.isPublic ? 'Matching you with other golfers… the match starts automatically once 2+ players are in.' : 'Share the room code with friends so they can join from the main menu, or send the invite link.';
     const slots = [];
     for (let i = 0; i < room.maxPlayers; i++) {
@@ -455,7 +455,7 @@ export class UI {
     $('res-title').textContent = me && me.rank === 1 && standings.length > 1 ? 'Victory!' : standings.length > 1 ? 'Match Complete' : 'Round Complete';
     const race = snap.mode === 'race';
     if (race) $('res-title').textContent = me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
-    $('res-sub').textContent = race ? '🌙 Drunk Drive Home' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
+    $('res-sub').textContent = race ? '🚗 Driving' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
       <span class="rk">${race && r.time == null ? (r.crash ? '💀' : '🚧') : medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
       <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');

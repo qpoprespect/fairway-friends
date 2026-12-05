@@ -3,7 +3,7 @@
 A 3D multiplayer golf game for the browser. Create a private lobby, send the room code to friends, and play turn by turn with 2–8 players on five themed golf courses and a mini golf park.
 
 - **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
-- **Modes:** three. **Beer Golf** on the real courses: a beer after every hole, the beer button, walking and golf carts, the cart girl, and the race home. **Drunk Drive Home**: no golf, everyone starts drunk and races home at night. **Mini Golf** at Crazy Putt Park. All can be played solo or in a private lobby with friends.
+- **Modes:** three. **Fun Golf** on the real courses: a beer after every hole, the beer button, walking and golf carts, the cart girl, and the race home. **Driving**: no golf, everyone starts drunk and races home at night. **Mini Golf** at Crazy Putt Park. All can be played solo or in a private lobby with friends.
 - **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties (after a penalty you re-hit straight away from the same spot). Live leaderboard, scorecard and hole-out celebrations.
 - **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
 - **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
@@ -65,13 +65,13 @@ Choose one of these options:
 ### In the game
 1. **Play → Play With Friends → Create Lobby.** You get a 5-character room code. Use **Copy code** or **Copy invite link**.
 2. Friends choose **Join Lobby** and type the code, or simply open the invite link.
-3. The host picks Beer Golf, Drunk Drive Home or Mini Golf, the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
+3. The host picks Fun Golf, Driving or Mini Golf, the course, number of holes and shot clock. Everyone sees the changes live. The host presses **Start Match**.
 4. Everyone tees off in order while the others watch. Nobody can wander off until the last tee shot is down. After that, on golf holes, nobody gets teleported: you **walk to your ball or jump in your own golf cart** (everyone gets one in their colour; buddies can ride along), and whoever gets to their ball first hits first. If someone never walks over, they're moved to their ball after 90 seconds. In mini golf, the player farthest from the hole plays next. Everyone sees every golfer, cart, shot and score in real time.
 5. After the last hole, everyone **races home** in the carts at night through the neighbourhood. Your place in the round sets your head start: the winner leaves first and each place after waits 1.5 s longer. Dodge the traffic, parked cars, houses and trees, because a crash at speed kills you. The steering wanders the more you've had to drink.
 
 **Beer button (any golf mode):** press **B** to shotgun a beer. Each one makes you drowsier: the golfer sways, the screen goes hazy, and your aim, power meter and steering wobble. Whatever you chug on a hole comes back up when that hole is finished, which sobers you back up. You carry 10 beers; when you run out, find the pink **cart girl** driving around the course and press **F** to rizz her up for more (pick a line, but some lines work better than others). **Why drink?** *Liquid Courage*: the drunker you are, the further you hit (up to +12% distance; the meter and club distances include it). *Beer Mulligans*: every 5 beers you slam takes a stroke off your total (up to 3). Every beer you slam goes on the **beer chart** (🍺 column on the leaderboard and the Tab scorecard). Drink more than 20 in a round and you black out: you collapse, the screen goes dark, and you take +2 strokes.
 
-**Beer Golf:** every player downs a beer after each hole. Golfers sway, droop and flush, the screen goes hazy, and your aim and power meter wobble more with every beer.
+**Fun Golf:** every player downs a beer after each hole. Golfers sway, droop and flush, the screen goes hazy, and your aim and power meter wobble more with every beer.
 
 ## Controls
 
@@ -123,7 +123,7 @@ tools/              Automated tests (see below)
 
 - **Networking:** all match state lives in the server's `Room`. When it's your turn, your browser runs the shared physics, streams the ball path to everyone (30 frames per second) and reports the final resting position. The server then applies strokes, penalties, turn order, the shot clock and the scoring.
 - **Disconnects:** if a player's connection drops mid-match, the game reconnects them automatically with their session token. A player who is away is skipped and has 2 minutes to return before being removed.
-- **Offline modes:** solo Beer Golf, Drunk Drive Home and Mini Golf run the same `Room` code in the browser, so they don't need the server's WebSocket.
+- **Offline modes:** solo Fun Golf, Driving and Mini Golf run the same `Room` code in the browser, so they don't need the server's WebSocket.
 - **Saved data:** your profile, XP, unlocks and settings are stored in your browser's localStorage.
 
 ## Tests
