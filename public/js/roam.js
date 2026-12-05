@@ -429,6 +429,20 @@ export class Roam {
     }
   }
 
+  /** Blown up (rocket, sky strike): thrown out of any cart and flat on the ground for a few seconds.
+   *  `from` = {x,z} of the blast, to fall away from it. Friends see it via the 'slip' act. */
+  knockMeDown(from) {
+    const me = this.pos[this.myId];
+    if (!me || this.isKnocked(this.myId)) return;
+    const c = this.cartOf(this.myId);
+    if (c) this._exitCart(c);
+    const dir = from ? Math.atan2(me.x - from.x, me.z - from.z) : me.yaw || 0;
+    this._knock(this.myId, dir, 1.6);
+    this.knocked[this.myId] = performance.now() + 3200;
+    this.game.net.send({ t: 'act', act: 'slip', dir: round(dir) });
+    this.game.shake = Math.max(this.game.shake || 0, 0.5);
+  }
+
   /** I'm at my ball and in line to hit: stay there. */
   queued() { return (this.snap?.ready || []).includes(this.myId); }
 
