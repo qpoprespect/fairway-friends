@@ -115,13 +115,15 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     p.connected = connected;
-    if (!connected && this.state === 'lobby') { this.removePlayer(id); return; }
+    // (in the lobby a dropped player keeps their spot, shown as 'reconnecting', until the server gives up on them,
+    // so a page refresh puts you straight back in)
     // the host left while everyone was away: whoever comes back first runs the lobby
     if (connected && !this.players.get(this.hostId)?.connected) this.hostId = id;
     if (!connected && this.hostId === id) {
       const next = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (next) this.hostId = next.id;
     }
+    if (this.state === 'lobby') this._updateAutoStart();
     this.sendLobby();
     if (this.match && (this.state === 'playing' || this.state === 'holeEnd')) {
       this.broadcast({ t: 'chat', system: true, text: `${p.name} ${connected ? 'reconnected' : 'disconnected'}` });
@@ -289,6 +291,8 @@ export class Room {
     if (this.isPublic && !settings.courseId) settings.courseId = GOLF_COURSE_IDS[Math.floor(Math.random() * GOLF_COURSE_IDS.length)];
     // Drunk Drive Home: no golf, just the race (one hole is loaded for the scenery and the golfers)
     const schedule = settings.mode === 'race' ? buildSchedule({ ...settings, holes: 'short' }).slice(0, 1) : buildSchedule(settings);
+    // anyone still 'reconnecting' in the lobby misses this one (they'd come back into a match they're not in)
+    for (const p of [...this.players.values()]) if (!p.connected) this.players.delete(p.id);
     const order = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt).map((p) => p.id);
     this.state = 'playing';
     this.match = {
