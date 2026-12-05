@@ -65,14 +65,9 @@ export class Pickups {
       this.scene.add(m);
       this.meshes[k] = m;
     }
-    // soft glow bubble around each floating pickup (additive, per-instance colour)
-    const glow = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.glow = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.15, 1), glow, MAX_SPAWNS);
-    this.glow.count = 0; this.glow.frustumCulled = false;
-    this.glow.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SPAWNS * 3), 3);
-    this.scene.add(this.glow);
-    // faint light beam straight up, so you can spot them from across the fairway
-    const beamGeo = new THREE.CylinderGeometry(0.18, 0.45, 9, 6, 1, true);
+    // thin light beam straight up, so you can spot it from across the fairway (no glow bubble: up close a big
+    // see-through sphere would cover the whole screen; the beam fades out when the camera gets near)
+    const beamGeo = new THREE.CylinderGeometry(0.06, 0.14, 9, 6, 1, true);
     beamGeo.translate(0, 4.5, 0);
     this.beam = new THREE.InstancedMesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), MAX_SPAWNS);
     this.beam.count = 0; this.beam.frustumCulled = false;
@@ -320,21 +315,22 @@ export class Pickups {
       q.setFromEuler(e); v.set(it.x, y, it.z); s.set(1.5, 1.5, 1.5);
       m.compose(v, q, s);
       this.meshes[it.kind].setMatrixAt(counts[it.kind]++, m);
-      // glow bubble, gently pulsing, and the beam
-      const k = 1 + Math.sin(this.t * 3 + ph) * 0.08;
-      q.identity(); s.set(k, k, k); m.compose(v, q, s);
+      // the beam (fades away when the camera is close, so it never fills the screen)
       this._c.set(KINDS[it.kind].glow);
-      this.glow.setMatrixAt(gi, m); this.glow.setColorAt(gi, this._c);
-      v.y = it.y; s.set(1, 1, 1); m.compose(v, q, s);
+      q.identity(); v.y = it.y; s.set(1, 1, 1); m.compose(v, q, s);
       this.beam.setMatrixAt(gi, m); this.beam.setColorAt(gi++, this._c);
+      const cam = this.game.camera.position;
+      const cd = Math.hypot(cam.x - it.x, cam.z - it.z);
+      this.beam.material.opacity = 0.35 * Math.max(0, Math.min(1, (cd - 4) / 6));
     }
     for (const [k, mesh] of Object.entries(this.meshes)) { mesh.count = counts[k]; mesh.visible = counts[k] > 0; mesh.instanceMatrix.needsUpdate = true; }
-    for (const b of [this.glow, this.beam]) { b.count = gi; b.visible = gi > 0; b.instanceMatrix.needsUpdate = true; b.instanceColor.needsUpdate = true; }
+    const b = this.beam;
+    b.count = gi; b.visible = gi > 0 && b.material.opacity > 0.01; b.instanceMatrix.needsUpdate = true; b.instanceColor.needsUpdate = true;
   }
 
   _hide() {
     for (const mesh of Object.values(this.meshes)) mesh.visible = false;
-    this.glow.visible = false; this.beam.visible = false;
+    this.beam.visible = false;
     if (this.shots.size) this._clearShots();
   }
 
@@ -365,7 +361,7 @@ export class Pickups {
   dispose() {
     for (const u of this.unsubs) u();
     window.removeEventListener('keydown', this.onKey);
-    for (const mesh of [...Object.values(this.meshes), this.glow, this.beam]) { this.scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose?.(); }
+    for (const mesh of [...Object.values(this.meshes), this.beam]) { this.scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose?.(); }
     for (const s of this.strikePool) { this.scene.remove(s.ring, s.beam); s.ring.material.dispose(); s.core.material.dispose(); s.beam.material.dispose(); }
     for (const geo of Object.values(this.wGeo)) geo.dispose();
     this.hud?.remove();
