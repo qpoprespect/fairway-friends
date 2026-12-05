@@ -65,7 +65,7 @@ class App {
     const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1);
     this._basePR = pr;
     this._prScale = 1;
-    this.renderer.setPixelRatio(pr);
+    this._applyPR();
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.world.setQuality(q);
@@ -106,9 +106,25 @@ class App {
     else if (fps > 57 && s < 1) s = Math.min(1, s + 0.05);
     if (s !== this._prScale) {
       this._prScale = s;
-      this.renderer.setPixelRatio(this._basePR * s);
+      this._applyPR();
       this.resize();
     }
+  }
+
+  /** Pixel ratio = quality's base × dynamic-resolution scale, capped at 1 behind the menus (they're just a backdrop). */
+  _applyPR() {
+    const pr = this._basePR * this._prScale;
+    this.renderer.setPixelRatio(this._lite ? Math.min(pr, 1) : pr);
+  }
+
+  /** Menu/results backdrop runs in "lite" mode: 30 fps, ≤1x resolution, shadows refreshed only now and then. */
+  _setLite(on) {
+    if (on === this._lite) return;
+    this._lite = on;
+    this.renderer.shadowMap.autoUpdate = !on;
+    this.renderer.shadowMap.needsUpdate = true;
+    this._applyPR();
+    this.resize();
   }
 
   resize() {
@@ -276,11 +292,16 @@ class App {
 
   // ---------------------------------------------------------------- menu backdrop
   buildMenuScene() {
-    const id = this.menuCourse || GOLF_COURSE_IDS[Math.floor(Math.random() * GOLF_COURSE_IDS.length)];
+    const ids = GOLF_COURSE_IDS.filter((c) => !COURSE_MAP[c].sky?.stars); // daytime only: no glow pass behind the menu
+    const id = this.menuCourse || ids[Math.floor(Math.random() * ids.length)];
     this.menuCourse = id;
     const field = getField(id, 0);
     this.menuField = field;
+    // the backdrop is built at low detail (less grass/trees) whatever the graphics setting; games use the real setting
+    const q = this.world.quality;
+    this.world.quality = 'low';
     this.world.build(field);
+    this.world.quality = q;
     this.world.flagRotate?.({ x: 1, z: 0.3 });
     this.audio.setAmbient(field.course.ambient);
     this._clearMenuActors();
@@ -362,7 +383,15 @@ class App {
 
   // ---------------------------------------------------------------- main loop
   frame() {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    // behind the menus: draw at 30 fps (every other frame) - the drunk golfer doesn't need 60
+    this._setLite(!this.game);
+    if (this._lite) {
+      this._liteAcc = (this._liteAcc || 0) + this.clock.getDelta();
+      if (this._liteAcc < 1 / 32) return;
+      if ((this._liteN = (this._liteN || 0) + 1) % 4 === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
+    const dt = Math.min(0.05, this._lite ? this._liteAcc : this.clock.getDelta());
+    this._liteAcc = 0;
     let obsTime = Date.now() / 1000;
     if (this.game) {
       obsTime = this.game.update(dt) ?? obsTime;
@@ -418,7 +447,7 @@ class App {
     // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
     if (this.post && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
     else this.renderer.render(this.world.scene, this.camera);
-    this._adaptResolution();
+    if (!this._lite) this._adaptResolution(); else this._perf.last = 0; // (menu fps is capped on purpose - don't count it)
     if (this.settings.showFps) {
       this._fps.n++; this._fps.t += dt;
       if (this._fps.t > 0.5) { $('fps').textContent = `${Math.round(this._fps.n / this._fps.t)} FPS`; this._fps.n = 0; this._fps.t = 0; }
