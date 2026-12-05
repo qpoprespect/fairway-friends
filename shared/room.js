@@ -348,7 +348,7 @@ export class Room {
     m.shotInProgress = false;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
-    if (m.mode === 'race') { this._timeout(() => this._startRace(), 1500); return; }
+    if (m.mode === 'race') { this._startRace(); return; } // Driving: straight onto the road, no tee
     this._timeout(() => this._nextTurn(), HOLE_INTRO_MS);
   }
 

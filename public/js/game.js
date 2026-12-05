@@ -309,6 +309,7 @@ export class Game {
         break;
       case 'raceStart':
         if (!this.race) this.race = new Race(this);
+        this.app.fade(false);
         break;
       case 'raceEnd':
         if (!this.race) this.race = new Race(this);
@@ -367,14 +368,18 @@ export class Game {
     $('hole-card-name').textContent = def.name;
     $('hole-card-info').textContent = `Par ${def.par} • ${len} m • ${this.course.name}`;
     const card = $('hole-card');
-    card.classList.remove('show'); void card.offsetWidth; card.classList.add('show');
+    const driving = this.snap.mode === 'race';
+    card.classList.remove('show');
+    if (!driving) { void card.offsetWidth; card.classList.add('show'); }
     // camera intro flyover
     this.camMode = 'intro';
     this.introT = 0;
     this.introDur = field.kind === 'mini' ? 2.6 : 3.6;
     this.holdUntil = performance.now() + (intro ? this.introDur * 1000 : 0);
-    if (!intro) this.camMode = 'aim';
-    setTimeout(() => this.app.fade(false), 60);
+    if (!intro || driving) { this.camMode = 'aim'; this.holdUntil = 0; }
+    // Driving mode: the golf hole is only scaffolding - stay faded out until the road is built (raceStart)
+    if (driving) setTimeout(() => { if (!this.race) this.app.fade(false); }, 4000);
+    else setTimeout(() => this.app.fade(false), 60);
   }
 
   _syncPlayers() {
