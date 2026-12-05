@@ -37,6 +37,7 @@ export class UI {
     for (const el of document.querySelectorAll('.screen')) el.classList.toggle('active', el.id === id);
     this.current = id;
     this.app.onScreen(id);
+    if (id === 'scr-lobby' && this.app.lobby) this.renderLobby(this.app.lobby); // catch up on anything that changed while away
   }
   back() {
     const prev = this.stack.pop() || 'scr-title';

@@ -156,7 +156,7 @@ class App {
     n.on('room', (m) => {
       if (this.net !== this.online) return;
       this.lobby = m.room;
-      if (!this.game && this.ui.current !== 'scr-results' && (m.room.state === 'lobby')) {
+      if (!this.game && this.ui.current !== 'scr-results' && this.ui.current !== 'scr-custom' && (m.room.state === 'lobby')) {
         if (this.ui.current !== 'scr-lobby') { $('lobby-chat-log').innerHTML = ''; this.ui.show('scr-lobby'); }
         this.ui.renderLobby(m.room);
       }
