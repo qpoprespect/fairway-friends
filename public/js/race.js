@@ -9,9 +9,9 @@ import { COURSE_MAP } from '/shared/courses.js';
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const LEN = 720; // metres to home
-const HALF = 5; // road half width; +lat (left of the road direction) is the oncoming lane
-const LANE = 2.5;
+export const LEN = 720; // metres to home
+export const HALF = 5; // road half width; +lat (left of the road direction) is the oncoming lane
+export const LANE = 2.5;
 const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
 const CRASH_SPEED = 6.5;
 const SEAT_Y = 0.62;
@@ -20,25 +20,25 @@ const BUMP = 1.9; // two racers' carts closer than this bump each other
 // a stable little number per player (crash tumbles look the same on every screen)
 const hashId = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 
-function rng(seed) {
+export function rng(seed) {
   let a = seed >>> 0;
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 export const roadX = (z) => 35 * Math.sin(z / 95) + 14 * Math.sin(z / 41 + 1.3);
-const roadYaw = (z) => Math.atan2(roadX(z + 1) - roadX(z - 1), 2);
+export const roadYaw = (z) => Math.atan2(roadX(z + 1) - roadX(z - 1), 2);
 // a point beside the road: lat > 0 is the left side (the oncoming lane side)
-const side = (z, lat) => { const a = roadYaw(z); return { x: roadX(z) + Math.cos(a) * lat, z: z - Math.sin(a) * lat, yaw: a }; };
+export const side = (z, lat) => { const a = roadYaw(z); return { x: roadX(z) + Math.cos(a) * lat, z: z - Math.sin(a) * lat, yaw: a }; };
 
-const NIGHT_SKY = Object.values(COURSE_MAP).find((c) => c.sky?.stars)?.sky || { top: '#050a1f', horizon: '#1b2a52', sunDir: [-0.35, 0.6, -0.55], sun: '#a9c2ff', sunI: 1.4, hemiSky: '#4a62a8', hemiGround: '#121a24', hemiI: 0.6, fog: '#101a33', fogD: 0.0016, stars: true };
+export const NIGHT_SKY = Object.values(COURSE_MAP).find((c) => c.sky?.stars)?.sky || { top: '#050a1f', horizon: '#1b2a52', sunDir: [-0.35, 0.6, -0.55], sun: '#a9c2ff', sunI: 1.4, hemiSky: '#4a62a8', hemiGround: '#121a24', hemiI: 0.6, fog: '#101a33', fogD: 0.0016, stars: true };
 
 const GLOW = {};
 const glowTex = (color) => (GLOW[color] ||= radialTexture(color));
-function glowSprite(color, size, opacity = 0.8) {
+export function glowSprite(color, size, opacity = 0.8) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(color), color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
   s.scale.set(size, size, 1);
   return s;
 }
-function beamMesh(w, l, z, opacity) {
+export function beamMesh(w, l, z, opacity) {
   const beam = new THREE.Mesh(new THREE.CircleGeometry(1, 20), new THREE.MeshBasicMaterial({ map: glowTex('#fff2c4'), color: '#fff2c4', transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
   beam.rotation.x = -Math.PI / 2; beam.scale.set(w, l, 1); beam.position.set(0, 0.07, z);
   return beam;
@@ -65,6 +65,7 @@ function buildCar(color, lights = true) {
     }
   }
   if (lights) car.add(beamMesh(3.2, 7, 7.5, 0.35));
+  mergeScenery(car, new Set()); // ~13 meshes -> ~5 draw calls per car
   return car;
 }
 
@@ -89,6 +90,248 @@ function buildHouse(R) {
   const pl = glowSprite('#ffcf7a', 2.2, 0.9); pl.position.set(0.9, 2.4, d / 2 + 0.3); g.add(pl);
   return { group: g, r: Math.max(w, d) * 0.55 };
 }
+
+/** The drive home: road, houses, parked cars, street lights, trees, roadworks and traffic, added to `grp`.
+ * Fills o.obstacles / o.works / o.traffic / o.buckets / o.stars / o.moon. Shared by the race and the menu backdrop. */
+/** Merge every static mesh under `grp` that shares a look (material type, colours, texture) into one mesh,
+ * so the neighbourhood is ~30 draw calls instead of ~700. Objects in `skip` (and their children) are left alone. */
+function mergeScenery(grp, skip) {
+  grp.updateMatrixWorld(true);
+  const groups = new Map(), drop = [];
+  const visit = (obj) => {
+    if (skip.has(obj)) return;
+    for (const ch of [...obj.children]) visit(ch);
+    if (!obj.isMesh || obj.isInstancedMesh) return;
+    const m = obj.material;
+    if (Array.isArray(m) || (m.transparent && m.blending !== THREE.AdditiveBlending)) return;
+    const key = [m.type, m.color?.getHexString(), m.emissive?.getHexString(), m.side, m.map?.uuid, m.opacity, m.blending, m.fog].join('|');
+    let e = groups.get(key);
+    if (!e) groups.set(key, (e = { mat: m, geos: [], cast: false, recv: false }));
+    const geo = (obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone()).applyMatrix4(obj.matrixWorld);
+    for (const a of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(a)) geo.deleteAttribute(a);
+    e.geos.push(geo); e.cast ||= obj.castShadow; e.recv ||= obj.receiveShadow;
+    drop.push(obj);
+  };
+  visit(grp);
+  for (const obj of drop) obj.parent?.remove(obj);
+  for (const { mat, geos, cast, recv } of groups.values()) {
+    const uv = !!mat.map && geos.every((g) => g.attributes.uv);
+    const n = geos.reduce((t, g) => t + g.attributes.position.count, 0);
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uvs = uv ? new Float32Array(n * 2) : null;
+    let k = 0;
+    for (const g of geos) {
+      const c = g.attributes.position.count;
+      pos.set(g.attributes.position.array, k * 3);
+      if (g.attributes.normal) nor.set(g.attributes.normal.array, k * 3);
+      if (uv) uvs.set(g.attributes.uv.array, k * 2);
+      k += c;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    if (uv) geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = cast; mesh.receiveShadow = recv;
+    grp.add(mesh);
+  }
+}
+
+export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
+  o.obstacles ||= []; o.works ||= []; o.traffic ||= []; o.seed = seed;
+  buildStars(o, grp, R);
+  // ground
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, LEN + 700), new THREE.MeshLambertMaterial({ color: '#263f22' }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, LEN / 2); ground.receiveShadow = true;
+  grp.add(ground);
+  // road, kerbs and sidewalks: ribbons between two lateral offsets
+  const ribbon = (w0, w1, y, color, from = -80, to = LEN + 120) => {
+    const pos = [], idx = [];
+    let n = 0;
+    for (let z = from; z <= to; z += 2) {
+      const a = side(z, w0), b = side(z, w1);
+      pos.push(a.x, y, a.z, b.x, y, b.z);
+      if (n) idx.push((n - 1) * 2, (n - 1) * 2 + 1, n * 2, (n - 1) * 2 + 1, n * 2 + 1, n * 2);
+      n++;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+    m.receiveShadow = true;
+    grp.add(m);
+  };
+  for (const sgn of [-1, 1]) { ribbon(sgn * (HALF + 0.5), sgn * (HALF + 2.3), 0.06, '#8d8f8a'); ribbon(sgn * HALF, sgn * (HALF + 0.5), 0.05, '#bdbdb4'); }
+  ribbon(-HALF, HALF, 0.03, '#26272b');
+  for (const sgn of [-1, 1]) ribbon(sgn * (HALF - 0.35), sgn * (HALF - 0.2), 0.045, '#d8d8d0');
+  // centre dashes
+  const nd = Math.ceil((LEN + 200) / 7);
+  const dash = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.02, 2.4), new THREE.MeshBasicMaterial({ color: '#e0b830' }), nd);
+  for (let i = 0; i < nd; i++) {
+    const z = -80 + i * 7;
+    dash.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(roadX(z), 0.05, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roadYaw(z)), new THREE.Vector3(1, 1, 1)));
+  }
+  grp.add(dash);
+  // the neighbourhood: houses on both sides, cars in some driveways
+  const houses = [];
+  const carCols = ['#c0392b', '#2471a3', '#f1c40f', '#7d3c98', '#d0d3d4', '#1e8449', '#1b1b1b', '#e67e22'];
+  for (const sgn of [-1, 1]) {
+    for (let z = 25 + R() * 15; z < LEN - 20; z += 30 + R() * 16) {
+      if (R() < 0.15) continue;
+      const p = side(z, sgn * (HALF + 13 + R() * 5));
+      const { group, r } = buildHouse(R);
+      group.position.set(p.x, 0, p.z);
+      group.rotation.y = p.yaw + (sgn > 0 ? -Math.PI / 2 : Math.PI / 2); // front door toward the road
+      grp.add(group);
+      houses.push({ x: p.x, z: p.z });
+      o.obstacles.push({ x: p.x, z: p.z, r, kind: 'house' });
+      const dw = side(z + 7, sgn * (HALF + 7.5));
+      const drive = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 9), new THREE.MeshLambertMaterial({ color: '#4d4d4b' }));
+      drive.rotation.order = 'YXZ'; drive.rotation.set(-Math.PI / 2, p.yaw + Math.PI / 2, 0);
+      drive.position.set(dw.x, 0.04, dw.z); grp.add(drive);
+      if (R() < 0.55) {
+        const pc = side(z + 7, sgn * (HALF + 8.5));
+        const car = buildCar(carCols[Math.floor(R() * carCols.length)], false);
+        car.position.set(pc.x, 0, pc.z); car.rotation.y = p.yaw + (sgn > 0 ? Math.PI / 2 : -Math.PI / 2);
+        grp.add(car);
+        const fx = Math.sin(car.rotation.y), fz = Math.cos(car.rotation.y);
+        for (const k of [-1.3, 0, 1.3]) o.obstacles.push({ x: pc.x + fx * k, z: pc.z + fz * k, r: 1.05, kind: 'parked car' });
+      }
+    }
+  }
+  // street lights
+  const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
+  const pool = new THREE.MeshBasicMaterial({ map: glowTex('#ffdca0'), color: '#ffdca0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
+  let li = 0;
+  for (let z = 10; z < LEN + 40; z += 38, li++) {
+    const sgn = li % 2 ? 1 : -1;
+    const p = side(z, sgn * (HALF + 1.2));
+    const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(p.x, 2.75, p.z); grp.add(pole);
+    const lamp = side(z, sgn * (HALF - 0.4));
+    const bulb = glowSprite('#ffe2a8', 2.6, 0.95); bulb.position.set(lamp.x, 5.4, lamp.z); grp.add(bulb);
+    const gp = new THREE.Mesh(new THREE.CircleGeometry(6, 24), pool); gp.rotation.x = -Math.PI / 2; gp.position.set(lamp.x, 0.07, lamp.z); grp.add(gp);
+    o.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light' });
+  }
+  // trees in the yards and beyond (not inside houses)
+  const NT = trees;
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 2.4, 6), new THREE.MeshLambertMaterial({ color: '#4a3420' }), NT);
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1.8, 4.6, 7), new THREE.MeshLambertMaterial({ color: '#173a1e' }), NT);
+  trunk.castShadow = crown.castShadow = true;
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
+  let nt = 0;
+  for (let tries = 0; nt < NT && tries < NT * 5; tries++) {
+    const z = -60 + R() * (LEN + 140);
+    const lat = (R() < 0.5 ? -1 : 1) * (HALF + 4 + Math.pow(R(), 1.4) * 140);
+    const p = side(z, lat);
+    if (houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 9)) continue;
+    if (Math.abs(lat) < HALF + 11 && R() < 0.6) continue; // keep front yards fairly open
+    const s = 0.8 + R() * 0.7;
+    trunk.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 1.2 * s, p.z), Q, S.set(s, s, s)));
+    crown.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 4.4 * s, p.z), Q, S.set(s, s, s)));
+    o.obstacles.push({ x: p.x, z: p.z, r: 0.45 * s + 0.4, kind: 'tree' });
+    nt++;
+  }
+  trunk.count = crown.count = nt;
+  grp.add(trunk, crown);
+  // roadworks: cones and hay bales
+  const coneGeo = new THREE.ConeGeometry(0.28, 0.75, 10), coneMat = new THREE.MeshLambertMaterial({ color: '#ff6a13', emissive: '#4a1500' });
+  for (let z = 90; z < LEN - 40; z += 60 + R() * 50) {
+    const lane = R() < 0.5 ? -LANE : LANE;
+    const cones = R() < 0.7;
+    o.works.push({ z0: z - 1, z1: z + (cones ? 8.5 : 1), lane });
+    if (cones) {
+      for (let k = 0; k < 4; k++) {
+        const p = side(z + k * 2.5, lane + (k - 1.5) * 0.4);
+        const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(p.x, 0.38, p.z); c.castShadow = true; grp.add(c);
+        o.obstacles.push({ x: p.x, z: p.z, r: 0.45, kind: 'cone', mesh: c });
+      }
+    } else {
+      const p = side(z, lane);
+      const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 14), new THREE.MeshLambertMaterial({ color: '#b89a48' }));
+      hay.rotation.z = Math.PI / 2; hay.rotation.y = p.yaw; hay.position.set(p.x, 0.75, p.z); hay.castShadow = true; grp.add(hay);
+      o.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale' });
+    }
+  }
+  // traffic (same on every screen: driven by race time). Each lane moves at one speed so cars never
+  // drive through each other, and they ease over toward the centre line to get round the roadworks.
+  // Your lane: a convoy of slow cars that all start up the road ahead of the grid, so nothing ever comes up
+  // from behind the start line while people are still waiting to go.
+  const vSame = 8 + R() * 2, vOn = -(12 + R() * 3);
+  for (let i = 0; i < 5; i++) {
+    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+    o.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, x: 0, z: 0, yaw: 0 });
+  }
+  for (let i = 0; i < 5; i++) {
+    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+    o.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, x: 0, z: 0, yaw: 0 });
+  }
+  // finish line and home
+  const fin = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, 1.6), new THREE.MeshBasicMaterial({ map: checker() }));
+  fin.rotation.order = 'YXZ'; fin.rotation.set(-Math.PI / 2, roadYaw(LEN), 0); fin.position.set(roadX(LEN), 0.06, LEN); grp.add(fin);
+  const hp = side(LEN + 40, 0);
+  const home = buildHouse(rng(o.seed ^ 77));
+  home.group.scale.setScalar(1.3);
+  home.group.position.set(hp.x, 0, hp.z); home.group.rotation.y = hp.yaw + Math.PI;
+  grp.add(home.group);
+  const sign = makeTextSprite('🏠 HOME', { color: '#fff', border: '#e8323c', size: 60, scale: 0.08 });
+  sign.material.fog = false; // a crisp beacon down the road, not a smudge in the fog
+  sign.position.set(hp.x, 11, hp.z); grp.add(sign);
+  o.homeSign = sign;
+  o.obstacles.push({ x: hp.x, z: hp.z, r: home.r * 1.3, kind: 'your own house' });
+  // hundreds of little static meshes (walls, roofs, windows, poles, parked cars...) -> a few big ones
+  mergeScenery(grp, new Set([...o.traffic.map((c) => c.mesh), ...o.obstacles.filter((ob) => ob.mesh).map((ob) => ob.mesh), o.moon]));
+  // spatial buckets by z
+  o.buckets = new Map();
+  for (const ob of o.obstacles) {
+    const b = Math.floor(ob.z / 10);
+    for (const k of [b - 1, b, b + 1]) { if (!o.buckets.has(k)) o.buckets.set(k, []); o.buckets.get(k).push(ob); }
+  }
+}
+
+function buildStars(o, grp, R) {
+  const N = 1500, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const u = R() * Math.PI * 2, v = 0.08 + R() * 0.92, r = 3000, h = Math.sqrt(1 - v * v);
+    pos[i * 3] = Math.cos(u) * h * r; pos[i * 3 + 1] = v * r; pos[i * 3 + 2] = Math.sin(u) * h * r;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  o.stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
+  o.stars.frustumCulled = false;
+  o.moon = new THREE.Mesh(new THREE.SphereGeometry(70, 20, 12), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false }));
+  grp.add(o.stars, o.moon);
+}
+
+
+// a traffic car's lateral spot: its lane, nudged toward the centre line past roadworks in that lane
+function trafficLat(o, z, lane) {
+  let k = 0;
+  for (const w of o.works) {
+    if (w.lane !== lane) continue;
+    const d = z < w.z0 ? w.z0 - z : z > w.z1 ? z - w.z1 : 0;
+    if (d < 16) k = Math.max(k, d < 3 ? 1 : 1 - (d - 3) / 13);
+  }
+  return lane * (1 - 0.95 * k * k * (3 - 2 * k));
+}
+
+
+/** Put the traffic where it is `t` seconds in. loop: the convoy in your lane wraps round too (menu backdrop). */
+export function placeTraffic(o, t, loop = false) {
+  for (const c of o.traffic) {
+    const z = c.v < 0 ? ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120 : loop ? ((c.z0 + c.v * t) % (LEN + 60)) - 30 : c.z0 + c.v * t;
+    const gone = z > LEN + 90; // the convoy turns off after your house
+    c.off = gone;
+    c.mesh.visible = !gone;
+    if (gone) { c.z = 1e6; continue; }
+    const lat = trafficLat(o, z, c.lat), dz = c.v < 0 ? -1 : 1;
+    const p = side(z, lat), q = side(z + dz, trafficLat(o, z + dz, c.lat));
+    c.x = p.x; c.z = p.z; c.yaw = Math.atan2(q.x - p.x, q.z - p.z);
+    c.mesh.position.set(p.x, 0, p.z);
+    c.mesh.rotation.y = c.yaw;
+  }
+}
+
 
 export class Race {
   constructor(game) {
@@ -126,151 +369,8 @@ export class Race {
     // it's dark by the time you head home
     this.prevCourse = g.world.course;
     g.world.applyTheme({ ...(this.prevCourse || {}), sky: { ...NIGHT_SKY, sunI: 0.9, hemiI: 0.45, fogD: 0.004 } });
-    this._stars(grp, R);
-    // ground
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, LEN + 700), new THREE.MeshLambertMaterial({ color: '#263f22' }));
-    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, LEN / 2); ground.receiveShadow = true;
-    grp.add(ground);
-    // road, kerbs and sidewalks: ribbons between two lateral offsets
-    const ribbon = (w0, w1, y, color, from = -80, to = LEN + 120) => {
-      const pos = [], idx = [];
-      let n = 0;
-      for (let z = from; z <= to; z += 2) {
-        const a = side(z, w0), b = side(z, w1);
-        pos.push(a.x, y, a.z, b.x, y, b.z);
-        if (n) idx.push((n - 1) * 2, (n - 1) * 2 + 1, n * 2, (n - 1) * 2 + 1, n * 2 + 1, n * 2);
-        n++;
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.setIndex(idx); geo.computeVertexNormals();
-      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
-      m.receiveShadow = true;
-      grp.add(m);
-    };
-    for (const sgn of [-1, 1]) { ribbon(sgn * (HALF + 0.5), sgn * (HALF + 2.3), 0.06, '#8d8f8a'); ribbon(sgn * HALF, sgn * (HALF + 0.5), 0.05, '#bdbdb4'); }
-    ribbon(-HALF, HALF, 0.03, '#26272b');
-    for (const sgn of [-1, 1]) ribbon(sgn * (HALF - 0.35), sgn * (HALF - 0.2), 0.045, '#d8d8d0');
-    // centre dashes
-    const nd = Math.ceil((LEN + 200) / 7);
-    const dash = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.02, 2.4), new THREE.MeshBasicMaterial({ color: '#e0b830' }), nd);
-    for (let i = 0; i < nd; i++) {
-      const z = -80 + i * 7;
-      dash.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(roadX(z), 0.05, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roadYaw(z)), new THREE.Vector3(1, 1, 1)));
-    }
-    grp.add(dash);
-    // the neighbourhood: houses on both sides, cars in some driveways
-    const houses = [];
-    const carCols = ['#c0392b', '#2471a3', '#f1c40f', '#7d3c98', '#d0d3d4', '#1e8449', '#1b1b1b', '#e67e22'];
-    for (const sgn of [-1, 1]) {
-      for (let z = 25 + R() * 15; z < LEN - 20; z += 30 + R() * 16) {
-        if (R() < 0.15) continue;
-        const p = side(z, sgn * (HALF + 13 + R() * 5));
-        const { group, r } = buildHouse(R);
-        group.position.set(p.x, 0, p.z);
-        group.rotation.y = p.yaw + (sgn > 0 ? -Math.PI / 2 : Math.PI / 2); // front door toward the road
-        grp.add(group);
-        houses.push({ x: p.x, z: p.z });
-        this.obstacles.push({ x: p.x, z: p.z, r, kind: 'house' });
-        const dw = side(z + 7, sgn * (HALF + 7.5));
-        const drive = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 9), new THREE.MeshLambertMaterial({ color: '#4d4d4b' }));
-        drive.rotation.order = 'YXZ'; drive.rotation.set(-Math.PI / 2, p.yaw + Math.PI / 2, 0);
-        drive.position.set(dw.x, 0.04, dw.z); grp.add(drive);
-        if (R() < 0.55) {
-          const pc = side(z + 7, sgn * (HALF + 8.5));
-          const car = buildCar(carCols[Math.floor(R() * carCols.length)], false);
-          car.position.set(pc.x, 0, pc.z); car.rotation.y = p.yaw + (sgn > 0 ? Math.PI / 2 : -Math.PI / 2);
-          grp.add(car);
-          const fx = Math.sin(car.rotation.y), fz = Math.cos(car.rotation.y);
-          for (const k of [-1.3, 0, 1.3]) this.obstacles.push({ x: pc.x + fx * k, z: pc.z + fz * k, r: 1.05, kind: 'parked car' });
-        }
-      }
-    }
-    // street lights
-    const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
-    const pool = new THREE.MeshBasicMaterial({ map: glowTex('#ffdca0'), color: '#ffdca0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
-    let li = 0;
-    for (let z = 10; z < LEN + 40; z += 38, li++) {
-      const sgn = li % 2 ? 1 : -1;
-      const p = side(z, sgn * (HALF + 1.2));
-      const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(p.x, 2.75, p.z); grp.add(pole);
-      const lamp = side(z, sgn * (HALF - 0.4));
-      const bulb = glowSprite('#ffe2a8', 2.6, 0.95); bulb.position.set(lamp.x, 5.4, lamp.z); grp.add(bulb);
-      const gp = new THREE.Mesh(new THREE.CircleGeometry(6, 24), pool); gp.rotation.x = -Math.PI / 2; gp.position.set(lamp.x, 0.07, lamp.z); grp.add(gp);
-      this.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light' });
-    }
-    // trees in the yards and beyond (not inside houses)
-    const NT = 300;
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 2.4, 6), new THREE.MeshLambertMaterial({ color: '#4a3420' }), NT);
-    const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1.8, 4.6, 7), new THREE.MeshLambertMaterial({ color: '#173a1e' }), NT);
-    trunk.castShadow = crown.castShadow = true;
-    const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
-    let nt = 0;
-    for (let tries = 0; nt < NT && tries < NT * 5; tries++) {
-      const z = -60 + R() * (LEN + 140);
-      const lat = (R() < 0.5 ? -1 : 1) * (HALF + 4 + Math.pow(R(), 1.4) * 140);
-      const p = side(z, lat);
-      if (houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 9)) continue;
-      if (Math.abs(lat) < HALF + 11 && R() < 0.6) continue; // keep front yards fairly open
-      const s = 0.8 + R() * 0.7;
-      trunk.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 1.2 * s, p.z), Q, S.set(s, s, s)));
-      crown.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 4.4 * s, p.z), Q, S.set(s, s, s)));
-      this.obstacles.push({ x: p.x, z: p.z, r: 0.45 * s + 0.4, kind: 'tree' });
-      nt++;
-    }
-    trunk.count = crown.count = nt;
-    grp.add(trunk, crown);
-    // roadworks: cones and hay bales
-    const coneGeo = new THREE.ConeGeometry(0.28, 0.75, 10), coneMat = new THREE.MeshLambertMaterial({ color: '#ff6a13', emissive: '#4a1500' });
-    for (let z = 90; z < LEN - 40; z += 60 + R() * 50) {
-      const lane = R() < 0.5 ? -LANE : LANE;
-      const cones = R() < 0.7;
-      this.works.push({ z0: z - 1, z1: z + (cones ? 8.5 : 1), lane });
-      if (cones) {
-        for (let k = 0; k < 4; k++) {
-          const p = side(z + k * 2.5, lane + (k - 1.5) * 0.4);
-          const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(p.x, 0.38, p.z); c.castShadow = true; grp.add(c);
-          this.obstacles.push({ x: p.x, z: p.z, r: 0.45, kind: 'cone', mesh: c });
-        }
-      } else {
-        const p = side(z, lane);
-        const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 14), new THREE.MeshLambertMaterial({ color: '#b89a48' }));
-        hay.rotation.z = Math.PI / 2; hay.rotation.y = p.yaw; hay.position.set(p.x, 0.75, p.z); hay.castShadow = true; grp.add(hay);
-        this.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale' });
-      }
-    }
-    // traffic (same on every screen: driven by race time). Each lane moves at one speed so cars never
-    // drive through each other, and they ease over toward the centre line to get round the roadworks.
-    // Your lane: a convoy of slow cars that all start up the road ahead of the grid, so nothing ever comes up
-    // from behind the start line while people are still waiting to go.
-    const vSame = 8 + R() * 2, vOn = -(12 + R() * 3);
-    for (let i = 0; i < 5; i++) {
-      const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
-      this.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, x: 0, z: 0, yaw: 0 });
-    }
-    for (let i = 0; i < 5; i++) {
-      const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
-      this.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, x: 0, z: 0, yaw: 0 });
-    }
-    this._placeTraffic((g.net.serverNow() - this.at) / 1000);
-    // finish line and home
-    const fin = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, 1.6), new THREE.MeshBasicMaterial({ map: checker() }));
-    fin.rotation.order = 'YXZ'; fin.rotation.set(-Math.PI / 2, roadYaw(LEN), 0); fin.position.set(roadX(LEN), 0.06, LEN); grp.add(fin);
-    const hp = side(LEN + 40, 0);
-    const home = buildHouse(rng(this.seed ^ 77));
-    home.group.scale.setScalar(1.3);
-    home.group.position.set(hp.x, 0, hp.z); home.group.rotation.y = hp.yaw + Math.PI;
-    grp.add(home.group);
-    const sign = makeTextSprite('🏠 HOME', { color: '#fff', border: '#e8323c', size: 60, scale: 0.08 });
-    sign.material.fog = false; // a crisp beacon down the road, not a smudge in the fog
-    sign.position.set(hp.x, 11, hp.z); grp.add(sign);
-    this.obstacles.push({ x: hp.x, z: hp.z, r: home.r * 1.3, kind: 'your own house' });
-    // spatial buckets by z
-    this.buckets = new Map();
-    for (const o of this.obstacles) {
-      const b = Math.floor(o.z / 10);
-      for (const k of [b - 1, b, b + 1]) { if (!this.buckets.has(k)) this.buckets.set(k, []); this.buckets.get(k).push(o); }
-    }
+    buildScenery(this, grp, R, this.seed);
+    placeTraffic(this, (g.net.serverNow() - this.at) / 1000);
     // the grid: the round's winner on pole, then by finishing place, single file in your lane
     this.racers.forEach((pid, i) => {
       const z = -i * 6.5;
@@ -291,46 +391,6 @@ export class Race {
       spot.position.set(0, 1.0, 1.0);
       spot.target.position.set(0, 0, 14);
       this.me.mesh.add(spot, spot.target);
-    }
-  }
-
-  _stars(grp, R) {
-    const N = 1500, pos = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) {
-      const u = R() * Math.PI * 2, v = 0.08 + R() * 0.92, r = 3000, h = Math.sqrt(1 - v * v);
-      pos[i * 3] = Math.cos(u) * h * r; pos[i * 3 + 1] = v * r; pos[i * 3 + 2] = Math.sin(u) * h * r;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
-    this.stars.frustumCulled = false;
-    this.moon = new THREE.Mesh(new THREE.SphereGeometry(70, 20, 12), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false }));
-    grp.add(this.stars, this.moon);
-  }
-
-  // a traffic car's lateral spot: its lane, nudged toward the centre line past roadworks in that lane
-  _trafficLat(z, lane) {
-    let k = 0;
-    for (const w of this.works) {
-      if (w.lane !== lane) continue;
-      const d = z < w.z0 ? w.z0 - z : z > w.z1 ? z - w.z1 : 0;
-      if (d < 16) k = Math.max(k, d < 3 ? 1 : 1 - (d - 3) / 13);
-    }
-    return lane * (1 - 0.95 * k * k * (3 - 2 * k));
-  }
-
-  _placeTraffic(t) {
-    for (const c of this.traffic) {
-      const z = c.v < 0 ? ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120 : c.z0 + c.v * t;
-      const gone = z > LEN + 90; // the convoy turns off after your house
-      c.off = gone;
-      c.mesh.visible = !gone;
-      if (gone) { c.z = 1e6; continue; }
-      const lat = this._trafficLat(z, c.lat), dz = c.v < 0 ? -1 : 1;
-      const p = side(z, lat), q = side(z + dz, this._trafficLat(z + dz, c.lat));
-      c.x = p.x; c.z = p.z; c.yaw = Math.atan2(q.x - p.x, q.z - p.z);
-      c.mesh.position.set(p.x, 0, p.z);
-      c.mesh.rotation.y = c.yaw;
     }
   }
 
@@ -366,7 +426,7 @@ export class Race {
     const keys = g.keys;
     const me = this.me;
     const L = this.level();
-    this._placeTraffic(t);
+    placeTraffic(this, t);
     const cp = g.camera.position;
     this.stars.position.copy(cp);
     this.moon.position.set(cp.x - 900, cp.y + 1400, cp.z + 2200);

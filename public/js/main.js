@@ -6,7 +6,9 @@ import { UI } from './ui.js';
 import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
-import { MenuCart } from './menucart.js';
+import { MenuDrive } from './menudrive.js';
+import { NIGHT_SKY } from './race.js';
+const NIGHT_HEMI = NIGHT_SKY.hemiSky;
 import { Post } from './post.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
@@ -292,30 +294,19 @@ class App {
 
   // ---------------------------------------------------------------- menu backdrop
   buildMenuScene() {
-    const ids = GOLF_COURSE_IDS.filter((c) => !COURSE_MAP[c].sky?.stars); // daytime only: no glow pass behind the menu
-    const id = this.menuCourse || ids[Math.floor(Math.random() * ids.length)];
-    this.menuCourse = id;
-    const field = getField(id, 0);
-    this.menuField = field;
-    // the backdrop is built at low detail (less grass/trees) whatever the graphics setting; games use the real setting
-    const q = this.world.quality;
-    this.world.quality = 'low';
-    this.world.build(field);
-    this.world.quality = q;
-    this.world.flagRotate?.({ x: 1, z: 0.3 });
-    this.audio.setAmbient(field.course.ambient);
+    // the backdrop: your golfer drunk-driving the cart home at night (the Driving mode road), light on graphics
+    this.menuField = null;
     this._clearMenuActors();
-    // the player's character standing on the tee
+    this.audio.setAmbient?.('night');
+    this.menuCart = new MenuDrive(this.world, this.profile.cosmetics, PLAYER_COLORS[0]);
+    // the player's character on the sidewalk, for the Customize screen
     const ch = new Character(this.profile.cosmetics);
-    const p = field.pointAt(2);
-    const x = field.tee.x + p.nx * 1.5, z = field.tee.z + p.nz * 1.5;
-    ch.root.position.set(x, field.height(x, z), z);
-    ch.root.rotation.y = Math.atan2(-p.dx, -p.dz) + 0.6;
+    const sp = this.menuCart.standSpot();
+    ch.root.position.set(sp.x, 0.06, sp.z);
+    ch.root.rotation.y = sp.yaw;
     ch.setClub('driver');
     this.world.scene.add(ch.root);
     this.previewChar = ch;
-    // ...and out on the course, the same golfer drunk-driving a cart and throwing up
-    this.menuCart = new MenuCart(this.world.scene, field, this.profile.cosmetics, PLAYER_COLORS[0]);
     this.menuActors = [ch, this.menuCart];
   }
 
@@ -402,6 +393,34 @@ class App {
       const d = dir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
       this.camera.position.copy(center).addScaledVector(d, 8.5).add(new THREE.Vector3(0, 2.2, 0));
       this.camera.lookAt(center.clone().add(new THREE.Vector3(0, 0.2, 0)));
+    } else if (this.menuCart && !this.game) {
+      this.menuT += dt;
+      const custom = this.screenId === 'scr-custom' && this.previewChar;
+      // light the golfer up a bit while you're dressing them (it's night out there)
+      const hemi = this.world.hemi;
+      hemi.intensity = custom ? 1.7 : 0.45;
+      hemi.color.set(custom ? '#fff1dc' : NIGHT_HEMI);
+      if (this.debugCam) {
+        this.camera.position.set(...this.debugCam.pos);
+        this.camera.lookAt(...this.debugCam.look);
+      } else if (custom) {
+        const ch = this.previewChar.root.position;
+        const a = this.previewChar.root.rotation.y + Math.sin(this.menuT * 0.35) * 0.75;
+        const target = new THREE.Vector3(ch.x + Math.sin(a) * 4.2, ch.y + 1.6, ch.z + Math.cos(a) * 4.2);
+        if (this.camera.position.distanceTo(target) > 25) this.camera.position.copy(target);
+        else this.camera.position.lerp(target, 1 - Math.exp(-dt * 5));
+        const look = ch.clone().add(new THREE.Vector3(0, 1.0, 0));
+        const right = new THREE.Vector3().subVectors(look, this.camera.position).cross(new THREE.Vector3(0, 1, 0)).normalize();
+        this.camera.lookAt(look.addScaledVector(right, -1.0));
+      } else {
+        const { pos, look } = this.menuCart.cam();
+        if (this.camera.position.distanceTo(pos) > 30) this.camera.position.copy(pos);
+        else this.camera.position.lerp(pos, 1 - Math.exp(-dt * 4));
+        this._menuLook = this._menuLook && this._menuLook.distanceTo(look) < 30 ? this._menuLook.lerp(look, 1 - Math.exp(-dt * 4)) : look.clone();
+        this.camera.lookAt(this._menuLook);
+      }
+      const fc = custom ? this.previewChar.root.position : this.menuCart.focus();
+      this.world.setFocus(fc.x, fc.y, fc.z);
     } else if (this.menuField) {
       this.menuT += dt;
       const f = this.menuField;
@@ -445,7 +464,7 @@ class App {
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);
     // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
-    if (this.post && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
+    if (this.post && !this._lite && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
     else this.renderer.render(this.world.scene, this.camera);
     if (!this._lite) this._adaptResolution(); else this._perf.last = 0; // (menu fps is capped on purpose - don't count it)
     if (this.settings.showFps) {
