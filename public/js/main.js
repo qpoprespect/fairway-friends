@@ -71,6 +71,7 @@ class App {
     this.renderer.shadowMap.enabled = q !== 'low';
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.world.setQuality(q);
+    if (this._lite) this.world.sun.castShadow = false;
     // glow/bloom only on high
     if (q === 'high' && !this.post) { try { this.post = new Post(this.renderer, this.world.scene, this.camera); } catch (e) { console.warn('post fx off', e); } }
     else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
@@ -123,8 +124,8 @@ class App {
   _setLite(on) {
     if (on === this._lite) return;
     this._lite = on;
-    this.renderer.shadowMap.autoUpdate = !on;
-    this.renderer.shadowMap.needsUpdate = true;
+    // no shadow map behind menus at all (refreshing it every few frames caused a periodic stutter)
+    this.world.sun.castShadow = !on && this.settings.quality !== 'low';
     this._applyPR();
     this.resize();
   }
@@ -376,12 +377,12 @@ class App {
   frame() {
     // behind the menus: draw at 30 fps (every other frame) - the drunk golfer doesn't need 60
     this._setLite(!this.game);
-    if (this._lite) {
+    // slow devices only: draw the menu backdrop at 30 fps; everyone else gets it smooth
+    if (this._lite && LIGHT_DEVICE) {
       this._liteAcc = (this._liteAcc || 0) + this.clock.getDelta();
       if (this._liteAcc < 1 / 32) return;
-      if ((this._liteN = (this._liteN || 0) + 1) % 4 === 0) this.renderer.shadowMap.needsUpdate = true;
-    }
-    const dt = Math.min(0.05, this._lite ? this._liteAcc : this.clock.getDelta());
+    } else this._liteAcc = 0;
+    const dt = Math.min(0.05, this._lite && LIGHT_DEVICE ? this._liteAcc : this.clock.getDelta());
     this._liteAcc = 0;
     let obsTime = Date.now() / 1000;
     if (this.game) {
