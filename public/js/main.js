@@ -54,7 +54,11 @@ class App {
     this.ui.show('scr-title', false);
     $('fps').classList.toggle('hidden', !this.settings.showFps);
     $('loading').classList.add('done');
-    this.renderer.setAnimationLoop(() => this.frame());
+    // three.js only asks for the next frame AFTER this one returns: one error in a frame used to stop the
+    // loop for good (the whole game froze). Now a bad frame is logged and the next one still comes.
+    this.renderer.setAnimationLoop(() => {
+      try { this.frame(); } catch (e) { this._frameError(e); }
+    });
     // connect to the server in the background so the status indicator is live
     this.online.connect(this.profile).catch(() => {});
     // invite link ?join=CODE
@@ -397,6 +401,12 @@ class App {
   }
 
   // ---------------------------------------------------------------- main loop
+  _frameError(e) {
+    const now = performance.now();
+    if (now - (this._lastFrameErr || 0) > 2000) { this._lastFrameErr = now; console.error('frame error (game keeps running):', e); }
+    this._frameErrs = (this._frameErrs || 0) + 1;
+  }
+
   frame() {
     // behind the menus: draw at 30 fps (every other frame) - the drunk golfer doesn't need 60
     this._setLite(!this.game);
@@ -412,7 +422,8 @@ class App {
     this._liteAcc = 0;
     let obsTime = Date.now() / 1000;
     if (this.game) {
-      obsTime = this.game.update(dt) ?? obsTime;
+      // (a glitch in the game update must not stop the world being drawn either)
+      try { obsTime = this.game.update(dt) ?? obsTime; } catch (e) { this._frameError(e); }
     } else if (this.mode === 'results' && this.podiumView) {
       this.menuT += dt;
       const { center, dir } = this.podiumView;

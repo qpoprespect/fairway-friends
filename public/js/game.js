@@ -723,6 +723,13 @@ export class Game {
     if (!pb) return;
     pb.t += dt;
     const sh = pb.shot;
+    // Keep up with the real clock: on a slow computer (or after the tab was in the background) frames are
+    // capped, so the ball used to fly in slow motion and everyone sat waiting for it ("the game froze").
+    if (sh.t0 && this.net?.serverNow) {
+      const behind = (this.net.serverNow() / 1000 - sh.t0 + (sh.windup || WINDUP)) - pb.t;
+      if (behind > 6) pb.t += behind - 1; // way behind: skip ahead
+      else if (behind > 0.4) pb.t += Math.min(behind - 0.4, dt * 2); // a bit behind: play faster until caught up
+    }
     const wind = sh.windup || WINDUP;
     const b = this.balls.get(pb.pid);
     const fr = sh.frames;
