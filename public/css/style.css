@@ -597,3 +597,18 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .dare-pop .dare-timer i { display: block; height: 100%; width: 100%; background: #d79bff; }
 .dare-eyes { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 40; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18vh; color: #777; font: 700 22px Fredoka; }
 .dare-eyes.on { opacity: 1; }
+
+/* blackout coin flip: skull (dead) or hungover */
+.coinflip { position: fixed; inset: 0; z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: radial-gradient(circle, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.9)); pointer-events: auto; color: #fff; text-align: center; }
+.coinflip.on { display: flex; animation: cfin 0.4s ease-out; }
+@keyframes cfin { from { opacity: 0; } }
+.cf-title { font: 700 26px Fredoka; text-shadow: 0 2px 8px #000; padding: 0 16px; }
+.cf-stage { perspective: 900px; }
+.cf-coin { position: relative; width: min(190px, 46vw); height: min(190px, 46vw); transform-style: preserve-3d; }
+.cf-face { position: absolute; inset: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: min(96px, 23vw); backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #f2c230 45%, #b8860b 100%); border: 8px solid #a77a0a; box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35), 0 10px 30px rgba(0, 0, 0, 0.6); }
+.cf-hang { transform: rotateY(180deg); }
+.cf-res { font: 700 30px Fredoka; min-height: 40px; padding: 0 16px; }
+.cf-res.bad { color: #ff5a5a; animation: cfpop 0.35s ease-out; }
+.cf-res.meh { color: #ffd23f; animation: cfpop 0.35s ease-out; }
+@keyframes cfpop { from { transform: scale(1.6); opacity: 0; } }

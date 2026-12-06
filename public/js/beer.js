@@ -61,10 +61,11 @@ export class Beer {
   addStock(n = 1) { this.stock = Math.max(0, this.stock + n); this.hud(); }
   busy() {
     const ch = this.game.chars.get(this.myId);
+    if (this.flipping) return true;
     return !!ch && (ch.chugging || ['puke', 'dead'].includes(ch.state));
   }
   _later(fn, ms) { const t = setTimeout(() => { if (!this.game.finished) fn(); }, ms); this._timers.push(t); }
-  dispose() { for (const t of this._timers) clearTimeout(t); this._closeRizz(); $('blackout')?.classList.remove('on'); try { sessionStorage.removeItem('ff.beer'); } catch {} }
+  dispose() { for (const t of this._timers) clearTimeout(t); this.flipping = false; $('coinflip')?.classList.remove('on'); this._closeRizz(); $('blackout')?.classList.remove('on'); try { sessionStorage.removeItem('ff.beer'); } catch {} }
 
   // ---------------------------------------------------------------- my beer button
   /** H with a Beer Bong: five at once. */
@@ -107,10 +108,10 @@ export class Beer {
       if (mulligansFor(slammed) > mulligansFor(slammed - n)) g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good');
       else g.flash(`🍺 Liquid courage: +${Math.round((g.courage() - 1) * 100)}% distance${mulligansFor(slammed) < 3 ? ` • ${5 - (slammed % 5)} more for a mulligan` : ''}`, 'good');
     }, 2600);
-    if (this.units > BLACKOUT_AT) this._later(() => (Math.random() < 0.5 ? this._blackout() : this._die()), 3500);
+    if (this.units > BLACKOUT_AT && !this.flipping) { this.flipping = true; this._later(() => this._coinFlip(), 2500); }
     else if (this.units >= BLACKOUT_AT - 5 * this._weight().drunk) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${this._beersFor(BLACKOUT_AT)} it's a coin flip whether you wake up`, 'bad'), 3500);
     else if (wasBelowBad && this.units > BAD_AT) this._later(() => g.flash(`🥴 Over ${this._beersFor(BAD_AT)}… everything is getting blurry and quiet`, 'bad'), 3500);
-    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`😵‍💫 Over ${this._beersFor(WASTED_AT)}… your vision's starting to close in`, ''), 3500);
+    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`😵‍💫 Over ${this._beersFor(WASTED_AT)}… your vision's closing in and you're seeing a little double`, ''), 3500);
     this.hud();
   }
 
@@ -166,6 +167,40 @@ export class Beer {
     if (sober) this._later(() => { this.personal[pid] = 0; }, 2400);
   }
 
+  /** Past the limit: a coin flips on your screen. Skull = dead for the round, 🤕 = black out and wake up hungover. */
+  _coinFlip() {
+    const g = this.game;
+    if (this.dead || this.died) { this.flipping = false; return; }
+    const die = Math.random() < 0.5;
+    g.roam?.leaveCart();
+    let el = $('coinflip');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'coinflip'; el.className = 'coinflip';
+      el.innerHTML = '<div class="cf-title">🪙 Too many beers… heads or tails?</div><div class="cf-stage"><div class="cf-coin"><div class="cf-face cf-skull">💀</div><div class="cf-face cf-hang">🤕</div></div></div><div class="cf-res"></div>';
+      document.body.appendChild(el);
+    }
+    const coin = el.querySelector('.cf-coin'), res = el.querySelector('.cf-res');
+    res.textContent = ''; res.className = 'cf-res';
+    // lots of spins that slow down and land on the right face (skull = front, hangover = back)
+    const turns = 9 + Math.floor(Math.random() * 3);
+    coin.style.transition = 'none'; coin.style.transform = 'rotateY(0deg)';
+    el.classList.add('on');
+    void coin.offsetWidth;
+    coin.style.transition = 'transform 4.2s cubic-bezier(0.12, 0.6, 0.18, 1)';
+    coin.style.transform = `rotateY(${turns * 360 + (die ? 0 : 180)}deg)`;
+    g.app.audio.click?.();
+    this._later(() => {
+      res.textContent = die ? 'SKULL 💀 — you didn\'t make it' : 'HUNGOVER 🤕 — you\'ll live… barely';
+      res.classList.add(die ? 'bad' : 'meh');
+      g.shake = Math.max(g.shake || 0, 0.4);
+    }, 4300);
+    this._later(() => {
+      el.classList.remove('on');
+      this.flipping = false;
+      if (die) this._die(); else this._blackout();
+    }, 6200);
+  }
+
   _blackout() {
     const g = this.game;
     if (this.dead) return;
@@ -200,12 +235,13 @@ export class Beer {
 
   /** 0 below 20 beers, a little up to 40, then rising fast to 1 at 50: how wasted you are (sway, tunnel vision, muffled sound). */
   /** Beer goggles territory: past 40 beers (40 for a middleweight; your weight class shifts it). */
-  goggled() { return this.units > BAD_AT; }
+  goggled() { return this.units > WASTED_AT; } // (a little double vision from 20, more with every beer)
 
   wasted() {
     if (this.died || this.units <= WASTED_AT) return 0;
-    if (this.units <= BAD_AT) return 0.3 * (this.units - WASTED_AT) / (BAD_AT - WASTED_AT); // a little
-    return Math.min(1, 0.3 + 0.7 * (this.units - BAD_AT) / (BLACKOUT_AT - BAD_AT)); // bad
+    // one smooth climb from a touch at 20 to everything at the blackout: a little worse with every beer, no big jumps
+    const x = Math.min(1, (this.units - WASTED_AT) / (BLACKOUT_AT - WASTED_AT));
+    return Math.min(1, 0.04 + 0.96 * Math.pow(x, 1.35));
   }
 
   /** Lost the coin flip past 50: dead for the rest of the round. Multiplayer: spectate. Solo: round over. */

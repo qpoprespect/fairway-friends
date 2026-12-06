@@ -1422,9 +1422,10 @@ export class Game {
     const gs = (this._gog ||= { on: false, until: now + 1500 });
     if (now >= gs.until) {
       gs.on = !gs.on;
-      gs.until = now + (gs.on ? 4000 + Math.random() * 3500 : 5000 + Math.random() * 8000);
+      const lv = b.wasted() || 0; // a touch at 20 beers: short, rare spells; near the blackout it hardly stops
+      gs.until = now + (gs.on ? 2500 + 5000 * lv + Math.random() * 2500 : Math.max(1500, 12000 - 10000 * lv) + Math.random() * 5000);
       gs.t0 = now;
-      if (gs.on && !this._gogTold) { this._gogTold = true; this.flash('👓 Beer goggles — you\'re seeing double', 'bad'); }
+      if (gs.on && !this._gogTold && (b.wasted() || 0) > 0.3) { this._gogTold = true; this.flash('👓 Beer goggles — you\'re seeing double', 'bad'); }
     }
     const left = gs.until - now, since = now - gs.t0;
     const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
@@ -1432,10 +1433,10 @@ export class Game {
     const w = Math.max(2, Math.round(cv.width / 2)), h = Math.max(2, Math.round(cv.height / 2));
     if (el.width !== w || el.height !== h) { el.width = w; el.height = h; }
     const ctx = el.getContext('2d');
-    const t = now / 1000, amp = (0.018 + 0.03 * (b.wasted() || 0)) * fade;
+    const lv = b.wasted() || 0, t = now / 1000, amp = (0.006 + 0.042 * lv) * fade;
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(cv, Math.sin(t * 1.6) * amp * w + amp * w * 0.6, Math.cos(t * 1.1) * amp * 0.35 * h, w, h);
-    el.style.opacity = String((0.5 * fade).toFixed(3));
+    el.style.opacity = String(((0.2 + 0.32 * lv) * fade).toFixed(3));
   }
 
   _raceDrunkFx() {
