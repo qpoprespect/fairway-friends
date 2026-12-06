@@ -26,7 +26,7 @@ const PAGES = [
       [k('V'), 'Fly the camera up for a look at the whole hole.'],
       [k('G'), 'On the green: read the slope so you know which way the putt breaks.'],
       [k('Wheel'), 'Zoom the camera in and out.'],
-      ['Wind', 'Top right. Strong wind pushes the ball in the direction of the arrow.'],
+      [k('Tab'), 'Scorecard: everyone’s strokes and beers, hole by hole.'],
     ],
   },
   {
