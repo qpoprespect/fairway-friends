@@ -1,7 +1,7 @@
 // After the round: race your buddies home in the golf carts, at night, through the neighbourhood.
 // The round's winner leaves first (head start by finishing place). Everyone's had a few, so the
-// steering wanders. A cop rides your tail the whole way: touch ANYTHING (a tree, a hedge, a cone, a car...)
-// or slow right down and you're BUSTED.
+// steering wanders. When the race starts a cop comes up behind you and rides your tail: crash into something
+// (a tree, a house, a car...) or come to a stop and you're BUSTED. Cones you can plough through.
 import * as THREE from 'three';
 import { buildCart } from './roam.js';
 import { radialTexture } from './world.js';
@@ -18,8 +18,9 @@ const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
 const SEAT_Y = 0.62;
 const LOOP = LEN + 260; // oncoming traffic loops over this stretch
 const BUMP = 1.9; // two racers' carts closer than this bump each other
-// the cops: always on your tail. Slower than SLOW_SP for SLOW_S seconds (after a short grace at the start) = busted
-const COP_GAP = 11, GRACE_S = 4, SLOW_SP = 6, SLOW_S = 1.75;
+// the cops: they show up when the race starts and ride your tail. Basically stopped (under SLOW_SP) for SLOW_S seconds
+// (after a short grace at the start) = busted. So is a real hit on something hard (above BUMP_SP); cones are fine.
+const COP_GAP = 11, GRACE_S = 4, SLOW_SP = 1.5, SLOW_S = 1.75, BUMP_SP = 4;
 // a stable little number per player (crash tumbles look the same on every screen)
 const hashId = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 
@@ -450,14 +451,17 @@ export class Race {
       me.z += Math.cos(me.yaw) * me.sp * dt;
       me.x = Math.max(roadX(me.z) - 150, Math.min(roadX(me.z) + 150, me.x));
       me.z = Math.max(-60, me.z);
-      // hit something? ANYTHING (a tree, a cone, a parked car, a house...): the cop behind you pulls you over
+      // hit something? Cones: plough through them. Anything hard (a tree, a parked car, a house...): a gentle bump
+      // just bounces you off, a real hit and the cop behind you pulls you over
       for (const o of this.buckets.get(Math.floor(me.z / 10)) || []) {
         const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), rr = o.r + 0.8;
         if (d >= rr || o.hit) continue;
-        if (o.soft) this._smash(me, o, dx); // (the cone still goes flying)
-        else { me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr; g.shake = Math.max(g.shake || 0, 0.5); g.app.audio.wall?.(0.8); }
-        this._busted(`hit ${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`);
-        break;
+        if (o.soft) { this._smash(me, o, dx); g.shake = Math.max(g.shake || 0, 0.2); continue; } // (the cone goes flying)
+        const fast = Math.abs(me.sp) > BUMP_SP;
+        me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
+        g.shake = Math.max(g.shake || 0, fast ? 0.5 : 0.2); g.app.audio.wall?.(fast ? 0.8 : 0.4);
+        if (fast) { this._busted(`hit ${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`); break; }
+        me.sp *= -0.3;
       }
       // your buddies' carts: you bump and rub (it's a race), nobody dies from that
       for (const c of this.cars.values()) {
@@ -579,22 +583,23 @@ export class Race {
   }
 
   // ---------------------------------------------------------------- cops (each player's own)
-  /** The cop rides your tail from the start: it follows you down the road. Hit anything, or go slower than
-   *  SLOW_SP for SLOW_S seconds (after a short grace at the start, and after Unstuck), and you're busted. */
+  /** The cop comes up behind you when your race starts and follows you down the road. Crash into something hard, or sit
+   *  under SLOW_SP (basically stopped) for SLOW_S seconds (after a short grace at the start, and after Unstuck): busted. */
   _cops(dt, t) {
     const g = this.game, me = this.me, go = this.hold[this.myId] || 0;
+    if (!this.cop && t < Math.max(0, go - 1)) return; // (no cop during the countdown: it comes screaming in at the start)
     if (!this.cop) {
-      const z = Math.max(-60, Math.min(me.z - 16, -this.racers.length * 6.5 - 6)), p = side(z, -LANE); // (behind the whole grid)
+      const z = Math.max(-60, Math.min(me.z - 40, -this.racers.length * 6.5 - 30)), p = side(z, -LANE); // (back down the road, behind the whole grid)
       const mesh = buildCop();
       this.group.add(mesh);
-      this.cop = { x: p.x, z: p.z, s: z, lat: -LANE, yaw: roadYaw(z), sp: 0, mesh, state: 'chase' };
+      this.cop = { x: p.x, z: p.z, s: z, lat: -LANE, yaw: roadYaw(z), sp: 18, mesh, state: 'chase' };
       this.slowT = 0;
     }
     const c = this.cop;
     if (c.state !== 'chase') return;
-    if (t >= go && !this.copSaid) { this.copSaid = true; g.flash?.("🚨 Cops on your tail! Don't hit ANYTHING and don't slow down", 'bad'); }
+    if (t >= go && !this.copSaid) { this.copSaid = true; g.flash?.("🚨 Here come the cops! Don't crash and don't stop", 'bad'); }
     // follow along the road, a few car lengths back, in your lane (it can't be shaken off — just don't give it a reason)
-    if (t >= go) {
+    {
       const want = Math.max(0, (me.z - COP_GAP - c.s) * 1.6 + Math.max(0, me.sp));
       c.sp += Math.max(-14 * dt, Math.min(10 * dt, Math.min(26, want) - c.sp));
       c.s += c.sp * dt;
@@ -608,7 +613,7 @@ export class Race {
     const grace = t < go + GRACE_S || performance.now() < (this.graceUntil || 0);
     if (grace || me.sp >= SLOW_SP) this.slowT = Math.max(0, (this.slowT || 0) - dt * 2);
     else this.slowT = (this.slowT || 0) + dt;
-    if (this.slowT >= SLOW_S) this._busted('slowed down');
+    if (this.slowT >= SLOW_S) this._busted('stopped');
   }
 
   _busted(why) {
@@ -619,7 +624,7 @@ export class Race {
     this.bustAt = performance.now();
     this.slowT = 0;
     g.hl(70, `🚔 ${g.playerName(g.myId)} got busted (${why})`, { frames: 10 });
-    this.cop.state = 'busted';
+    if (this.cop) this.cop.state = 'busted';
     g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: 0, crash: false });
     g.net.send({ t: 'race', busted: true, why });
     g.bigText('🚔 BUSTED', 'bad', `You ${why}. Your night ends in the back of a squad car.`);
@@ -757,7 +762,7 @@ export class Race {
       const head = drunkMode
         ? (place === 1 ? '🥇 Pole position, you go first!' : `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader`)
         : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
-      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 🚔 a cop is right behind you: hit ANYTHING or slow down and you're busted.</div>`;
+      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 🚔 the cops come when it starts: crash into something or stop and you're busted (cones are fine).</div>`;
     } else {
       const list = [...this.cars.values()].sort((a, b) => b.rz - a.rz);
       const place = me ? list.indexOf(me) + 1 : 0;
@@ -770,8 +775,8 @@ export class Race {
       const cop = this.cop;
       const copRow = cop && cop.state === 'chase' && me && !me.home
         ? (this.slowT || 0) > 0.05
-          ? `<div class="row cops"><span class="warn">🚨 SPEED UP or you're busted!</span></div><div class="track copbar"><div class="fill" style="width:${Math.min(100, ((this.slowT || 0) / SLOW_S) * 100)}%;background:#e8323c"></div></div>`
-          : `<div class="row cops"><span class="warn">🚔 Cop on your tail</span> <span>don't hit anything • keep it over ${Math.round(SLOW_SP * 3.6)} km/h</span></div>`
+          ? `<div class="row cops"><span class="warn">🚨 KEEP MOVING or you're busted!</span></div><div class="track copbar"><div class="fill" style="width:${Math.min(100, ((this.slowT || 0) / SLOW_S) * 100)}%;background:#e8323c"></div></div>`
+          : `<div class="row cops"><span class="warn">🚔 Cop on your tail</span> <span>don't crash • don't stop</span></div>`
         : '';
       html = copRow + `<div class="row"><b>${me && me.time != null ? me.time.toFixed(1) + ' s 🏁' : t < myHold + 1 ? 'GO!' : t.toFixed(1) + ' s'}</b> <span>${status}</span></div><div class="track"><div class="fill" style="width:${prog * 100}%"></div>${dots}<em>🏠</em></div>`;
     }
