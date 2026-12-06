@@ -1716,7 +1716,7 @@ export class Game {
     g.clearRect(0, 0, cv.width, cv.height);
     g.drawImage(this.mmBg, 0, 0);
     const f = this.field;
-    const font = (px) => `700 ${Math.round(px * dpr)}px Fredoka, Nunito, sans-serif`;
+    const font = (px) => `700 ${Math.round(px * dpr)}px 'Barlow Condensed', Barlow, sans-serif`;
     const label = (text, u, v, col = '#fff') => {
       g.font = font(13);
       const w = g.measureText(text).width + 10 * dpr, h = 18 * dpr;

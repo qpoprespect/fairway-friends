@@ -398,10 +398,10 @@ let GRASS_TEX = null;
 export function makeTextSprite(text, { color = '#fff', bg = 'rgba(10,16,30,0.72)', size = 40, border = null, scale = 0.05 } = {}) {
   const c = document.createElement('canvas');
   const g = c.getContext('2d');
-  g.font = `700 ${size}px Fredoka, Nunito, system-ui, sans-serif`;
+  g.font = `700 ${size}px 'Barlow Condensed', Barlow, system-ui, sans-serif`;
   const w = Math.ceil(g.measureText(text).width) + size;
   c.width = w; c.height = Math.ceil(size * 1.5);
-  g.font = `700 ${size}px Fredoka, Nunito, system-ui, sans-serif`;
+  g.font = `700 ${size}px 'Barlow Condensed', Barlow, system-ui, sans-serif`;
   g.fillStyle = bg;
   const r = c.height / 2;
   g.beginPath(); g.roundRect(0, 0, w, c.height, r); g.fill();

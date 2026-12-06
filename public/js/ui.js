@@ -310,7 +310,7 @@ export class UI {
     const app = this.app;
     const host = room.hostId === app.net.playerId;
     $('lobby-code').textContent = room.code;
-    $('lobby-title').textContent = room.settings.mode === 'mini' ? '🎡 Mini Golf Lobby' : room.settings.mode === 'race' ? '🚗 Driving Lobby' : '🍺 Fun Golf Lobby';
+    $('lobby-title').textContent = room.settings.mode === 'mini' ? 'Mini Golf Lobby' : room.settings.mode === 'race' ? 'Driving Lobby' : 'Fun Golf Lobby';
     $('lobby-sub').textContent = room.isPublic ? 'Matching you with other golfers… the match starts automatically once 2+ players are in.' : 'Share the room code with friends so they can join from the main menu, or send the invite link.';
     const slots = [];
     for (let i = 0; i < room.maxPlayers; i++) {

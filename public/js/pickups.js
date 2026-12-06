@@ -85,7 +85,7 @@ export class Pickups {
     const box = document.querySelector('#hud .hud-beerbox');
     this.hud = document.createElement('div');
     this.hud.id = 'hud-items';
-    this.hud.style.cssText = 'display:none;font:600 14px Fredoka,Nunito,sans-serif;color:#fff;background:rgba(10,20,30,0.72);border:1px solid rgba(255,255,255,0.25);border-radius:12px;padding:5px 12px;pointer-events:none;text-shadow:0 1px 2px #000';
+    this.hud.style.cssText = 'display:none;font:700 15px "Barlow Condensed",Barlow,sans-serif;color:#fff;background:rgba(10,20,30,0.72);border:1px solid rgba(255,255,255,0.25);border-radius:12px;padding:5px 12px;pointer-events:none;text-shadow:0 1px 2px #000';
     box?.appendChild(this.hud);
   }
 

@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bogeys &amp; Brews – 3D Multiplayer Golf</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛳</text></svg>" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="preload" href="/fonts/alfa-slab-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/theme.css" />
   <script type="importmap">
     { "imports": { "three": "/vendor/three/three.module.js" } }
   </script>
@@ -16,22 +17,28 @@
   <canvas id="c"></canvas>
   <div id="vignette"></div>
   <div id="fade"></div>
-  <div id="loading"><div class="load-logo">⛳🍺</div><div class="load-text">Loading Bogeys &amp; Brews…</div></div>
+  <div id="loading"><div class="load-logo">Bogeys <i>&amp;</i> Brews</div><div class="load-text">Teeing up…</div></div>
   <div id="fps" class="hidden"></div>
   <div id="toasts"></div>
 
   <!-- ===================== TITLE ===================== -->
   <section class="screen" id="scr-title">
     <div class="title-wrap">
-      <div class="logo"><span class="logo-ball">⛳🍺</span><div><div class="logo-main">Bogeys &amp;<span>Brews</span></div><div class="logo-sub">GOLF WITH THE BOYS</div></div></div>
-      <div class="menu-buttons">
-        <button class="btn big primary" data-goto="scr-play">▶&nbsp; Play</button>
-        <button class="btn big" data-goto="scr-friends">👥&nbsp; Play With Friends</button>
-        <button class="btn big shop-btn" data-goto="scr-shop">🛒&nbsp; Pro Shop <span class="money-pill" id="menu-money">$0</span></button>
-        <button class="btn big" data-goto="scr-custom">🎨&nbsp; Customize</button>
-        <button class="btn big" data-goto="scr-club">🏆&nbsp; Achievements</button>
-        <button class="btn big" data-goto="scr-settings">⚙️&nbsp; Settings</button>
+      <div class="logo">
+        <div class="logo-badge">
+          <div class="logo-top">Est. at the 19th hole</div>
+          <div class="logo-main">Bogeys<i>&amp;</i><span>Brews</span></div>
+          <div class="logo-sub">Golf with the boys</div>
+        </div>
       </div>
+      <nav class="menu-buttons main-menu">
+        <button class="btn big primary" data-goto="scr-play"><em>01</em>Play</button>
+        <button class="btn big" data-goto="scr-friends"><em>02</em>Play with friends</button>
+        <button class="btn big shop-btn" data-goto="scr-shop"><em>03</em>Pro shop <span class="money-pill" id="menu-money">$0</span></button>
+        <button class="btn big" data-goto="scr-custom"><em>04</em>Customize</button>
+        <button class="btn big" data-goto="scr-club"><em>05</em>Achievements</button>
+        <button class="btn big" data-goto="scr-settings"><em>06</em>Settings</button>
+      </nav>
     </div>
     <div class="profile-chip" id="profile-chip" title="Customize your golfer">
       <div class="pc-lvl"><small>LV</small><b id="pc-level">1</b></div>
@@ -44,7 +51,7 @@
   <!-- ===================== PLAY MODES ===================== -->
   <section class="screen" id="scr-play">
     <div class="panel wide">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Choose a Mode</h1><span></span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Choose a Mode</h1><span></span></div>
       <div class="mode-grid">
         <div class="card mode-card beer" id="mode-beer"><div class="mode-ico">🍺</div><h3>Fun Golf</h3><p>Real courses with the boys. Slam beers with B, gag it up with X for a steady shot, golf carts, the cart girl, and a drunk race home at the end.</p><span class="tag">Solo or Online</span></div>
         <div class="card mode-card race" id="mode-race"><div class="mode-ico">🚗</div><h3>Driving</h3><p>Skip the golf. You're already hammered — race your buddies home at night through traffic. Crash and you're dead.</p><span class="tag">Solo or Online</span></div>
@@ -56,16 +63,16 @@
   <!-- ===================== FRIENDS ===================== -->
   <section class="screen" id="scr-friends">
     <div class="panel">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Play With Friends</h1><span></span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Play With Friends</h1><span></span></div>
       <div class="friends-grid">
         <div class="fbox">
-          <div class="fbox-ico">🏠</div>
+          <div class="fbox-ico">A</div>
           <h3>Host a Lobby</h3>
           <p>Create a private room and share the code with your friends.</p>
           <button class="btn primary big" id="btn-create">Create Lobby</button>
         </div>
         <div class="fbox">
-          <div class="fbox-ico">🔑</div>
+          <div class="fbox-ico">B</div>
           <h3>Join a Lobby</h3>
           <p>Enter the room code your friend gave you.</p>
           <input id="join-code" class="code-input" placeholder="ABCDE" maxlength="5" autocomplete="off" spellcheck="false" />
@@ -79,12 +86,12 @@
   <!-- ===================== COURSES ===================== -->
   <section class="screen" id="scr-courses">
     <div class="panel wide">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1 id="courses-title">Choose a Course</h1><span></span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1 id="courses-title">Choose a Course</h1><span></span></div>
       <p class="center-p" id="courses-sub"></p>
       <div class="course-grid" id="course-grid"></div>
       <div class="courses-foot">
         <div class="field-row"><label>Length</label><select id="courses-holes"><option value="short">Quick – 3 holes</option><option value="front" selected>Standard</option><option value="full">Full course</option></select></div>
-        <div class="field-row hidden" id="courses-bots-wrap"><label>Bots 🤖</label><select id="courses-bots"><option value="0">Just me</option><option value="1" selected>1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option></select></div>
+        <div class="field-row hidden" id="courses-bots-wrap"><label>Bots</label><select id="courses-bots"><option value="0">Just me</option><option value="1" selected>1 bot</option><option value="2">2 bots</option><option value="3">3 bots</option></select></div>
         <div class="field-row hidden" id="courses-starthole-wrap"><label>Start at</label><select id="courses-starthole"></select></div>
         <button class="btn primary big" id="courses-go">Play</button>
       </div>
@@ -94,17 +101,17 @@
   <!-- ===================== LOBBY ===================== -->
   <section class="screen" id="scr-lobby">
     <div class="panel wide lobby">
-      <div class="panel-head"><button class="btn ghost" id="lobby-leave">← Leave</button><h1 id="lobby-title">Private Lobby</h1><span id="lobby-count" class="pill"></span></div>
+      <div class="panel-head"><button class="btn ghost back" id="lobby-leave">← Leave</button><h1 id="lobby-title">Private Lobby</h1><span id="lobby-count" class="pill"></span></div>
       <div class="lobby-grid">
         <div class="lobby-left">
           <div class="code-box">
             <div class="code-label">ROOM CODE</div>
             <div class="code" id="lobby-code">-----</div>
-            <div class="code-actions"><button class="btn small" id="lobby-copy">📋 Copy code</button><button class="btn small" id="lobby-link">🔗 Copy invite link</button></div>
+            <div class="code-actions"><button class="btn small" id="lobby-copy">Copy code</button><button class="btn small" id="lobby-link">Copy invite link</button></div>
             <p class="hint" id="lobby-sub"></p>
           </div>
           <div class="players" id="lobby-players"></div>
-          <button class="btn lobby-cust" data-goto="scr-custom">🎨&nbsp; Customize your golfer</button>
+          <button class="btn lobby-cust" data-goto="scr-custom">Customize your golfer</button>
         </div>
         <div class="lobby-right">
           <h3>Match Settings</h3>
@@ -125,7 +132,7 @@
   <!-- ===================== CUSTOMIZE ===================== -->
   <section class="screen" id="scr-custom">
     <div class="panel side">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Your Golfer</h1><span></span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Your Golfer</h1><span></span></div>
       <div class="field-row"><label>Name</label><input id="cust-name" maxlength="16" /></div>
       <div class="cust-level" id="cust-level"></div>
       <div class="tabs" id="cust-tabs"></div>
@@ -137,7 +144,7 @@
   <!-- ===================== ACHIEVEMENTS & RANKS ===================== -->
   <section class="screen" id="scr-club">
     <div class="panel wide club">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>🏆 Achievements</h1><span class="money-pill big" id="club-money">$0</span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Achievements</h1><span class="money-pill big" id="club-money">$0</span></div>
       <div class="tabs" id="club-tabs"></div>
       <div id="club-body"></div>
     </div>
@@ -147,15 +154,15 @@
   <!-- ===================== PRO SHOP ===================== -->
   <section class="screen" id="scr-shop">
     <div class="panel wide">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>🛒 Pro Shop</h1><span class="money-pill big" id="shop-money">$0</span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Pro Shop</h1><span class="money-pill big" id="shop-money">$0</span></div>
       <div class="shop-layout">
         <div class="shop-items" id="shop-items"></div>
         <div class="slots" id="slots">
-          <div class="slots-title">🎰 The Gamble Machine</div>
+          <div class="slots-title">The Gamble Machine</div>
           <div class="slots-reels"><span class="reel">🍺</span><span class="reel">⛳</span><span class="reel">7️⃣</span></div>
           <div class="slots-msg" id="slots-msg">Feeling lucky?</div>
           <div class="slots-bets" id="slots-bets"></div>
-          <button class="btn primary big" id="slots-spin">PULL 🎰</button>
+          <button class="btn primary big" id="slots-spin">Pull the lever</button>
           <div class="slots-pay">7️⃣7️⃣7️⃣ ×25 • 💰💰💰 ×12 • any three ×6 • any pair ×1.4</div>
         </div>
       </div>
@@ -164,7 +171,7 @@
 
   <section class="screen" id="scr-settings">
     <div class="panel">
-      <div class="panel-head"><button class="btn ghost" data-back>← Back</button><h1>Settings</h1><span></span></div>
+      <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Settings</h1><span></span></div>
       <div class="settings">
         <h3>Player</h3>
         <div class="field-row"><label>Name</label><input id="set-name" maxlength="16" /></div>
@@ -206,7 +213,7 @@
         <button class="btn big primary" id="pause-resume">Resume</button>
         <button class="btn big" id="pause-score">Scorecard</button>
         <button class="btn big" id="pause-help">Controls</button>
-        <button class="btn big" id="pause-unstuck" title="Can't move or the game froze? This puts you back by your ball (or on the road) and reloads the match. Shortcut: U">🆘 Unstuck</button>
+        <button class="btn big" id="pause-unstuck" title="Can't move or the game froze? This puts you back by your ball (or on the road) and reloads the match. Shortcut: U">Unstuck</button>
         <button class="btn big" id="pause-settings">Settings</button>
         <button class="btn big danger" id="pause-leave">Leave Match</button>
       </div>
@@ -235,7 +242,7 @@
       <div class="res-buttons">
         <button class="btn big primary" id="res-lobby">Back to Lobby</button>
         <button class="btn big primary" id="res-again">Play Again</button>
-        <button class="btn big" id="res-season">📅 Season</button>
+        <button class="btn big" id="res-season">Season</button>
         <button class="btn big" id="res-menu">Main Menu</button>
       </div>
     </div>
