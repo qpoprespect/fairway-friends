@@ -711,6 +711,7 @@ export class Race {
       // the trampoline stays put: everyone gets a bounce (a short cooldown so it fires once per pass)
       if (performance.now() < (o.cool || 0)) return;
       o.cool = performance.now() + 1200;
+      if (mine) g.hl(45, `🤸 ${g.playerName(g.myId)} hit the trampoline`, { frames: 8, every: 180 });
       o.mesh.scale.set(1, 0.6, 1);
       setTimeout(() => o.mesh.scale.set(1, 1, 1), 250);
       g.app.audio.boing?.();
@@ -790,6 +791,7 @@ export class Race {
     const g = this.game, me = this.me;
     me.busted = true;
     this.bustAt = performance.now();
+    g.hl(70, `🚔 ${g.playerName(g.myId)} got busted by the cops`, { frames: 10 });
     this.cop.state = 'busted';
     g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: 0, crash: false });
     g.net.send({ t: 'race', busted: true });
@@ -836,6 +838,7 @@ export class Race {
 
   _crash(c, mine, what) {
     this._crashState(c);
+    this.game.hl(mine ? 65 : 50, `💥 ${this.game.playerName(c.pid)} crashed${what ? ' into ' + what : ''} on the way home`, { frames: 10 });
     if (mine) { this.crashAt = performance.now(); progress.bump('crashes'); if (this.cop?.state === 'chase') this.cop.state = 'lost'; }
     const g = this.game;
     const p = new THREE.Vector3(c.rx, 1, c.rz);

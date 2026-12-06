@@ -207,6 +207,7 @@ export class Roam {
         if (pid === this.myId) this._sendMove(true);
       }
       if (m.playerId === this.myId) g.flash('💥 Tipped them over!', 'good');
+      g.hl(75, `💥 ${g.playerName(m.playerId)} tipped ${c.owner === m.playerId ? 'their own' : g.playerName(c.owner) + "'s"} cart`, { frames: 10 });
       g.particles.emit(new THREE.Vector3(c.rx, f0(this.field, c.rx, c.rz) + 0.6, c.rz), 30, { speed: 3, up: 2, colors: ['#8a7a5a', '#6bbf4a', '#cccccc'], life: 1, spread: 2 });
       g.app.audio.splash?.();
       g.shake = Math.max(g.shake, 0.3);
@@ -217,6 +218,7 @@ export class Roam {
     } else if (m.act === 'knock') {
       this._knock(m.target, m.dir, 2.4);
       if (m.playerId === this.myId) g.flash('🚗💨 Ran them over!', 'good');
+      g.hl(70, `🚗💨 ${g.playerName(m.playerId)} ran over ${g.playerName(m.target)}`, { frames: 10 });
       if (m.target === this.myId) g.flash(`${g.playerName(m.playerId)} ran you over 😵`, 'bad');
     }
   }
@@ -394,6 +396,7 @@ export class Roam {
     const g = this.game, gl = this.girl;
     if (this.snap) this.snap.slapped = pid;
     if (pid === this.myId) { g.beer?._closeRizz(); g.flash('😳 Uh oh… she\'s getting out of the cart', 'bad'); }
+    g.hl(95, `🖐️ The cart girl SLAPPED ${g.playerName(pid)}`, { frames: 14, every: 220, delay: 200 });
     if (!gl) return;
     gl.slap = { pid, t0: performance.now(), hit: false, x: gl.x, z: gl.z, yaw: gl.yaw };
   }

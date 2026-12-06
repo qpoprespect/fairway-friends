@@ -8,6 +8,7 @@ import { Character } from './character.js';
 import { Roam } from './roam.js';
 import { Beer } from './beer.js';
 import { Race } from './race.js';
+import { Party } from './party.js';
 import { Pickups } from './pickups.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
@@ -137,6 +138,7 @@ export class Game {
         this.beer.onAct(m);
       }),
       net.on('raceMove', (m) => this.race?.onMove(m)),
+      net.on('partyProg', (m) => this.party?.onProg(m)),
       net.on('match', (m) => this.queue.push(m)),
       net.on('shot', (m) => this.queue.push(m)),
       net.on('aim', (m) => { this.remoteAim[m.playerId] = { ...m, t: performance.now() }; }),
@@ -176,6 +178,7 @@ export class Game {
         this.app.ui.openPause(); return;
       }
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
+      if (this.party && (e.code === 'Space' || e.code === 'KeyB')) { e.preventDefault(); if (!e.repeat) this.party.press(); return; } // the drinking game
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
       if (e.code === 'KeyH' && !e.repeat) { this.beer.bong(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
@@ -294,6 +297,15 @@ export class Game {
     switch (ev.type) {
       case 'holeStart':
         $('hole-summary').classList.add('hidden');
+        this.party?.dispose(); this.party = null;
+        break;
+      case 'partyStart':
+        this.party?.dispose();
+        this.party = new Party(this);
+        break;
+      case 'partyEnd':
+        if (!this.party && this.snap.party) this.party = new Party(this);
+        this.party?.end();
         break;
       case 'turn':
         this._beginTurn(ev.playerId);
@@ -818,9 +830,15 @@ export class Game {
     const rel = strokes - par;
     const who = pb.pid === this.myId ? '' : this.playerName(pb.pid) + ': ';
     if (pb.pid === this.myId && this.snap.mode !== 'practice') {
-      if (strokes === 1) { progress.unlock('ace'); if ((this.beer?.total || 0) >= 5) progress.unlock('drunk-ace'); }
+      if (strokes === 1) { progress.unlock('ace'); progress.season('aces'); if ((this.beer?.total || 0) >= 5) progress.unlock('drunk-ace'); }
       if (rel <= -2) progress.unlock('eagle');
       if (rel <= -1) progress.unlock('birdie');
+    }
+    if (this.snap.mode !== 'practice') {
+      const nm = this.playerName(pb.pid);
+      if (strokes === 1) this.hl(100, `🎯 HOLE IN ONE by ${nm}!`, { frames: 12 });
+      else if (rel <= -2) this.hl(65, `🦅 ${nm} made an eagle`, { frames: 10 });
+      else if (rel === -1 && this.field.kind !== 'mini') this.hl(30, `🐦 ${nm} made a birdie`, { frames: 8 });
     }
     const pin = new THREE.Vector3(this.field.pin.x, this.field.pin.y + 0.3, this.field.pin.z);
     const confetti = ['#ff5a5f', '#ffd23f', '#3aa0ff', '#4cd964', '#b36bff', '#ffffff'];
@@ -1135,6 +1153,9 @@ export class Game {
     this._updateCharacters(dt);
     this._updateAimVisuals(mine);
     this._updateCamera(dt);
+    if (this.party) {
+      if (this.snap?.state !== 'party') { this.party.dispose(); this.party = null; } else this.party.update(dt);
+    } else if (this.snap?.state === 'party' && this.snap.party && !this.party) this.party = new Party(this); // (refreshed mid-party)
     this.particles.update(dt);
     this.fireworks.update(dt);
     // emotes
@@ -1378,6 +1399,36 @@ export class Game {
   }
 
   /** Driving home drunk: always some tunnel vision and muffled hearing, more the drunker you are. */
+  /** A moment for the end-of-round highlight reel. */
+  hl(score, caption, opts) { try { this.app.highlights?.moment(score, caption, opts); } catch {} }
+
+  /** Beer goggles: past 40 (your weight's) beers, every so often you see double. Drawn over the 3D view. */
+  goggles(cv) {
+    const el = document.getElementById('goggles-fx');
+    if (!el) return;
+    if (el.previousElementSibling !== cv) cv.after(el); // (right on top of the 3D view, under all the HUD)
+    const b = this.beer, now = performance.now();
+    const can = !!b && !b.dead && !b.died && b.goggled();
+    if (!can) { this._gog = null; if (el.style.opacity !== '0') el.style.opacity = '0'; return; }
+    const gs = (this._gog ||= { on: false, until: now + 1500 });
+    if (now >= gs.until) {
+      gs.on = !gs.on;
+      gs.until = now + (gs.on ? 4000 + Math.random() * 3500 : 5000 + Math.random() * 8000);
+      gs.t0 = now;
+      if (gs.on && !this._gogTold) { this._gogTold = true; this.flash('👓 Beer goggles — you\'re seeing double', 'bad'); }
+    }
+    const left = gs.until - now, since = now - gs.t0;
+    const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
+    if (fade <= 0) { if (el.style.opacity !== '0') el.style.opacity = '0'; return; }
+    const w = Math.max(2, Math.round(cv.width / 2)), h = Math.max(2, Math.round(cv.height / 2));
+    if (el.width !== w || el.height !== h) { el.width = w; el.height = h; }
+    const ctx = el.getContext('2d');
+    const t = now / 1000, amp = (0.018 + 0.03 * (b.wasted() || 0)) * fade;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(cv, Math.sin(t * 1.6) * amp * w + amp * w * 0.6, Math.cos(t * 1.1) * amp * 0.35 * h, w, h);
+    el.style.opacity = String((0.5 * fade).toFixed(3));
+  }
+
   _raceDrunkFx() {
     const lv = this.race.level ? this.race.level() : 0.5;
     const w = Math.round(Math.max(this.beer?.wasted() || 0, Math.min(0.9, 0.5 + 0.5 * lv)) * 50) / 50;
@@ -1762,6 +1813,7 @@ export class Game {
     $('beer-fx').style.opacity = '0';
     $('wasted-fx').style.opacity = '0';
     $('hangover-fx')?.classList.remove('on');
+    { const gf = $('goggles-fx'); if (gf) gf.style.opacity = '0'; }
     this.app.renderer.domElement.style.filter = '';
     this.app.audio.setMuffle(0);
     this._disposeGreenRead();
@@ -1772,6 +1824,7 @@ export class Game {
 
   dispose() {
     this.finished = true;
+    this.party?.dispose(); this.party = null;
     for (const u of this.unsubs) u();
     const canvas = this.app.renderer.domElement;
     window.removeEventListener('keydown', this.onKeyDown);

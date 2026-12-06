@@ -4,7 +4,8 @@ import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnloc
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
 import { spin, BETS, randomSymbol } from './slots.js';
-import { badgeOf, rankForLevel, nextRank, RANKS, ACHIEVEMENTS, achProgress, progress } from './progress.js';
+import { badgeOf, rankForLevel, nextRank, RANKS, ACHIEVEMENTS, achProgress, progress, rankById } from './progress.js';
+import { seasonRows, seasonName, STATS } from './season.js';
 
 const $ = (id) => document.getElementById(id);
 const COURSE_ART = {
@@ -128,9 +129,9 @@ export class UI {
       if (!this.isHost()) return;
       this.pickCourse({ title: 'Choose a Course', mini: true, cta: 'Select', holesValue: app.lobby.settings.holes, onPick: (courseId, holes) => { app.net.send({ t: 'settings', settings: { courseId, holes, mode: courseId === 'mini' ? 'mini' : app.lobby.settings.mode === 'mini' ? 'friends' : app.lobby.settings.mode } }); this.show('scr-lobby', false); this.stack.pop(); } });
     };
-    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) {
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock', 'lobby-games']) {
       $(id).onchange = () => {
-        const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value };
+        const s = { mode: $('lobby-mode').value, holes: $('lobby-holes').value, shotClock: +$('lobby-clock').value, drinkGames: $('lobby-games').value === 'on' };
         if (s.mode === 'mini') s.courseId = 'mini';
         else if (app.lobby?.settings?.courseId === 'mini') s.courseId = 'country';
         else if (app.lobby.settings.courseId === 'mini') s.courseId = 'country';
@@ -152,6 +153,7 @@ export class UI {
     $('res-lobby').onclick = () => app.backToLobby();
     $('res-again').onclick = () => app.playAgain();
     $('res-menu').onclick = () => app.toMenu();
+    $('res-season').onclick = () => this.openClub('season');
     // title name
     $('profile-chip').onclick = () => this.openCustomize();
   }
@@ -331,7 +333,9 @@ export class UI {
     $('lobby-mode').value = s.mode === 'mini' ? 'mini' : s.mode === 'race' ? 'race' : 'friends';
     $('lobby-holes').value = s.holes;
     $('lobby-clock').value = String(s.shotClock);
-    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock']) $(id).disabled = !host;
+    $('lobby-games').value = s.drinkGames ? 'on' : 'off';
+    $('lobby-games-row').classList.toggle('hidden', s.mode !== 'friends');
+    for (const id of ['lobby-mode', 'lobby-holes', 'lobby-clock', 'lobby-games']) $(id).disabled = !host;
     $('lobby-holes-label').textContent = s.mode === 'tournament' ? 'Holes per course' : 'Length';
     $('lobby-holes').querySelectorAll('option').forEach((o) => {
       o.textContent = s.mode === 'tournament' ? { short: '1 per course (5)', front: '2 per course (10)', full: '3 per course (15)' }[o.value] : { short: 'Quick – 3 holes', front: `Standard – ${c.kind === 'mini' ? 9 : 6} holes`, full: `Full – ${c.holes.length} holes` }[o.value];
@@ -427,13 +431,19 @@ export class UI {
 
   renderClub() {
     const p = this.app.profile;
-    const tabs = [['ach', `🏆 Achievements (${Object.keys(p.ach.done).length}/${ACHIEVEMENTS.length})`], ['ranks', '🎖️ Ranks']];
+    const tabs = [['ach', `🏆 Achievements (${Object.keys(p.ach.done).length}/${ACHIEVEMENTS.length})`], ['ranks', '🎖️ Ranks'], ['season', `📅 Season`]];
     $('club-tabs').innerHTML = tabs.map(([id, n]) => `<button class="tab ${this.clubTab === id ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('');
     $('club-tabs').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { this.clubTab = b.dataset.tab; this.renderClub(); }));
     $('club-money').textContent = `$${p.money}`;
     const body = $('club-body');
     const rk = rankForLevel(p.level), nx = nextRank(p.level);
-    if (this.clubTab === 'ranks') {
+    if (this.clubTab === 'season') {
+      const rows = seasonRows(p);
+      body.innerHTML = `<p class="hint"><b>${seasonName()} season.</b> Games against friends count: wins, beers, blackouts, slaps, aces and crashes. Everyone you've played with this month shows up here. A new season starts every month.</p>
+        <div class="season-wrap"><table class="season-table"><tr><th>#</th><th style="text-align:left">Player</th>${STATS.map(([, , ico, n]) => `<th title="${n}">${ico}<br>${n}</th>`).join('')}<th>Win %</th></tr>
+        ${rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i === 0 && r.w > 0 ? '👑' : i + 1}</td><td class="nm">${rankById(r.rank)?.badge || ''} ${escapeHtml(r.name)}${r.me ? ' <small>(you)</small>' : ''}</td>${STATS.map(([, short]) => `<td>${r[short] | 0}</td>`).join('')}<td>${r.p ? Math.round((100 * r.w) / r.p) + '%' : '–'}</td></tr>`).join('')}
+        </table></div>${rows.length < 2 ? '<p class="hint">Play a match with friends to get them on the board.</p>' : ''}`;
+    } else if (this.clubTab === 'ranks') {
       body.innerHTML = `<p class="hint">Level up to climb the ranks. Your badge shows next to your name for everyone.${nx ? ` Next: <b>${nx.badge} ${nx.name}</b> at level ${nx.level}.` : " You're at the top!"}</p>
         <div class="rank-ladder">${RANKS.map((r) => `<div class="rank ${r.id === rk.id ? 'me' : p.level >= r.level ? 'done' : ''}"><span class="ico">${r.badge}</span><b>${r.name}</b><small>Level ${r.level}+</small>${r.id === rk.id ? '<span class="you">YOU</span>' : ''}</div>`).join('')}</div>`;
     } else {

@@ -8,6 +8,9 @@ const HOLE_END_MS = 3800;
 const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
 const RACE_COUNTDOWN_MS = 5500;
+// drinking games between holes (lobby option): a party table on the green once everyone has putted out
+export const PARTY_GAMES = ['chug', 'flip', 'pong'];
+const PARTY_INTRO_MS = 4500, PARTY_PLAY_MS = 15000, PARTY_RESULT_MS = 6000;
 const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
@@ -19,7 +22,7 @@ const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (test
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
 
-export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true };
+export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true, drinkGames: false };
 
 let idCounter = 1;
 
@@ -259,6 +262,13 @@ export class Room {
       case 'boom':
         this._onBoom(id, msg);
         break;
+      case 'partyScore': this._onPartyScore(id, msg); break;
+      case 'partyProg': { // live progress at the party table, just relayed for the looks
+        const pa = this.match?.party;
+        if (this.state !== 'party' || !pa?.players.includes(id)) break;
+        this.broadcast({ t: 'partyProg', playerId: id, v: Math.max(0, Math.min(1, +msg.v || 0)), ev: ['hit', 'miss', 'flip', 'chug'].includes(msg.ev) ? msg.ev : null }, id);
+        break;
+      }
       case 'race':
         this._onRace(id, msg);
         break;
@@ -337,6 +347,7 @@ export class Room {
 
   _startHole(n) {
     const m = this.match;
+    m.party = null;
     m.holeNum = n;
     const { courseId, hole } = m.schedule[n];
     const def = COURSE_MAP[courseId].holes[hole];
@@ -566,9 +577,49 @@ export class Room {
     this.state = 'holeEnd';
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
-      if (m.holeNum + 1 < m.schedule.length && m.order.length) this._startHole(m.holeNum + 1);
-      else this._startRace();
+      if (m.holeNum + 1 < m.schedule.length && m.order.length) {
+        if (!this._startParty()) this._startHole(m.holeNum + 1);
+      } else this._startRace();
     }, HOLE_END_MS);
+  }
+
+  /** Drinking game at the party table on the green (between holes). Returns false if there isn't one. */
+  _startParty() {
+    const m = this.match;
+    const players = m.order.filter((pid) => this.players.get(pid)?.connected && !m.dead?.[pid]);
+    if (!this.settings.drinkGames || !m.beer || !m.roam || m.mode !== 'friends' || players.length < 2) return false;
+    this._clearTimers();
+    this.state = 'party';
+    m.partyN = (m.partyN ?? Math.floor(Math.random() * PARTY_GAMES.length)) + 1;
+    const at = this.now() + PARTY_INTRO_MS;
+    m.party = { game: PARTY_GAMES[m.partyN % PARTY_GAMES.length], at, ends: at + PARTY_PLAY_MS, players, scores: {}, result: null, seed: (Math.random() * 1e9) >>> 0 };
+    this._sendMatch({ type: 'partyStart' });
+    this._timeout(() => this._endParty(), PARTY_INTRO_MS + PARTY_PLAY_MS + 2500); // (late scores get a moment)
+    return true;
+  }
+
+  _onPartyScore(id, msg) {
+    const m = this.match, pa = m?.party;
+    if (!pa || this.state !== 'party' || pa.result || !pa.players.includes(id) || pa.scores[id] != null) return;
+    pa.scores[id] = Math.max(0, Math.min(1000, +msg.score || 0));
+    const waiting = pa.players.filter((pid) => pa.scores[pid] == null && this.players.get(pid)?.connected);
+    if (!waiting.length) this._timeout(() => this._endParty(), 900);
+  }
+
+  _endParty() {
+    const m = this.match, pa = m?.party;
+    if (!pa || this.state !== 'party' || pa.result) return;
+    this._clearTimers();
+    const sc = (pid) => pa.scores[pid] ?? -1;
+    const best = Math.max(...pa.players.map(sc));
+    const winners = best > 0 ? pa.players.filter((pid) => sc(pid) === best) : [];
+    const losers = pa.players.filter((pid) => !winners.includes(pid));
+    pa.result = { winners, losers };
+    const names = (ids) => ids.map((pid) => this.players.get(pid)?.name || '?').join(' & ');
+    const title = { chug: 'the Chug Race', flip: 'Flip Cup', pong: 'Beer Pong' }[pa.game];
+    this.broadcast({ t: 'chat', system: true, text: winners.length ? `🍻 ${names(winners)} won ${title}! ${losers.length ? names(losers) + ' drink' + (losers.length === 1 ? 's' : '') + ' 🍺' : ''}` : `🍻 Nobody even tried at ${title}. Everybody drinks 🍺` });
+    this._sendMatch({ type: 'partyEnd' });
+    this._timeout(() => { if (this.match === m && this.state === 'party') this._startHole(m.holeNum + 1); }, PARTY_RESULT_MS);
   }
 
   /** After the round: everyone drives (drunk) home — first one home wins, crash and you're dead. */
@@ -707,6 +758,7 @@ export class Room {
       roam: !!m.roam,
       race: m.race ? { at: m.race.at, seed: m.race.seed, racers: m.race.racers, hold: m.race.hold, results: m.race.results, pos: m.race.pos, maxMs: RACE_MAX_MS } : null,
       ready: m.ready || [],
+      party: m.party || null,
       carts: m.carts || {},
       pos: m.pos || {},
       items: this._itemsSnapshot(),
@@ -753,6 +805,7 @@ export function cleanSettings(s) {
   if ([0, 30, 45, 60, 90].includes(+s.shotClock)) out.shotClock = +s.shotClock;
   if (typeof s.startHole === 'number') out.startHole = s.startHole;
   out.beer = out.mode !== 'mini';
+  out.drinkGames = !!s.drinkGames && out.mode === 'friends';
   return out;
 }
 
