@@ -12,10 +12,10 @@ const { chromium } = require('playwright');
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message + '\n' + e.stack));
   await page.goto('http://localhost:3000/');
   await page.waitForTimeout(2500);
-  await page.click('text=▶  Play').catch(() => page.click('#scr-title .btn.primary'));
+  await page.click('#scr-title [data-goto="scr-play"]');
   await page.waitForTimeout(600);
   await page.screenshot({ path: out + '/02-modes.png' });
-  await page.click('#mode-practice');
+  await page.click('#mode-beer'); await page.waitForTimeout(400); await page.click('#modal .modal-buttons button >> nth=1'); // Fun Golf → Play Solo (the old Practice button is gone)
   await page.waitForTimeout(600);
   await page.click(`.course-card[data-id="${course}"]`);
   await page.screenshot({ path: out + '/03-courses.png' });

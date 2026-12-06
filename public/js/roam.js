@@ -917,6 +917,7 @@ export class Roam {
     ch.root.rotation.y = p.ryaw;
     // stagger into a drunk lurch (mine; everyone else just sees where you end up)
     ch.stumble = pid === this.myId && this.stum && !special ? this.stum.lean * Math.min(1, this.game.sway()) : 0;
+    ch.stumbleAt = performance.now();
     if (!special) ch.setState(p.rsp > 0.6 ? 'walk' : 'idle');
     if (ch.state === 'walk') ch.walkRate = Math.min(1.6, 0.55 + p.rsp / 6);
     return true;

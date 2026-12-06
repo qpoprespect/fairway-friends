@@ -19,7 +19,8 @@ const { chromium } = require('playwright');
   console.log('scale:', await page.evaluate(() => document.getElementById('pw-scale').textContent));
   const results = [];
   for (const wait of ['early', 'perfect', 'late']) {
-    await page.waitForFunction(() => window.__app.game.isMyTurn() && !window.__app.game.playback && window.__app.game.aim.stage === 'idle', null, { timeout: 60000 });
+    // (since free roam: walk to your ball before it's your turn again; practice can teleport there)
+    await page.waitForFunction(() => { const g = window.__app.game; if (g.roam?.meRoaming() && !g.playback && !g.isMyTurn()) g.roam.teleport(); return g.isMyTurn() && !g.playback && g.aim.stage === 'idle'; }, null, { timeout: 60000, polling: 500 });
     await page.evaluate(() => { const g = window.__app.game; g._setClub('iron'); });
     await page.keyboard.down('Space');
     await page.waitForFunction(() => window.__app.game.aim.power > 0.8, null, { timeout: 10000 });

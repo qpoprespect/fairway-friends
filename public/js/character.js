@@ -752,6 +752,8 @@ export class Character {
       }
     }
     // a stumble (lurching to one side): lean way over, stagger the outside leg out, arms flung out for balance
+    // (only while roam keeps refreshing it: at your ball, in a cart or after the round it fades straight back to 0)
+    if (performance.now() - (this.stumbleAt || 0) > 150) this.stumble = 0;
     const sb = this.stumble || 0;
     if (Math.abs(sb) > 0.02 && this.state !== 'dead' && this.state !== 'sit' && this.state !== 'swinging' && this.state !== 'address') {
       const a = Math.abs(sb), sd = Math.sign(sb);

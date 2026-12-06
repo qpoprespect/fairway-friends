@@ -12,7 +12,7 @@ const { chromium } = require('playwright');
   await page.waitForTimeout(2500);
   await page.click('#scr-title [data-goto="scr-play"]'); await page.waitForTimeout(700);
   await page.screenshot({ path: out + '/modes.png' });
-  await page.click('#mode-practice'); await page.waitForTimeout(700);
+  await page.click('#mode-beer'); await page.waitForTimeout(400); await page.click('#modal .modal-buttons button >> nth=1'); await page.waitForTimeout(700); // Fun Golf → Play Solo (the old Practice button is gone)
   await page.screenshot({ path: out + '/courses.png' });
   await page.click('#scr-courses [data-back]'); await page.waitForTimeout(300);
   await page.click('#scr-play [data-back]'); await page.waitForTimeout(300);
@@ -32,7 +32,7 @@ const { chromium } = require('playwright');
   const r1 = await page.evaluate(() => { const g = window.__app.game; g._setClub('wedge'); g._shoot(0.85); return g.playback.shot.final; });
   console.log('shot1 final', JSON.stringify(r1));
   await page.waitForTimeout(2500); await page.screenshot({ path: out + '/water.png' });
-  await page.waitForFunction(() => window.__app.game.isMyTurn(), null, { timeout: 60000 });
+  await page.waitForFunction(() => { const g = window.__app.game; if (g.roam?.meRoaming() && !g.playback && !g.isMyTurn()) g.roam.teleport(); return g.isMyTurn() && !g.playback; }, null, { timeout: 60000, polling: 500 });
   console.log('after water: strokes', await page.evaluate(() => JSON.stringify(window.__app.game.snap.balls[window.__app.game.myId])));
   // putt it in from the green: teleport via practice? find a holing shot by search
   for (let i = 0; i < 6; i++) {
@@ -58,13 +58,15 @@ const { chromium } = require('playwright');
       await page.screenshot({ path: out + '/holed.png' });
       break;
     }
-    await page.waitForFunction(() => window.__app.game.isMyTurn(), null, { timeout: 60000 }).catch(() => {});
+    await page.waitForFunction(() => { const g = window.__app.game; if (g.roam?.meRoaming() && !g.playback && !g.isMyTurn()) g.roam.teleport(); return g.isMyTurn() && !g.playback; }, null, { timeout: 60000, polling: 500 }).catch(() => {});
   }
   await page.waitForTimeout(5000);
   await page.screenshot({ path: out + '/holesummary.png' });
-  await page.keyboard.press('Escape'); await page.waitForTimeout(500);
-  await page.click('#pause-score'); await page.waitForTimeout(400);
-  await page.screenshot({ path: out + '/pause.png' });
+  if (!(await page.evaluate(() => document.getElementById('scr-results').classList.contains('active')))) { // a 1-hole round may already be over
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500);
+    if (await page.evaluate(() => document.getElementById('scr-results').classList.contains('active'))) console.log('round ended while paused; pause menu open:', await page.evaluate(() => document.getElementById('scr-pause').classList.contains('active')));
+    else { await page.click('#pause-score'); await page.waitForTimeout(400); await page.screenshot({ path: out + '/pause.png' }); }
+  }
   console.log('ERRORS:\n' + errors.join('\n'));
   await browser.close();
 })();

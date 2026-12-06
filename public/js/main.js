@@ -248,6 +248,7 @@ class App {
   }
 
   _endGame() {
+    this.ui.closePause?.(); // never leave the pause menu / in-game settings hanging over the next screen
     if (this.game) { this.game.dispose(); this.game = null; }
   }
 
@@ -263,6 +264,7 @@ class App {
     if (me) this._matchAchievements(me, standings, snap);
     this.resultsInfo = { standings, snap, myId };
     // keep the world (last hole) and build a podium around the pin
+    this.ui.closePause?.(); // the round can end while you are in the pause menu or settings
     const game = this.game;
     this.game = null;
     game.dispose();
