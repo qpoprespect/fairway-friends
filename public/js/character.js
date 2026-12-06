@@ -600,6 +600,7 @@ export class Character {
         this.handTargets[0].set(-0.3, 1.98 + Math.sin(st * 14) * 0.04, 0.08);
         this.handTargets[1].set(0.3, 1.98 + Math.cos(st * 14) * 0.04, 0.08);
         clubDir = new THREE.Vector3(0.3, 1, 0).normalize();
+        if (st > 3.5) this.setState('idle');
         break;
       }
       case 'slap': {

@@ -200,9 +200,10 @@ export class Dares {
     if (this.lock() === 'putter' && g.isMyTurn() && g.aim.club !== 'putter' && !g._swinging()) { g.aim.club = 'putter'; g.chars.get(this.me)?.setClub('putter'); g._refreshHud(); }
     // eyes-closed dare: black from the start of the swing until your ball stops
     const myPb = !!(g.playback && g.playback.pid === this.me);
-    if (this.lock() === 'eyes' && (g._swinging() || myPb)) { this.blind = true; this.blindPb = myPb; }
+    if (this.lock() === 'eyes' && (g._swinging() || myPb)) { if (!this.blind) this.blindAt = performance.now(); this.blind = true; this.blindPb = myPb; }
     if (this.blind && myPb) this.blindPb = true;
     if (this.blind && !g._swinging() && !myPb && (this.blindPb || !g.shotSent)) this.blind = false; // ball stopped (or swing cancelled)
+    if (this.blind && !g._swinging() && !myPb && performance.now() - (this.blindAt || 0) > 15000) this.blind = false; // (safety: the shot got lost)
     if (this.eyes) this.eyes.classList.toggle('on', !!this.blind);
     if (this.panel && !this.panel.classList.contains('hidden') && !this.canSend()) this.panel.classList.add('hidden');
     if (this.btn && this.canSend() === this.btn.classList.contains('hidden')) this._render();
