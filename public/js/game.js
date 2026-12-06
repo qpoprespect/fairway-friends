@@ -274,6 +274,8 @@ export class Game {
 
   // ---------------------------------------------------------------- message flow
   _pump() {
+    // way behind (a backlog of updates, e.g. back from a hidden tab): skip the pauses between them
+    if (this.queue.length > 3 && !this.playback) this.holdUntil = Math.min(this.holdUntil, performance.now());
     while (this.queue.length && !this.playback && performance.now() >= this.holdUntil && !this.finished) {
       const m = this.queue.shift();
       if (m.t === 'shot') this._startPlayback(m.playerId, m.shot);
