@@ -87,10 +87,11 @@ export class UI {
       else if (id === 'scr-settings') this.openSettings();
       else if (id === 'scr-shop') this.openShop();
       else if (id === 'scr-club') this.openClub();
+      else if (id === 'scr-play' || id === 'scr-friends') app.tutorial ? app.tutorial.maybeFirst(() => this.show(id)) : this.show(id);
       else this.show(id);
     }));
     // play modes
-    $('mode-beer').onclick = () => this.modal('🍺 Fun Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
+    $('mode-beer').onclick = () => this.modal('🍺 Fun Golf', '<p>Real courses, golf carts and a cooler of beer. Press B to slam one any time — you hit further, but your aim drifts and you stumble around. Lowest score still wins!</p>', [
       ['Host for Friends', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
       ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. Press B to slam a beer any time after tee-off.', mini: false, cta: 'Start', bots: true, onPick: (courseId, holes, _h, bots) => app.startLocal({ mode: 'friends', courseId, holes, beer: true, bots }) })],
       ['Cancel', null, 'ghost'],
@@ -147,7 +148,8 @@ export class UI {
     $('pause-unstuck').onclick = () => { this.closePause(); app.game?.unstuck(); };
     $('pause-score').onclick = () => { if (app.game) { $('pause-scorecard').innerHTML = renderScorecard(app.game.snap, app.game.myId, (p) => app.game.playerColor(p)); $('pause-scorecard').classList.toggle('hidden'); } };
     $('pause-settings').onclick = () => { this.closePause(); this.openSettings(true); };
-    $('pause-help').onclick = () => $('pause-controls').classList.toggle('hidden');
+    $('pause-help').onclick = () => app.tutorial?.open();
+    $('menu-howto').onclick = () => app.tutorial?.open();
     $('pause-leave').onclick = () => this.modal('Leave match?', '<p>You will leave the match. Your friends can keep playing.</p>', [['Leave', () => { this.closePause(); app.leaveMatch(); }, 'danger'], ['Stay', null, 'ghost']]);
     // results
     $('res-lobby').onclick = () => app.backToLobby();

@@ -720,7 +720,7 @@ export class World {
   _buildGolf(field) {
     const g = this.holeGroup;
     const b = field.bounds;
-    const res = this.quality === 'high' ? 2 : this.quality === 'medium' ? 2.6 : 3.4;
+    const res = this.quality === 'high' ? 2.3 : this.quality === 'medium' ? 2.8 : 3.4;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, map: GRASS_TEX });
     // One seamless grid: fine spacing over the playable area, geometrically growing cells out to the horizon.
     const axis = (a, b) => {
@@ -815,6 +815,7 @@ export class World {
   }
 
   _buildTrees(trees) {
+    const TREE_CHUNK = 90;
     TREE_DETAIL = this.quality === 'high' ? 1 : this.quality === 'medium' ? 0.6 : 0.42;
     const byType = {};
     for (const t of trees) (byType[t.type] ||= []).push(t);
@@ -835,24 +836,31 @@ export class World {
           sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');
         };
       }
-      const mesh = new THREE.InstancedMesh(treeGeometry(type), mat, list.length);
-      list.forEach((t, i) => {
+      // Split into map chunks: each chunk is culled on its own, so trees behind the camera (and outside the
+      // shadow area around the action) aren't drawn at all. One big batch drew every tree twice, every frame.
+      const geo = treeGeometry(type);
+      const mats = list.map((t) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.rot);
         s.setScalar(t.s);
         p.set(t.x, t.y - 0.15, t.z);
-        m4.compose(p, q, s);
-        mesh.setMatrixAt(i, m4);
-        const v = 0.85 + rnd() * 0.3;
-        col.setRGB(v, v * (0.95 + rnd() * 0.1), v);
-        mesh.setColorAt(i, col);
+        return new THREE.Matrix4().compose(p, q, s);
       });
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.instanceMatrix.needsUpdate = true;
-      this.holeGroup.add(mesh);
+      const cols = list.map(() => { const v = 0.85 + rnd() * 0.3; return new THREE.Color().setRGB(v, v * (0.95 + rnd() * 0.1), v); });
+      const chunks = new Map();
+      list.forEach((t, i) => { const key = `${Math.floor(t.x / TREE_CHUNK)},${Math.floor(t.z / TREE_CHUNK)}`; (chunks.get(key) || chunks.set(key, []).get(key)).push(i); });
+      for (const idx of chunks.values()) {
+        const mesh = new THREE.InstancedMesh(geo, mat, idx.length);
+        idx.forEach((i, j) => { mesh.setMatrixAt(j, mats[i]); mesh.setColorAt(j, cols[i]); });
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        this.holeGroup.add(mesh);
+      }
       if (type === 'lamp') {
         const head = new THREE.InstancedMesh(treeGeometry('lampHead'), new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4cf').multiplyScalar(3) }), list.length);
-        list.forEach((t, i) => { mesh.getMatrixAt(i, m4); head.setMatrixAt(i, m4); });
+        list.forEach((t, i) => head.setMatrixAt(i, mats[i]));
+        head.computeBoundingSphere();
         this.holeGroup.add(head);
         // a few real lights near the action + glow sprites everywhere
         const glowTex = radialTexture('#ffdf9a');
@@ -886,7 +894,7 @@ export class World {
     const b = field.bounds;
     const q = this.quality;
     // grass tufts
-    const tuftN = Math.round((q === 'high' ? 9000 : q === 'medium' ? 3000 : 0) * (field.style === 'desert' ? 0.25 : 1));
+    const tuftN = Math.round((q === 'high' ? 5500 : q === 'medium' ? 2200 : 0) * (field.style === 'desert' ? 0.25 : 1));
     if (tuftN) {
       const mat = addSway(new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, side: THREE.DoubleSide }), 0.25, 0.0);
       const swayCompile = mat.onBeforeCompile;
@@ -894,7 +902,7 @@ export class World {
         swayCompile(sh);
         sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
       };
-      const mesh = new THREE.InstancedMesh(grassTuftGeo(), mat, tuftN);
+      const tuftGeo = grassTuftGeo(), cells = new Map(); // (chunked like the trees so off-screen tufts get culled)
       const m4 = new THREE.Matrix4(), col = new THREE.Color(), base = C(field.style === 'desert' ? '#8a9a48' : field.course.colors.rough);
       let n = 0;
       for (let tries = 0; tries < tuftN * 4 && n < tuftN; tries++) {
@@ -907,13 +915,16 @@ export class World {
         const h = field.height(x, z);
         const sc = 0.8 + rnd() * 0.8;
         m4.makeRotationY(rnd() * 6.28).scale(new THREE.Vector3(sc, sc * (0.8 + rnd() * 0.6), sc)).setPosition(x, h - 0.02, z);
-        mesh.setMatrixAt(n, m4);
-        col.copy(base).multiplyScalar(0.95 + rnd() * 0.35);
-        mesh.setColorAt(n, col);
+        const key = `${Math.floor(x / 70)},${Math.floor(z / 70)}`;
+        (cells.get(key) || cells.set(key, []).get(key)).push([m4.clone(), col.copy(base).multiplyScalar(0.95 + rnd() * 0.35).clone()]);
         n++;
       }
-      mesh.count = n;
-      g.add(mesh);
+      for (const list of cells.values()) {
+        const mesh = new THREE.InstancedMesh(tuftGeo, mat, list.length);
+        list.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, c); });
+        mesh.computeBoundingSphere();
+        g.add(mesh);
+      }
     }
     // flowers
     const decor = field.course.decor;

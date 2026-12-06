@@ -260,3 +260,34 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--mustard); }
 .lobby .pslot { min-height: 100px; padding: 8px 6px; }
 .lobby .field-row { margin: 6px 0; }
 .lobby .lobby-chat { min-height: 90px; }
+
+/* ---------- how to play ---------- */
+#hud .hud-practice-hint:not(.hidden) { display: block; }
+.title-foot { display: none; }
+#tutorial { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(8, 12, 9, 0.78); }
+#tutorial.hidden { display: none; }
+.tut-card { display: grid; grid-template-columns: 260px 1fr; width: min(940px, 100%); max-height: calc(100vh - 48px); overflow: auto; background: var(--felt); border: 2px solid var(--ink); box-shadow: var(--shadow); outline: 1px solid rgba(241, 230, 204, 0.25); outline-offset: -8px; border-radius: 4px; }
+.tut-card.flip .tut-main > * { animation: tutIn 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.tut-card.flip .tut-main > :nth-child(2) { animation-delay: 0.03s; }
+.tut-card.flip .tut-main > :nth-child(3) { animation-delay: 0.06s; }
+.tut-card.flip .tut-main > :nth-child(4) { animation-delay: 0.09s; }
+@keyframes tutIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+.tut-side { background: var(--paper); color: var(--ink); border-right: 2px solid var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 26px 18px; }
+.tut-art svg { width: 210px; height: auto; display: block; }
+.tut-dots { display: flex; gap: 7px; }
+.tut-dots i { width: 22px; height: 5px; background: rgba(21, 19, 15, 0.2); }
+.tut-dots i.on { background: var(--brick); }
+.tut-main { padding: 28px 34px 26px; display: flex; flex-direction: column; }
+.tut-tag { font: 800 14px var(--cond); text-transform: uppercase; letter-spacing: 3px; color: var(--mustard); }
+.tut-title { font-size: 38px; color: var(--paper); margin: 4px 0 6px; }
+.tut-intro { color: var(--mut); font-size: 17px; font-weight: 500; margin: 0 0 16px; }
+.tut-rows { display: grid; grid-template-columns: max-content 1fr; border-top: 2px solid var(--line); }
+.tut-key, .tut-what { padding: 11px 0; border-bottom: 1px solid var(--line); }
+.tut-key { padding-right: 22px; font: 800 16px var(--cond); text-transform: uppercase; letter-spacing: 1px; color: var(--paper); white-space: nowrap; }
+.tut-key kbd { font-size: 15px; padding: 2px 8px; margin-right: 3px; box-shadow: 2px 2px 0 var(--ink); }
+.tut-what { font-size: 16px; font-weight: 500; color: var(--txt); line-height: 1.35; }
+.tut-what b { color: var(--mustard); font-weight: 700; }
+.tut-what kbd { font-size: 12px; }
+.tut-nav { display: flex; gap: 10px; align-items: center; margin-top: 22px; }
+.tut-nav span { flex: 1; }
+@media (max-width: 760px) { .tut-card { grid-template-columns: 1fr; } .tut-side { border-right: 0; border-bottom: 2px solid var(--ink); padding: 14px; } .tut-art svg { width: 150px; } .tut-key { white-space: normal; } }

@@ -37,7 +37,8 @@
         <button class="btn big shop-btn" data-goto="scr-shop"><em>03</em>Pro shop <span class="money-pill" id="menu-money">$0</span></button>
         <button class="btn big" data-goto="scr-custom"><em>04</em>Customize</button>
         <button class="btn big" data-goto="scr-club"><em>05</em>Achievements</button>
-        <button class="btn big" data-goto="scr-settings"><em>06</em>Settings</button>
+        <button class="btn big" id="menu-howto"><em>06</em>How to play</button>
+        <button class="btn big" data-goto="scr-settings"><em>07</em>Settings</button>
       </nav>
     </div>
     <div class="profile-chip" id="profile-chip" title="Customize your golfer">
@@ -45,7 +46,6 @@
       <div class="pc-info"><div id="pc-name">Golfer</div><div class="pc-bar"><div id="pc-xp"></div></div><small id="pc-xptext"></small></div>
     </div>
     <div class="server-status connecting" id="server-status">Connecting…</div>
-    <div class="title-foot">Hold <kbd>Space</kbd> or <kbd>Click</kbd> to swing • <kbd>A</kbd>/<kbd>D</kbd> to aim</div>
   </section>
 
   <!-- ===================== PLAY MODES ===================== -->
@@ -212,7 +212,7 @@
       <div class="menu-buttons">
         <button class="btn big primary" id="pause-resume">Resume</button>
         <button class="btn big" id="pause-score">Scorecard</button>
-        <button class="btn big" id="pause-help">Controls</button>
+        <button class="btn big" id="pause-help">How to play</button>
         <button class="btn big" id="pause-unstuck" title="Can't move or the game froze? This puts you back by your ball (or on the road) and reloads the match. Shortcut: U">Unstuck</button>
         <button class="btn big" id="pause-settings">Settings</button>
         <button class="btn big danger" id="pause-leave">Leave Match</button>
@@ -286,7 +286,7 @@
         <button id="hud-spin" class="spin">Spin: Normal</button>
         <button id="hud-read" class="spin read hidden">🔍 Read Green <b>G</b></button>
       </div>
-      <div class="hud-hint">Hold <kbd>Space</kbd>/<kbd>Click</kbd>, release to swing • <kbd>A</kbd>/<kbd>D</kbd> aim • <kbd>Q</kbd>/<kbd>E</kbd> club • <kbd>V</kbd> view • <kbd>G</kbd> read green • <kbd>W</kbd>/<kbd>S</kbd> spin • <kbd>B</kbd> beer • <kbd>H</kbd> beer bong • <kbd>X</kbd> gag • <kbd>P</kbd> Pedialyte • <kbd>U</kbd> unstuck • <kbd>K</kbd> bet • <kbd>J</kbd> dare • <kbd>Tab</kbd> scores <span id="hud-practice" class="hidden">• <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole</span></div>
+      <div class="hud-hint hud-practice-hint hidden" id="hud-practice">Practice: <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole • <kbd>T</kbd> teleport to ball</div>
     </div>
     <div class="hud-chat" id="hud-chat">
       <div class="chat-log" id="hud-chat-log"></div>
@@ -307,6 +307,19 @@
   <div id="hole-card"><div id="hole-card-num"></div><div id="hole-card-name"></div><div id="hole-card-info"></div></div>
   <div id="hole-summary" class="hidden"></div>
   <div id="scorecard" class="hidden"></div>
+
+  <div id="tutorial" class="hidden">
+    <div class="tut-card">
+      <div class="tut-side"><div class="tut-art"></div><div class="tut-dots"></div></div>
+      <div class="tut-main">
+        <div class="tut-tag"></div>
+        <h1 class="tut-title"></h1>
+        <p class="tut-intro"></p>
+        <div class="tut-rows"></div>
+        <div class="tut-nav"><button class="btn ghost" data-tut="skip">Skip</button><span></span><button class="btn" data-tut="prev">Back</button><button class="btn primary" data-tut="next">Next</button></div>
+      </div>
+    </div>
+  </div>
 
   <div id="modal" class="hidden"><div class="modal-box"><div class="modal-title"></div><div class="modal-body"></div><div class="modal-buttons"></div></div></div>
 

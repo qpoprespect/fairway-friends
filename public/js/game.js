@@ -918,7 +918,7 @@ export class Game {
     const off = ch.clubType === 'putter' ? 0.68 : ch.clubType === 'driver' ? 0.8 : 0.74;
     const x = ball.x - fx * off, z = ball.z - fz * off;
     ch.root.position.set(x, this.field.height(x, z), z);
-    ch.root.rotation.y = yaw - Math.PI / 2;
+    ch.root.rotation.y = yaw - Math.PI / 2; ch.root.rotation.z = 0;
   }
 
   _updateCharacters(dt) {
@@ -979,7 +979,7 @@ export class Game {
       }
       // face direction: character local +z is forward
       ch.root.position.set(x, f.height(x, z), z);
-      ch.root.rotation.y = face;
+      ch.root.rotation.y = face; ch.root.rotation.z = 0;
     });
   }
 
@@ -1101,6 +1101,9 @@ export class Game {
       const tt = performance.now() / 1000;
       cam.rotateZ((Math.sin(tt * 0.7) * 0.6 + Math.sin(tt * 1.9) * 0.4) * 0.035 * L);
       cam.rotateX(Math.sin(tt * 0.9 + 1) * 0.012 * L);
+      // walking drunk: the view tips with every lurch
+      const st = this.roam?.stum;
+      if (st && this.roam.meRoaming() && !this.roam.cartOf(this.myId)) cam.rotateZ(-st.lean * 0.07 * Math.min(1.5, L));
     }
     const fp = this.playback?.pos || (pid ? this._ballPhysPos(pid) : new THREE.Vector3(f.tee.x, f.tee.y, f.tee.z));
     this.world.setFocus(fp.x, fp.y, fp.z);
@@ -1181,7 +1184,6 @@ export class Game {
     const hud = $('hud');
     if (hud.classList.contains('aiming') !== !!atBall) {
       hud.classList.toggle('aiming', !!atBall);
-      if (atBall && !this._hintShown) { this._hintShown = true; hud.classList.add('first-turn'); setTimeout(() => hud.classList.remove('first-turn'), 9000); }
     }
     this._updateHudFrame();
     this._updateBeerHud();

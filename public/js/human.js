@@ -418,7 +418,7 @@ function handPrims() {
 }
 
 // ------------------------------------------------------------------ builders
-const RES = { high: { body: 0.016, head: 0.0068, hand: 0.0075 }, medium: { body: 0.02, head: 0.0085, hand: 0.0095 }, low: { body: 0.027, head: 0.011, hand: 0.012 } };
+const RES = { high: { body: 0.018, head: 0.0082, hand: 0.009 }, medium: { body: 0.023, head: 0.0105, hand: 0.011 }, low: { body: 0.03, head: 0.014, hand: 0.014 } };
 const cache = new Map();
 const ss = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 

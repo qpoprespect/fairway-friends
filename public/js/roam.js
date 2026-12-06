@@ -479,7 +479,7 @@ export class Roam {
     } else if (t < END) { const k = (t - OUT - SLAP - 0.9) / BACK; p = { x: stand.x + (seat.x - stand.x) * k, z: stand.z + (seat.z - stand.z) * k }; yaw = Math.atan2(seat.x - stand.x, seat.z - stand.z); ch.setState('walk'); }
     else { gl.slap = null; ch.driving = true; ch.setState('sit'); return false; }
     ch.root.position.set(p.x, f.height(p.x, p.z), p.z);
-    ch.root.rotation.y = yaw;
+    ch.root.rotation.y = yaw; ch.root.rotation.z = 0;
     ch.update(dt);
     return true;
   }
@@ -731,8 +731,11 @@ export class Roam {
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
         const v = (fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0) * (boost > 1 ? 1.4 : 1) * (g.beer?.hungover() ? 0.7 : 1); // hungover: slow legs
         me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
-        const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
-        const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
+        const stagger = (Math.sin(tt * 2.1) * 0.9 + Math.sin(tt * 3.7 + 2) * 0.5) * L * (v !== 0 ? 1 : 0);
+        // drunk stumbling: every so often you lurch to one side (and a bit forward), more often and harder the drunker you are
+        const st = this._stumble(now, dt, L, me);
+        me.yaw += st.yawK * dt;
+        const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger + st.vx, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger + st.vz;
         const wd = this._wade(me.x, me.z);
         const nx = me.x + dx * wd * dt, nz = me.z + dz * wd * dt;
         const stuckHere = !this._walkable(me.x, me.z) || this._inCart(me.x, me.z); // (a bad spot: any step out is fine)
@@ -904,7 +907,7 @@ export class Roam {
     if (c && !this.isKnocked(pid)) {
       const y = this._pathY(c.rx, c.rz);
       ch.root.position.set(p.rx, y + SEAT_Y + 0.05 - 0.97, p.rz);
-      ch.root.rotation.y = c.ryaw;
+      ch.root.rotation.y = c.ryaw; ch.root.rotation.z = 0;
       ch.driving = c.driver === pid;
       if (!special || ch.state === 'dead') ch.setState('sit');
       return true;
@@ -912,9 +915,34 @@ export class Roam {
     ch.driving = false;
     ch.root.position.set(p.rx, this._pathY(p.rx, p.rz) - (f.surface(p.rx, p.rz) === 'water' && !this.onBridge(p.rx, p.rz) ? 0.75 : 0), p.rz);
     ch.root.rotation.y = p.ryaw;
+    // lean into a drunk lurch (mine only; everyone else just sees where you end up)
+    ch.root.rotation.z = pid === this.myId && this.stum && !special ? this.stum.lean * 0.22 * Math.min(1.4, this.game.sway()) : 0;
     if (!special) ch.setState(p.rsp > 0.6 ? 'walk' : 'idle');
     if (ch.state === 'walk') ch.walkRate = Math.min(1.6, 0.55 + p.rsp / 6);
     return true;
+  }
+
+  /** Drunk lurches while walking. Returns the current lurch (velocity, yaw kick, lean -1..1). */
+  _stumble(now, dt, L, me) {
+    const st = this.stum || (this.stum = { vx: 0, vz: 0, yawK: 0, lean: 0, next: now + 2500 });
+    if (L > 0.2 && now > st.next) {
+      const moving = me.sp > 0.5;
+      if (moving || L > 0.9) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const mag = (moving ? 1.5 : 0.9) * Math.min(1.8, L) * (0.7 + Math.random() * 0.6);
+        st.vx += Math.cos(me.yaw) * side * mag + Math.sin(me.yaw) * mag * 0.45;
+        st.vz += -Math.sin(me.yaw) * side * mag + Math.cos(me.yaw) * mag * 0.45;
+        st.yawK = -side * (0.6 + Math.random() * 0.8) * Math.min(1.5, L);
+        st.lean = side;
+      }
+      const L1 = Math.min(1, L / 1.4);
+      st.next = now + (2800 - 1900 * L1) * (0.6 + Math.random() * 0.8);
+    }
+    st.vx *= Math.exp(-dt * 2.6); st.vz *= Math.exp(-dt * 2.6);
+    st.yawK *= Math.exp(-dt * 3.5);
+    st.lean *= Math.exp(-dt * 2.2);
+    if (L <= 0.2) { st.vx = st.vz = st.yawK = 0; }
+    return st;
   }
 
   // ---------------------------------------------------------------- camera

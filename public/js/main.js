@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { World } from './world.js';
 import { Game } from './game.js';
 import { UI } from './ui.js';
+import { Tutorial } from './tutorial.js';
 import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
@@ -37,6 +38,7 @@ class App {
     this.world = new World(this.settings.quality);
     this.applyQuality(true);
     this.ui = new UI(this);
+    this.tutorial = new Tutorial(this);
     this.online = new NetClient();
     this.net = null;
     this.game = null;
@@ -73,7 +75,7 @@ class App {
   applyQuality(initial) {
     const q = this.settings.quality;
     setCharacterQuality(q);
-    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1);
+    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1);
     this._basePR = pr;
     this._prScale = 1;
     this._applyPR();
