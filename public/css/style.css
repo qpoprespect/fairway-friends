@@ -612,3 +612,10 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .cf-res.bad { color: #ff5a5a; animation: cfpop 0.35s ease-out; }
 .cf-res.meh { color: #ffd23f; animation: cfpop 0.35s ease-out; }
 @keyframes cfpop { from { transform: scale(1.6); opacity: 0; } }
+
+/* 🤖 bots in the lobby */
+.pslot { position: relative; }
+.pslot.addbot { cursor: pointer; border-style: dashed; opacity: 0.85; }
+.pslot.addbot:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+.pkick { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 12px; cursor: pointer; padding: 0; }
+.pkick:hover { background: #e94b4b; }

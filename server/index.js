@@ -65,14 +65,14 @@ function leaveRoom(pid) {
   c.roomCode = null;
   if (!room) return;
   room.removePlayer(pid);
-  if (room.players.size === 0) { room.destroy(); rooms.delete(room.code); }
+  if (room.humanCount === 0) { room.destroy(); rooms.delete(room.code); } // (bots don't keep a room alive)
 }
 
 function joinRoom(pid, room) {
   const c = clients.get(pid);
   if (c.roomCode) leaveRoom(pid);
   const err = room.addPlayer(pid, c.name, c.cosmetics);
-  if (err) { send(pid, { t: 'error', message: err }); if (room.players.size === 0) { room.destroy(); rooms.delete(room.code); } return false; }
+  if (err) { send(pid, { t: 'error', message: err }); if (room.humanCount === 0) { room.destroy(); rooms.delete(room.code); } return false; }
   c.roomCode = room.code;
   return true;
 }

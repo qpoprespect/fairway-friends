@@ -92,7 +92,7 @@ export class UI {
     // play modes
     $('mode-beer').onclick = () => this.modal('🍺 Fun Golf', '<p>Every player drinks a beer after each hole. The more you drink, the more your golfer sways and the harder it is to hold your aim and power steady. Lowest score still wins!</p>', [
       ['Host for Friends', () => app.createLobby({ mode: 'friends', courseId: 'country', holes: 'front', beer: true }), 'primary'],
-      ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. Press B to slam a beer any time after tee-off.', mini: false, cta: 'Start', onPick: (courseId, holes) => app.startLocal({ mode: 'friends', courseId, holes, beer: true }) })],
+      ['Play Solo', () => this.pickCourse({ title: 'Fun Golf', subtitle: 'Pick a course. Press B to slam a beer any time after tee-off.', mini: false, cta: 'Start', bots: true, onPick: (courseId, holes, _h, bots) => app.startLocal({ mode: 'friends', courseId, holes, beer: true, bots }) })],
       ['Cancel', null, 'ghost'],
     ]);
     $('mode-race').onclick = () => this.modal('🚗 Driving', '<p>No golf, just the race home. Everyone starts drunk, the roads are dark and full of traffic. First one home wins — crash and you die.</p>', [
@@ -265,7 +265,7 @@ export class UI {
   }
 
   // ---------------------------------------------------------------- course picker
-  pickCourse({ title, subtitle = '', startHole = false, mini = true, cta = 'Play', onPick, holesValue = 'front' }) {
+  pickCourse({ title, subtitle = '', startHole = false, mini = true, cta = 'Play', onPick, holesValue = 'front', bots = false }) {
     $('courses-title').textContent = title;
     $('courses-sub').textContent = subtitle;
     const grid = $('course-grid');
@@ -281,6 +281,7 @@ export class UI {
     holesSel.value = holesValue;
     const shWrap = $('courses-starthole-wrap');
     shWrap.classList.toggle('hidden', !startHole);
+    $('courses-bots-wrap').classList.toggle('hidden', !bots);
     const fillHoles = () => {
       const c = COURSE_MAP[selected];
       $('courses-starthole').innerHTML = c.holes.map((h, i) => `<option value="${i}">Hole ${i + 1} – ${escapeHtml(h.name)} (Par ${h.par})</option>`).join('');
@@ -297,7 +298,7 @@ export class UI {
     $('courses-go').textContent = cta;
     $('courses-go').onclick = () => {
       this._lastCourse = selected;
-      onPick(selected, holesSel.value, startHole ? +$('courses-starthole').value : undefined);
+      onPick(selected, holesSel.value, startHole ? +$('courses-starthole').value : undefined, bots ? +$('courses-bots').value : 0);
     };
     this.show('scr-courses');
   }
@@ -319,10 +320,16 @@ export class UI {
         slots.push(`<div class="pslot filled ${p.id === app.net.playerId ? 'me' : ''}" style="--pc:${PLAYER_COLORS[i % 8]}">
           <div class="pavatar" style="background:${p.cosmetics?.shirt || '#3a7bff'}">${avatarEmoji(p.cosmetics?.character)}</div>
           <div class="pname"><span class="rank-badge">${badgeOf(p.cosmetics)}</span>${escapeHtml(p.name)}${p.id === room.hostId ? ' <span class="crown" title="Host">👑</span>' : ''}</div>
-          <div class="pmeta">${char}${p.id === app.net.playerId ? ' • You' : ''}${p.connected ? '' : ' • reconnecting'}</div></div>`);
-      } else slots.push(`<div class="pslot empty"><div class="pavatar">+</div><div class="pname">Waiting…</div></div>`);
+          <div class="pmeta">${p.bot ? '🤖 Bot' : char}${p.id === app.net.playerId ? ' • You' : ''}${p.connected ? '' : ' • reconnecting'}</div>${p.bot && host ? `<button class="pkick" data-kick="${escapeHtml(p.id)}" title="Remove bot">✕</button>` : ''}</div>`);
+      } else if (host && !room.isPublic && room.settings.mode !== 'race' && i === room.players.length) slots.push(`<div class="pslot empty addbot" data-addbot="1" title="Add a computer player"><div class="pavatar">🤖</div><div class="pname">Add bot</div><div class="pmeta">click to add</div></div>`);
+      else slots.push(`<div class="pslot empty"><div class="pavatar">+</div><div class="pname">Waiting…</div></div>`);
     }
     $('lobby-players').innerHTML = slots.join('');
+    $('lobby-players').onclick = (e) => {
+      const k = e.target.closest('[data-kick]'), a = e.target.closest('[data-addbot]');
+      if (k) app.net.send({ t: 'kickBot', id: k.dataset.kick });
+      else if (a) app.net.send({ t: 'addBot' });
+    };
     $('lobby-count').textContent = `${room.players.length}/${room.maxPlayers} players`;
     const s = room.settings;
     const c = COURSE_MAP[s.courseId];

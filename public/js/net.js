@@ -121,6 +121,7 @@ export class LocalClient extends Emitter {
       case 'create':
         this.room.settings = { ...this.room.settings, ...msg.settings };
         this.room.addPlayer(this.playerId, this.profile.name, this.profile.cosmetics);
+        for (let i = 0; i < Math.min(3, +msg.settings?.bots || 0); i++) this.room.addBot(this.playerId); // 🤖 solo with bots
         break;
       case 'leave':
         this.room.destroy();

@@ -1,6 +1,7 @@
 // Authoritative room logic: lobby, match flow, turn order, stroke counting and scoring.
 // Runs on the Node server for online play, and inside the browser for offline modes (same code).
 import { COURSE_MAP, buildSchedule, maxStrokesFor, GOLF_COURSE_IDS } from './courses.js';
+import { installBots } from './bots.js';
 
 export const MAX_PLAYERS = 8;
 const HOLE_INTRO_MS = 3200;
@@ -47,7 +48,7 @@ export class Room {
   constructor({ code, isPublic = false, send, now = () => Date.now(), settings = {} }) {
     this.code = code;
     this.isPublic = isPublic;
-    this.send = send;
+    this.send = (pid, msg) => { if (!this.players.get(pid)?.bot) send(pid, msg); }; // (bots have no screen)
     this.now = now;
     this.players = new Map(); // id -> {id,name,cosmetics,connected,joinedAt}
     this.hostId = null;
@@ -73,7 +74,9 @@ export class Room {
     for (const p of this.players.values()) if (p.connected && p.id !== exceptId) this.send(p.id, msg);
   }
 
-  get connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected) n++; return n; }
+  get connectedCount() { let n = 0; for (const p of this.players.values()) if (p.connected && !p.bot) n++; return n; } // (real people)
+  get humanCount() { let n = 0; for (const p of this.players.values()) if (!p.bot) n++; return n; }
+  _nextJoin() { return idCounter++; }
 
   lobbySnapshot() {
     return {
@@ -84,7 +87,7 @@ export class Room {
       settings: this.settings,
       autoStartAt: this.autoStartAt,
       maxPlayers: MAX_PLAYERS,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected, bot: !!p.bot })),
     };
   }
 
@@ -107,7 +110,7 @@ export class Room {
     if (!p) return;
     this.players.delete(id);
     if (this.hostId === id) {
-      const next = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      const next = [...this.players.values()].filter((q) => q.connected && !q.bot).sort((a, b) => a.joinedAt - b.joinedAt)[0];
       this.hostId = next ? next.id : null;
     }
     if (this.match) {
@@ -134,9 +137,9 @@ export class Room {
     // (in the lobby a dropped player keeps their spot, shown as 'reconnecting', until the server gives up on them,
     // so a page refresh puts you straight back in)
     // the host left while everyone was away: whoever comes back first runs the lobby
-    if (connected && !this.players.get(this.hostId)?.connected) this.hostId = id;
+    if (connected && !this.players.get(this.hostId)?.connected && !this.players.get(id)?.bot) this.hostId = id;
     if (!connected && this.hostId === id) {
-      const next = [...this.players.values()].filter((q) => q.connected).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      const next = [...this.players.values()].filter((q) => q.connected && !q.bot).sort((a, b) => a.joinedAt - b.joinedAt)[0];
       if (next) this.hostId = next.id;
     }
     if (this.state === 'lobby') this._updateAutoStart();
@@ -177,6 +180,7 @@ export class Room {
       case 'settings':
         if (id !== this.hostId || this.state !== 'lobby') return;
         this.settings = cleanSettings({ ...this.settings, ...msg.settings });
+        if (this.settings.mode === 'race') for (const q of [...this.players.values()]) if (q.bot) this.players.delete(q.id); // (bots can't drive)
         this.sendLobby();
         break;
       case 'profile':
@@ -185,6 +189,8 @@ export class Room {
         this.sendLobby();
         if (this.match) this._sendMatch({ type: 'profile' });
         break;
+      case 'addBot': { const err = this.addBot(id); if (err) this.send(id, { t: 'error', message: err }); break; }
+      case 'kickBot': this.removeBot(id, String(msg.id || '')); break;
       case 'start':
         if (id !== this.hostId || this.state !== 'lobby') return;
         this.startMatch();
@@ -498,6 +504,7 @@ export class Room {
     const shotId = m.shotId;
     if (clock) this._timeout(() => this._onTimeout(next, shotId), clock * 1000 + 500);
     this._sendMatch({ type: 'turn', playerId: next });
+    if (this._isBot(next)) this._botTurn(next);
   }
 
   _onTimeout(pid, shotId) {
@@ -563,6 +570,7 @@ export class Room {
       }
       const rel = b.strokes - m.par;
       this._sendMatch({ type: 'shotResult', playerId: id, penalty, holed: b.holed, strokes: b.strokes, rel, pickedUp: b.done && !b.holed });
+      if (this._isBot(id) && !penalty) this._botWalk(id);
       this._timeout(() => this._nextTurn(), AFTER_SHOT_MS + (b.holed ? 2200 : 0));
     }, duration * 1000 + 700);
   }
@@ -620,6 +628,7 @@ export class Room {
     dare.timer = setTimeout(() => { if (!this.destroyed && this.match === m && this.state === 'playing' && m.dares?.[to] === dare && !dare.accepted) this._chicken(to, 'chickened out (no answer)'); }, DARE_MS);
     this.broadcast({ t: 'chat', system: true, text: `😈 ${this._nm(id)} dared ${this._nm(to)}: ${d.label} ($${d.amt})` });
     this.broadcast({ t: 'dare', ev: 'new', ...this._dareOut(dare) });
+    if (this._isBot(to)) this._botDare(to);
   }
 
   _dareOut(d) { return { id: d.id, from: d.from, to: d.to, kind: d.kind, amt: d.amt, accepted: d.accepted, left: Math.max(0, d.expiresAt - this.now()) }; }
@@ -753,6 +762,7 @@ export class Room {
     const at = this.now() + PARTY_INTRO_MS;
     m.party = { game: PARTY_GAMES[m.partyN % PARTY_GAMES.length], at, ends: at + PARTY_PLAY_MS, players, scores: {}, result: null, seed: (Math.random() * 1e9) >>> 0 };
     this._sendMatch({ type: 'partyStart' });
+    this._botParty();
     this._timeout(() => this._endParty(), PARTY_INTRO_MS + PARTY_PLAY_MS + 2500); // (late scores get a moment)
     return true;
   }
@@ -784,7 +794,7 @@ export class Room {
   /** After the round: everyone drives (drunk) home — first one home wins, crash and you're dead. */
   _startRace() {
     const m = this.match;
-    const racers = m.order.filter((pid) => this.players.get(pid)?.connected && !m.dead?.[pid]);
+    const racers = m.order.filter((pid) => this.players.get(pid)?.connected && !m.dead?.[pid] && !this._isBot(pid)); // (bots get a ride home)
     if (!m.roam || m.mode === 'practice' || this.settings.raceHome === false || !racers.length) { this._endMatch(); return; }
     this._clearTimers();
     this.state = 'race';
@@ -928,7 +938,7 @@ export class Room {
       betsOpen: !!m.betsOpen,
       betResults: m.betResults || {},
       id: m.id,
-      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
+      players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected, bot: !!p.bot })),
     };
   }
 
@@ -981,3 +991,5 @@ export function makeCode(len = 5) {
   for (let i = 0; i < len; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
   return s;
 }
+
+installBots(Room);

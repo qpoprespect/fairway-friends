@@ -38,6 +38,8 @@ To use a different port, set the `PORT` variable, for example `PORT=8080 npm sta
 
 One person runs the server. Everyone else just opens a URL in their browser; nobody else needs to install anything.
 
+**🤖 Bots:** short on friends? The host can click the **🤖 Add bot** slot in the lobby to add computer golfers (✕ removes one), and **Play Solo** lets you pick 0–3 bots to play against. Bots line up and hit their own shots (better or worse depending on the bot, and sloppier the more beers they've had), walk to their ball, crack beers, play the drinking games and answer dares. They skip the drive home, and beating them doesn't count for the season board.
+
 ### Same Wi-Fi / LAN
 Friends open the **Network** URL the server printed, for example `http://192.168.1.23:3000`. If they can't connect, allow Node through your firewall.
 
@@ -123,6 +125,7 @@ shared/             Code used by both the server and the browser
   physics.js        Deterministic ball simulation (240 Hz) for every club and surface
   field.js          Analytic hole terrain: heights, surfaces, ponds, trees, mini golf walls and obstacles
   courses.js        Course and hole definitions
+  bots.js           Bots: computer golfers that pick and hit shots, walk to their ball, drink, play the party games
 public/js/          Browser client (three.js)
   game.js           In-match controller: input, camera, shot playback, HUD
   roam.js           Walking between shots, golf carts, the beer cart girl

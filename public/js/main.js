@@ -278,7 +278,7 @@ class App {
 
   /** Achievements, ranks and counters that are settled at the end of a match. */
   _matchAchievements(me, standings, snap) {
-    const p = this.profile, race = snap.mode === 'race', vsFriends = standings.length > 1;
+    const p = this.profile, race = snap.mode === 'race', vsFriends = standings.filter((r) => !r.cosmetics?.bot).length > 1; // (beating bots doesn't count)
     const won = vsFriends && me.rank === 1 && !me.died && !(race && me.time == null);
     if (won) { progress.unlock('first-win'); if (p.cosmetics.weight === 'light') progress.unlock('cheap-date'); }
     // season leaderboard: only games against friends count
