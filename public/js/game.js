@@ -1088,6 +1088,7 @@ export class Game {
     if (this.race) {
       this.race.update(dt);
       this.particles.update(dt);
+      this._raceDrunkFx();
       return this.net.serverNow() / 1000;
     }
     const mine = this.isMyTurn();
@@ -1374,6 +1375,17 @@ export class Game {
     if (!s) return 0;
     // only the beers you actually slam count (no automatic beer between holes any more)
     return Math.min(1, this.beer ? this.beer.level(pid) : 0);
+  }
+
+  /** Driving home drunk: always some tunnel vision and muffled hearing, more the drunker you are. */
+  _raceDrunkFx() {
+    const lv = this.race.level ? this.race.level() : 0.5;
+    const w = Math.round(Math.max(this.beer?.wasted() || 0, Math.min(0.9, 0.5 + 0.5 * lv)) * 50) / 50;
+    if (w === this._raceW) return;
+    this._raceW = w; this._wasted = null; // (the golf hud re-applies its own look if play goes back to golf)
+    $('wasted-fx').style.opacity = String(w);
+    this.app.renderer.domElement.style.filter = `blur(${(w * 1.1).toFixed(2)}px) saturate(${(1 - w * 0.35).toFixed(2)})`; // (light blur: you still have to see the road)
+    this.app.audio.setMuffle(w);
   }
 
   _updateBeerHud() {
