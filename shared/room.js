@@ -10,8 +10,8 @@ const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
 const RACE_COUNTDOWN_MS = 5500;
 // drinking games between holes (lobby option): a party table on the green once everyone has putted out
-export const PARTY_GAMES = ['chug', 'flip', 'pong'];
-const PARTY_INTRO_MS = 4500, PARTY_PLAY_MS = 15000, PARTY_RESULT_MS = 6000;
+export const PARTY_GAMES = ['chug']; // (flip cup and beer pong retired: chug race only)
+const PARTY_INTRO_MS = 4500, PARTY_PLAY_MS = 22000, PARTY_RESULT_MS = 6000;
 const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long

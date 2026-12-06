@@ -15,7 +15,6 @@ import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
 import { ensureProgress, progress, rankForLevel } from './progress.js';
-import { Highlights, playReel } from './highlights.js';
 import { ensureSeason, seasonAdd, rememberPlayers } from './season.js';
 import { loadProfile, loadSettings, saveSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
@@ -44,7 +43,6 @@ class App {
     this.game = null;
     this.lobby = null;
     this.clock = new THREE.Clock();
-    this.highlights = new Highlights(); // best moments of the current match (results screen reel)
     this.menuT = 0;
     this._fps = { n: 0, t: 0 };
     this._perf = { n: 0, t: 0 };
@@ -75,7 +73,7 @@ class App {
   applyQuality(initial) {
     const q = this.settings.quality;
     setCharacterQuality(q);
-    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 1.5 : q === 'medium' ? 1.25 : 1);
+    const pr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.25 : 1);
     this._basePR = pr;
     this._prScale = 1;
     this._applyPR();
@@ -234,7 +232,6 @@ class App {
     this.audio.stopMusic();
     this.previewVictory(false);
     this._clearMenuActors();
-    this.highlights.reset();
     rememberPlayers(firstMsg?.match?.players, this.profile.name);
     this.game = new Game(this, net);
     this.game.queue.push(firstMsg);
@@ -272,7 +269,6 @@ class App {
     this.mode = 'results';
     this._buildPodium(standings, snap, myId);
     this.ui.showResults(standings, snap, myId, award, net === this.online);
-    playReel($('res-highlights'), this.highlights.reel());
     this.audio.victory();
     if (award?.levelUp) setTimeout(() => { this.audio.levelUp(); this.ui.toast(`Level up! You are now level ${award.newLevel}`, 'ok'); }, 1500);
     setTimeout(() => this.audio.playMusic('results'), 2600);
@@ -526,7 +522,7 @@ class App {
     // (the drawing can only be read right after it's made)
     if (this.game) {
       const cv = this.renderer.domElement;
-      try { this.highlights.afterRender(cv); this.game.goggles?.(cv); } catch (e) { this._frameError(e); }
+      try { this.game.goggles?.(cv); } catch (e) { this._frameError(e); }
     }
 
     if (this.settings.showFps) {

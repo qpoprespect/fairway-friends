@@ -48,7 +48,7 @@ const PAGES = [
     intro: 'Beers make you hit further, but your aim drifts, the screen sways and you stumble when you walk.',
     rows: [
       [k('B'), 'Shotgun a beer. You carry 10 — the cart girl has more.'],
-      [k('X'), 'At your ball: throw it all up for one perfectly steady shot.'],
+      [k('X'), 'At your ball: throw up 5 beers for one perfectly steady shot.'],
       [k('H') + ' ' + k('Z') + ' ' + k('P'), 'Beer bong, Pillow Pouch (steady hands), Pedialyte (cures a hangover). Buy them in the Pro Shop.'],
       ['Too many', 'Past 20 you start seeing double. Past 50 it\'s a coin flip — black out, or die and sit the round out.'],
     ],

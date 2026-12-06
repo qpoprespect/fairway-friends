@@ -1103,7 +1103,7 @@ export class Game {
       cam.rotateX(Math.sin(tt * 0.9 + 1) * 0.012 * L);
       // walking drunk: the view tips with every lurch
       const st = this.roam?.stum;
-      if (st && this.roam.meRoaming() && !this.roam.cartOf(this.myId)) cam.rotateZ(-st.lean * 0.07 * Math.min(1.5, L));
+      if (st && this.roam.meRoaming() && !this.roam.cartOf(this.myId)) cam.rotateZ(-st.lean * 0.035 * Math.min(1.5, L));
     }
     const fp = this.playback?.pos || (pid ? this._ballPhysPos(pid) : new THREE.Vector3(f.tee.x, f.tee.y, f.tee.z));
     this.world.setFocus(fp.x, fp.y, fp.z);
@@ -1187,6 +1187,7 @@ export class Game {
     }
     this._updateHudFrame();
     this._updateBeerHud();
+    this.beer?.gagPrompt?.();
     if (!this._mmT || now - this._mmT > 70) { this._mmT = now; this._drawMinimap(); }
     const obsTime = this.playback && this.playback.shot.t0 ? this.playback.shot.t0 + (this.playback.t - (this.playback.shot.windup || WINDUP)) : this.net.serverNow() / 1000;
     return obsTime;

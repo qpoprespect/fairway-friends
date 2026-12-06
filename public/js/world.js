@@ -720,7 +720,7 @@ export class World {
   _buildGolf(field) {
     const g = this.holeGroup;
     const b = field.bounds;
-    const res = this.quality === 'high' ? 2.3 : this.quality === 'medium' ? 2.8 : 3.4;
+    const res = this.quality === 'high' ? 2 : this.quality === 'medium' ? 2.6 : 3.4;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, map: GRASS_TEX });
     // One seamless grid: fine spacing over the playable area, geometrically growing cells out to the horizon.
     const axis = (a, b) => {
@@ -894,7 +894,7 @@ export class World {
     const b = field.bounds;
     const q = this.quality;
     // grass tufts
-    const tuftN = Math.round((q === 'high' ? 5500 : q === 'medium' ? 2200 : 0) * (field.style === 'desert' ? 0.25 : 1));
+    const tuftN = Math.round((q === 'high' ? 9000 : q === 'medium' ? 3000 : 0) * (field.style === 'desert' ? 0.25 : 1));
     if (tuftN) {
       const mat = addSway(new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, side: THREE.DoubleSide }), 0.25, 0.0);
       const swayCompile = mat.onBeforeCompile;

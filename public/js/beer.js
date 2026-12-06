@@ -10,6 +10,7 @@ import { progress } from './progress.js';
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
+const GAG_COST = 5; // beers you lose when you gag it up for a steady shot
 const BLACKOUT_AT = 50; // the 51st beer is the coin flip
 const WASTED_AT = 20; // after this many a little tunnel vision starts...
 const BAD_AT = 40; // ...and from here it gets BAD, worse with every beer till the blackout
@@ -134,7 +135,7 @@ export class Beer {
     this.game.particles.emit(p, n, { speed, up: 1.2, colors: ['#ffffff', '#fff3c8', '#f2c14e', '#e8a33a'], life: 0.8, gravity: 7, drag: 1.2, spread: 0.4 });
   }
 
-  /** X at your ball (your turn): gag it all up. The next shot has zero sway, then you're back to your usual drunk. */
+  /** X at your ball (your turn): gag it up. You lose 5 beers' worth of drunk, and the next shot has zero sway. */
   gag() {
     const g = this.game, ch = g.chars.get(this.myId);
     if (!ch || this.dead || g.finished) return;
@@ -147,8 +148,13 @@ export class Beer {
     g.net.send({ t: 'act', act: 'puke' });
     this.gagUntil = performance.now() + 3900;
     this.steady = true;
+    // the price: 5 beers come back up (less drunk, less Liquid Courage)
+    const w = this._weight().drunk;
+    const lost = Math.min(GAG_COST, Math.ceil(this.units / w - 1e-9));
+    this.units = Math.max(0, this.units - GAG_COST * w);
+    this.personal[this.myId] = Math.max(0, (this.personal[this.myId] || 0) - PER_BEER * this.fx().drowsy * w * GAG_COST);
     progress.unlock('gag');
-    g.flash('🤮 Got it all out — steady hands for this shot', 'good');
+    g.flash(`🤮 Threw up ${lost} beer${lost === 1 ? '' : 's'} — steady hands for this shot`, 'good');
     this.hud();
   }
   gagging() { return performance.now() < (this.gagUntil || 0) || (!!this.gagUntil && this.game.chars.get(this.myId)?.state === 'puke'); }
@@ -417,11 +423,30 @@ export class Beer {
     const t = $('hud-puke');
     if (t) {
       const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
-      const gt = !show || this.dead ? '' : this.steady ? '🤮 Steady — swing now!' : this.game.isMyTurn() && drunk && !this.fx().noPuke ? '🤢 X / tap: gag it up for a steady shot' : '';
+      const gt = !show || this.dead ? '' : '';
       if (t.textContent !== gt) t.textContent = gt;
       t.classList.toggle('hidden', !gt);
       if (!t._gagBound) { t._gagBound = true; t.style.cursor = 'pointer'; t.style.pointerEvents = 'auto'; t.addEventListener('click', () => this.game.beer?.gag()); }
     }
+  }
+
+  /** At your ball for any shot but the tee shot, while you've been drinking: a reminder of what X does. */
+  gagPrompt() {
+    const g = this.game;
+    let el = $('hud-gag');
+    if (!el) {
+      const host = $('hud-shot');
+      if (!host) return;
+      el = document.createElement('button');
+      el.id = 'hud-gag'; el.className = 'hud-gag hidden';
+      el.addEventListener('click', () => this.gag());
+      host.insertBefore(el, host.firstChild);
+    }
+    const sb = g.snap?.balls?.[this.myId];
+    const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
+    const can = !!(g.snap && g.snap.state === 'playing' && g.isMyTurn() && !this.dead && !this.died && sb && sb.strokes > 0 && !this.fx().noPuke && (drunk || this.steady) && !g._swinging());
+    const html = !can ? '' : this.steady ? '<kbd>✓</kbd><span><b>Steady</b> — no sway this shot. Swing!</span>' : this.gagging() ? '<span>🤮 Bringing it up…</span>' : '<kbd>X</kbd><span><b>Gag</b> — throw up 5 beers, next shot has zero sway</span>';
+    if (html !== this._gagHtml) { this._gagHtml = html; el.innerHTML = html; el.classList.toggle('hidden', !html); el.classList.toggle('on', !!this.steady); }
   }
 
   // ---------------------------------------------------------------- the cart girl

@@ -731,7 +731,7 @@ export class Roam {
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
         const v = (fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0) * (boost > 1 ? 1.4 : 1) * (g.beer?.hungover() ? 0.7 : 1); // hungover: slow legs
         me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
-        const stagger = (Math.sin(tt * 2.1) * 0.9 + Math.sin(tt * 3.7 + 2) * 0.5) * L * (v !== 0 ? 1 : 0);
+        const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
         // drunk stumbling: every so often you lurch to one side (and a bit forward), more often and harder the drunker you are
         const st = this._stumble(now, dt, L, me);
         me.yaw += st.yawK * dt;
@@ -915,8 +915,8 @@ export class Roam {
     ch.driving = false;
     ch.root.position.set(p.rx, this._pathY(p.rx, p.rz) - (f.surface(p.rx, p.rz) === 'water' && !this.onBridge(p.rx, p.rz) ? 0.75 : 0), p.rz);
     ch.root.rotation.y = p.ryaw;
-    // lean into a drunk lurch (mine only; everyone else just sees where you end up)
-    ch.root.rotation.z = pid === this.myId && this.stum && !special ? this.stum.lean * 0.22 * Math.min(1.4, this.game.sway()) : 0;
+    // stagger into a drunk lurch (mine; everyone else just sees where you end up)
+    ch.stumble = pid === this.myId && this.stum && !special ? this.stum.lean * Math.min(1, this.game.sway()) : 0;
     if (!special) ch.setState(p.rsp > 0.6 ? 'walk' : 'idle');
     if (ch.state === 'walk') ch.walkRate = Math.min(1.6, 0.55 + p.rsp / 6);
     return true;
@@ -924,24 +924,28 @@ export class Roam {
 
   /** Drunk lurches while walking. Returns the current lurch (velocity, yaw kick, lean -1..1). */
   _stumble(now, dt, L, me) {
-    const st = this.stum || (this.stum = { vx: 0, vz: 0, yawK: 0, lean: 0, next: now + 2500 });
+    // everything eases in and out (a lurch that started at full strength in one frame jolted the camera)
+    const st = this.stum || (this.stum = { vx: 0, vz: 0, tvx: 0, tvz: 0, yawK: 0, tyaw: 0, lean: 0, tlean: 0, next: now + 2500 });
     if (L > 0.2 && now > st.next) {
       const moving = me.sp > 0.5;
       if (moving || L > 0.9) {
         const side = Math.random() < 0.5 ? -1 : 1;
-        const mag = (moving ? 1.5 : 0.9) * Math.min(1.8, L) * (0.7 + Math.random() * 0.6);
-        st.vx += Math.cos(me.yaw) * side * mag + Math.sin(me.yaw) * mag * 0.45;
-        st.vz += -Math.sin(me.yaw) * side * mag + Math.cos(me.yaw) * mag * 0.45;
-        st.yawK = -side * (0.6 + Math.random() * 0.8) * Math.min(1.5, L);
-        st.lean = side;
+        const mag = (moving ? 1.3 : 0.8) * Math.min(1.8, L) * (0.7 + Math.random() * 0.6);
+        st.tvx = Math.cos(me.yaw) * side * mag + Math.sin(me.yaw) * mag * 0.4;
+        st.tvz = -Math.sin(me.yaw) * side * mag + Math.cos(me.yaw) * mag * 0.4;
+        st.tyaw = -side * (0.3 + Math.random() * 0.4) * Math.min(1.5, L);
+        st.tlean = side;
       }
       const L1 = Math.min(1, L / 1.4);
-      st.next = now + (2800 - 1900 * L1) * (0.6 + Math.random() * 0.8);
+      st.next = now + (2800 - 1800 * L1) * (0.6 + Math.random() * 0.8);
     }
-    st.vx *= Math.exp(-dt * 2.6); st.vz *= Math.exp(-dt * 2.6);
-    st.yawK *= Math.exp(-dt * 3.5);
-    st.lean *= Math.exp(-dt * 2.2);
-    if (L <= 0.2) { st.vx = st.vz = st.yawK = 0; }
+    if (L <= 0.2) st.tvx = st.tvz = st.tyaw = st.tlean = 0;
+    // targets fade (the lurch passes), the actual values follow them smoothly
+    const fade = Math.exp(-dt * 1.8), follow = 1 - Math.exp(-dt * 5);
+    st.tvx *= fade; st.tvz *= fade; st.tyaw *= fade; st.tlean *= Math.exp(-dt * 1.4);
+    st.vx += (st.tvx - st.vx) * follow; st.vz += (st.tvz - st.vz) * follow;
+    st.yawK += (st.tyaw - st.yawK) * follow;
+    st.lean += (st.tlean - st.lean) * (1 - Math.exp(-dt * 4));
     return st;
   }
 
@@ -953,7 +957,11 @@ export class Roam {
     const dir = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
     const z = this.game.zoom;
     const f = this.field;
-    const base = new THREE.Vector3(me.rx, f.height(me.rx, me.rz), me.rz);
+    // (follows a smoothed position: when you're drunk and staggering you weave on screen, the camera doesn't shake)
+    const cb = this._camBase || (this._camBase = { x: me.rx, z: me.rz });
+    if (c || Math.hypot(me.rx - cb.x, me.rz - cb.z) > 6) { cb.x = me.rx; cb.z = me.rz; }
+    else { const k = damp(4, dt); cb.x += (me.rx - cb.x) * k; cb.z += (me.rz - cb.z) * k; }
+    const base = new THREE.Vector3(cb.x, f.height(cb.x, cb.z), cb.z);
     const desired = base.clone().addScaledVector(dir, -(c ? 8 : 5.5) * z).add(new THREE.Vector3(0, (c ? 3.6 : 2.6) * z, 0));
     const look = base.clone().addScaledVector(dir, 6).add(new THREE.Vector3(0, 1.2, 0));
     return { desired, look, k: 5 };

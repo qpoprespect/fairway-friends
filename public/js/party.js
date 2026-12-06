@@ -1,5 +1,5 @@
 // Drinking games between holes: once everyone's putted out, a beer pong table gets set up on the green (red cups,
-// a speaker, party lights, a disco ball) and everyone plays one quick game. Winner takes cash, everyone else drinks.
+// a speaker, party lights, a disco ball) and everyone plays one quick game. Winner gets 5 extra beers for the next hole, everyone else drinks.
 //   chug  - mash Space/B to chug your beer first
 //   flip  - Flip Cup: hit Space when the needle's in the green, three times
 //   pong  - Beer Pong: 6 throws, stop the aim and then the power in the zones
@@ -7,7 +7,6 @@
 // the camera and the little game itself.
 import * as THREE from 'three';
 import { glowSprite } from './race.js';
-import { addMoney } from './shop.js';
 
 const TITLES = { chug: '🍺 Chug Race', flip: '🥤 Flip Cup', pong: '🏓 Beer Pong' };
 const HOWTO = {
@@ -15,8 +14,8 @@ const HOWTO = {
   flip: 'Hit <kbd>Space</kbd> when the needle is in the <b>green</b> to flip your cup. Flip 3 to win',
   pong: '6 throws: <kbd>Space</kbd> to lock your <b>aim</b>, <kbd>Space</kbd> again for <b>power</b>. Land it in the zones',
 };
-const CHUG_TAPS = 28, FLIPS = 3, THROWS = 6;
-const WIN_CASH = 150;
+const CHUG_TAPS = 65, FLIPS = 3, THROWS = 6;
+const WIN_BEERS = 5; // the prize: extra beers in your cooler for the next hole (no cash)
 const $ = (id) => document.getElementById(id);
 
 export class Party {
@@ -141,7 +140,7 @@ export class Party {
 
   _meterHtml() {
     const st = this.st, s = this.s;
-    if (s.game === 'chug') return `<div class="pt-big">${'🍺'.repeat(1)} ${st.taps}/${CHUG_TAPS}</div>`;
+    if (s.game === 'chug') return `<div class="pt-big">🍺 ${st.taps}/${CHUG_TAPS}</div><div class="pt-chug"><div style="width:${Math.min(100, st.taps / CHUG_TAPS * 100)}%"></div></div>`;
     if (s.game === 'flip') {
       const w = this._flipZoneW();
       return `<div class="pt-meter"><div class="pt-zone" style="left:${(st.zone - w / 2) * 100}%;width:${w * 100}%"></div><div class="pt-needle" style="left:${this._needle() * 100}%"></div></div><div class="pt-sub">Flipped ${st.flips}/${FLIPS}${performance.now() < st.lock ? ' — <b>missed!</b>' : ''}</div>`;
@@ -155,7 +154,7 @@ export class Party {
     const g = this.game, r = this.s.result || { winners: [], losers: [] };
     const iWon = r.winners.includes(g.myId), iLost = r.losers.includes(g.myId);
     const w = r.winners.map((pid) => escape(g.playerName(pid))).join(' & ');
-    return `<div class="pt-res">${w ? `🏆 <b>${w}</b> won!` : 'Nobody won 🙃'}</div><div class="pt-how">${iWon ? `+$${WIN_CASH} 💰` : iLost ? 'You lost — drink up 🍺' : ''}</div>`;
+    return `<div class="pt-res">${w ? `🏆 <b>${w}</b> won!` : 'Nobody won 🙃'}</div><div class="pt-how">${iWon ? `+${WIN_BEERS} beers in your cooler 🍺` : iLost ? 'You lost — drink up 🍺' : ''}</div>`;
   }
 
   // ---------------------------------------------------------------- the games
@@ -308,9 +307,8 @@ export class Party {
     this.ended = true;
     this.s = g.snap.party;
     if (r.winners.includes(g.myId)) {
-      addMoney(g.app.profile, WIN_CASH);
-      g.app.ui?.refreshProfile?.();
-      g.bigText('YOU WON 🍻', 'epic', `${TITLES[this.s.game]} • +$${WIN_CASH}`);
+      g.beer?.addStock(WIN_BEERS);
+      g.bigText('YOU WON 🍻', 'epic', `${TITLES[this.s.game]} • +${WIN_BEERS} beers for the next hole`);
       g.particles.emit(this.center.clone().setY(this.center.y + 1.2), 120, { colors: ['#ff2fd0', '#ffe14d', '#2fd0ff', '#ffffff'], speed: 4, up: 6, life: 2.2, gravity: 4 });
       g.app.audio.fanfare?.(false);
     } else if (r.losers.includes(g.myId)) {

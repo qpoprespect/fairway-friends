@@ -203,7 +203,7 @@ export function installBots(Room) {
       const start = pa.at - this.now();
       let score, secs;
       if (pa.game === 'pong') { const hits = Math.max(0, Math.min(6, Math.round(1 + sk * 3 + gauss() * 1.5))); secs = 7 + Math.random() * 6; score = hits * 10 + 0.05; }
-      else { secs = (pa.game === 'chug' ? 4.5 : 5.5) + (1 - sk) * 6 + Math.random() * 3; score = 100 - secs; if (Math.random() < 0.12) { secs = 15; score = 3 + Math.random() * 4; } } // sometimes they choke
+      else { secs = (pa.game === 'chug' ? 8 : 5.5) + (1 - sk) * 6 + Math.random() * 3; score = 100 - secs; if (Math.random() < 0.12) { secs = 20; score = 3 + Math.random() * 4; } } // sometimes they choke
       const ev = pa.game === 'chug' ? 'chug' : pa.game === 'flip' ? 'flip' : 'hit';
       for (let k = 1; k <= 4; k++) {
         this._timeout(() => { if (this.state === 'party' && this.match?.party === pa && !pa.result) this.broadcast({ t: 'partyProg', playerId: pid, v: k / 4, ev: pa.game === 'pong' && Math.random() < 0.5 ? 'miss' : ev }); }, start + (secs * 1000 * k) / 4);

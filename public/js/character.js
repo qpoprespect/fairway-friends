@@ -302,6 +302,7 @@ export class Character {
     this.handTargets = [new THREE.Vector3(), new THREE.Vector3()];
     this.sipPhase = Math.random() * 9;
     this.drunk = 0; // 0 sober .. 1 hammered (Beer Golf)
+    this.stumble = 0; // -1..1 mid-lurch (set while walking drunk)
     this.hasBeer = false;
     this._thumb = { R: null, L: null }; // last thumb direction per hand, keeps the grip from flipping
     this._prevQ = null; // last bone rotations, for rate-limited (glitch-free) motion
@@ -741,6 +742,32 @@ export class Character {
       torso.x += 0.06 * L;
       headR.x += 0.12 * L + Math.max(0, Math.sin(t * 0.37)) * 0.25 * L * L;
       headR.y += Math.sin(t * 0.8) * 0.12 * L;
+      // drunk walk: every step lurches the hips side to side and the upper body rolls with it
+      if (this.state === 'walk') {
+        const step = Math.sin(t * 4.5);
+        body.rotation.z += step * 0.09 * L;
+        body.position.x += step * 0.05 * L;
+        torso.z -= step * 0.06 * L;
+        legs[0].z = -0.06 * L * Math.max(0, step); legs[1].z = 0.06 * L * Math.max(0, -step);
+      }
+    }
+    // a stumble (lurching to one side): lean way over, stagger the outside leg out, arms flung out for balance
+    const sb = this.stumble || 0;
+    if (Math.abs(sb) > 0.02 && this.state !== 'dead' && this.state !== 'sit' && this.state !== 'swinging' && this.state !== 'address') {
+      const a = Math.abs(sb), sd = Math.sign(sb);
+      body.rotation.z += -sd * 0.32 * a;
+      body.position.x += sd * 0.12 * a;
+      torso.z += sd * 0.18 * a;
+      torso.x += 0.12 * a;
+      headR.z += sd * 0.22 * a;
+      legs[sd > 0 ? 1 : 0].z += -sd * 0.35 * a;
+      this.pose.knee = Math.max(this.pose.knee, 0.3 * a);
+      if (!this.chugging) {
+        const flail = Math.sin(t * 13) * 0.06 * a;
+        const hL = this.handTargets[0], hR = this.handTargets[1];
+        hL.lerp(new THREE.Vector3(-0.62, 1.32 + flail, 0.12), a);
+        hR.lerp(new THREE.Vector3(0.62, 1.32 - flail, 0.12), a);
+      }
     }
     if (this.lids) {
       const blinkT = (t + this.sipPhase) % (4 - L * 1.5);
