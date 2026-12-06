@@ -197,6 +197,33 @@ export class AudioEngine {
     this._tone({ type: 'triangle', freq: 1050, peak: 0.25, d: 0.1, t: t + 0.08 });
     this._tone({ type: 'sine', freq: 300, freqEnd: 120, peak: 0.4, d: 0.15, t: t + 0.12 });
   }
+  /** Cop siren: 0 = off, 1 = right behind you. A two-tone wail (an oscillator swept by a slow LFO), made on first use. */
+  siren(v) {
+    if (!this.ctx) return;
+    v = Math.max(0, Math.min(1, v || 0));
+    if (!this.sirenGain) {
+      if (v <= 0) return;
+      const ctx = this.ctx;
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 950;
+      const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.45;
+      const depth = ctx.createGain(); depth.gain.value = 330;
+      lfo.connect(depth).connect(osc.frequency);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2600;
+      this.sirenGain = ctx.createGain(); this.sirenGain.gain.value = 0;
+      osc.connect(f).connect(this.sirenGain).connect(this.sfx);
+      osc.start(); lfo.start();
+      this.sirenNodes = [osc, lfo];
+    }
+    this.sirenGain.gain.setTargetAtTime(0.12 * v, this.now, 0.15);
+  }
+  sirenStop() {
+    if (!this.sirenGain) return;
+    const t = this.now;
+    this.sirenGain.gain.setTargetAtTime(0, t, 0.1);
+    for (const n of this.sirenNodes) try { n.stop(t + 0.6); } catch {}
+    this.sirenGain = null; this.sirenNodes = null;
+  }
+  boing() { if (!this.ctx) return; this._tone({ type: 'sine', freq: 180, freqEnd: 720, peak: 0.3, d: 0.35 }); this._tone({ type: 'triangle', freq: 360, freqEnd: 900, peak: 0.1, d: 0.3 }); }
   setRoll(speed) {
     if (!this.rollGain) return;
     const v = Math.min(0.35, speed / 30);
