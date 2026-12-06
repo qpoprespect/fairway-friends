@@ -620,7 +620,7 @@ export class Roam {
         // walk
         const sprint = keys.ShiftLeft || keys.ShiftRight;
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
-        const v = (fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0) * (boost > 1 ? 1.4 : 1);
+        const v = (fwd > 0 ? (sprint ? SPRINT : WALK) * (1 - 0.25 * L) : fwd < 0 ? -WALK * 0.5 : 0) * (boost > 1 ? 1.4 : 1) * (g.beer?.hungover() ? 0.7 : 1); // hungover: slow legs
         me.sp += (Math.abs(v) - me.sp) * Math.min(1, dt * 8);
         const stagger = Math.sin(tt * 2.1) * 0.9 * L * (v !== 0 ? 1 : 0);
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;

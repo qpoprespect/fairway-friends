@@ -27,12 +27,15 @@ const LINES = [
 const REPLIES_OK = ['Okay that was smooth 😏 Here, take a case.', 'Haha fine, you earned it 🍺', "You're lucky you're cute. Ten more.", 'Wow. Corny. Here you go 💖'];
 const REPLIES_NO = ['Ew. No. 💀', "I'm calling the marshal.", 'Did you just... no.', 'Try again when you can stand up straight.', 'Left on read 🙄'];
 
+const HANGOVER_HOLES = 2;
+
 export class Beer {
   constructor(game) {
     this.game = game;
     this.myId = game.myId;
     this.stock = STOCK;
     this.total = 0; // beers slammed
+    this.hangover = 0; // holes left of the hangover you wake up with after a blackout
     this.units = 0; // how hard they've hit: each beer counts as your weight class's drunk factor (light 1.5, heavy 0.6)
     this.personal = {}; // pid -> 0..1 extra drunkenness from the button
     this.pukeAt = null;
@@ -73,6 +76,7 @@ export class Beer {
     if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     this.stock--;
     this.total++;
+    if (this.hangover > 0) { this.hangover = 0; g.flash('🐕 Hair of the dog — hangover cured!', 'good'); }
     progress.bump('beers');
     const wasBelowWasted = this.units <= WASTED_AT;
     this.units += this._weight().drunk;
@@ -163,11 +167,16 @@ export class Beer {
       $('blackout')?.classList.remove('on');
       if (ch && ch.state === 'dead') ch.setState('idle');
       g.net.send({ t: 'act', act: 'wake' });
-      g.flash('You wake up on the fairway. Your head hurts.', '');
+      this.hangover = HANGOVER_HOLES;
+      g.bigText('HUNGOVER 🤕', 'bad', 'Shaky hands, weak swing, slow legs, everything is too bright. Slam a beer to cure it (hair of the dog)');
+      g.flash('🤕 You wake up on the fairway. Your head is POUNDING.', 'bad');
       this.hud();
     }, 8000);
     this.hud();
   }
+
+  /** Woke up from a blackout and haven't had a beer since: shaky, weak, slow, light hurts. */
+  hungover() { return this.hangover > 0 && !this.dead && !this.died; }
 
   /** 0 below 30 beers, rising to 1 at 50: how wasted you are (extra sway, tunnel vision, muffled sound). */
   wasted() { return this.died ? 0 : Math.max(0, Math.min(1, (this.units - WASTED_AT) / (BLACKOUT_AT - WASTED_AT))); }
@@ -194,6 +203,7 @@ export class Beer {
   holeOver() {
     this.zynFactor = 1;
     this.steady = false;
+    if (this.hangover > 0 && --this.hangover === 0) this.game.flash('😮‍💨 Your hangover finally wore off', 'good');
   }
 
   /** Z: pop a zyn (the strongest you've got). Steadies you for the rest of the hole. */
@@ -240,12 +250,12 @@ export class Beer {
       try {
         const d = JSON.parse(sessionStorage.getItem('ff.beer') || 'null');
         if (d && d.k === k && !this.total && !this.units) {
-          Object.assign(this, { total: d.total, units: d.units, stock: d.stock });
+          Object.assign(this, { total: d.total, units: d.units, stock: d.stock, hangover: d.hang || 0 });
           this.personal[this.myId] = d.lvl;
         }
       } catch {}
     }
-    const d = JSON.stringify({ k, total: this.total, units: this.units, stock: this.stock, lvl: this.personal[this.myId] || 0 });
+    const d = JSON.stringify({ k, total: this.total, units: this.units, stock: this.stock, hang: this.hangover, lvl: this.personal[this.myId] || 0 });
     if (d !== this._saved) { this._saved = d; try { sessionStorage.setItem('ff.beer', d); } catch {} }
   }
 
@@ -294,6 +304,14 @@ export class Beer {
       const zt = !show ? '' : this.zynFactor < 1 ? '🟢 zyn in — steady' : n > 0 ? `🟢 Z zyn ×${n}` : '';
       if (z.textContent !== zt) z.textContent = zt;
       z.classList.toggle('hidden', !zt);
+    }
+    // hangover chip
+    let hc = $('hud-hang');
+    if (!hc && btn.parentElement) { hc = document.createElement('div'); hc.id = 'hud-hang'; hc.className = 'hud-puke'; hc.style.background = 'rgba(150, 70, 160, 0.92)'; btn.parentElement.appendChild(hc); }
+    if (hc) {
+      const ht = show && this.hungover() ? `🤕 Hungover (${this.hangover} hole${this.hangover > 1 ? 's' : ''}) • B = hair of the dog` : '';
+      if (hc.textContent !== ht) hc.textContent = ht;
+      hc.classList.toggle('hidden', !ht);
     }
     // gag chip (the old 'holding it in' chip): only at your ball when you've been drinking
     const t = $('hud-puke');

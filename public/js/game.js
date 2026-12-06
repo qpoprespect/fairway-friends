@@ -1341,7 +1341,10 @@ export class Game {
   // ---------------------------------------------------------------- Beer Golf
   /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
   /** Liquid Courage: the drunker you are, the further you hit (up to +12%). */
-  courage() { return 1 + 0.12 * Math.min(1, this.beerLevel() * beerFx(this.gear()).courage); }
+  courage() {
+    if (this.beer?.hungover()) return 0.88; // hungover: no Liquid Courage, just a weak, feeble swing
+    return 1 + 0.12 * Math.min(1, this.beerLevel() * beerFx(this.gear()).courage);
+  }
   /** Someone's Pro Shop gear (beer, cart). Mine comes straight from my profile. */
   gear(pid = this.myId) {
     if (pid === this.myId) return gearOf(this.app.profile.cosmetics);
@@ -1352,7 +1355,7 @@ export class Game {
     if (pid !== this.myId) return this.beerLevel(pid);
     // past 30 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
     if (this.beer?.steady) return 0; // just gagged it all up at the ball: rock steady for this shot
-    return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0)) * (this.beer?.zynFactor ?? 1);
+    return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0) + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1); // hungover: shaky hands
   }
 
   beerLevel(pid = this.myId) {
@@ -1370,12 +1373,16 @@ export class Game {
     const L = this.beerLevel();
     $('beer-fx').style.opacity = String(Math.min(0.85, this.sway() * 0.85));
     // after 30 beers: tunnel vision, blur and muffled ears, stacking with every beer
-    const w = this.beer?.wasted() || 0;
-    if (w !== this._wasted) {
-      this._wasted = w;
+    const w = this.beer?.wasted() || 0, hung = !!this.beer?.hungover();
+    if (w !== this._wasted || hung !== this._hung) {
+      this._wasted = w; this._hung = hung;
       $('wasted-fx').style.opacity = String(w);
-      this.app.renderer.domElement.style.filter = w > 0.05 ? `blur(${(w * 2.6).toFixed(2)}px) saturate(${(1 - w * 0.4).toFixed(2)})` : '';
-      this.app.audio.setMuffle(w);
+      $('hangover-fx').classList.toggle('on', hung); // throbbing headache glare
+      const f = [];
+      if (w > 0.05) f.push(`blur(${(w * 2.6).toFixed(2)}px) saturate(${(1 - w * 0.4).toFixed(2)})`);
+      if (hung) f.push('brightness(1.22) contrast(0.86) saturate(0.8)'); // everything's too bright
+      this.app.renderer.domElement.style.filter = f.join(' ');
+      this.app.audio.setMuffle(Math.max(w, hung ? 0.25 : 0));
     }
     // came back into a match you'd already died in
     if (s?.dead?.[this.myId] && this.beer && !this.beer.died) { this.beer.died = this.beer.dead = true; }
@@ -1731,6 +1738,7 @@ export class Game {
   _teardownHud() {
     $('beer-fx').style.opacity = '0';
     $('wasted-fx').style.opacity = '0';
+    $('hangover-fx')?.classList.remove('on');
     this.app.renderer.domElement.style.filter = '';
     this.app.audio.setMuffle(0);
     this._disposeGreenRead();

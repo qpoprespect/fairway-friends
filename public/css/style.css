@@ -508,3 +508,9 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .rank .ico { font-size: 28px; width: 36px; text-align: center; }
 .rank small { margin-left: auto; color: var(--muted, #9fb0c8); }
 .rank .you { font: 800 12px Fredoka; color: #06240d; background: #7cf06f; border-radius: 8px; padding: 2px 8px; }
+
+/* hungover: a throbbing headache glare (pulses like a heartbeat) */
+.hangover-fx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.5s;
+  background: radial-gradient(ellipse 70% 60% at 50% 45%, rgba(255, 255, 240, 0.22), rgba(255, 250, 220, 0.05) 55%, rgba(120, 40, 60, 0.28) 100%); }
+.hangover-fx.on { opacity: 1; animation: headache 1.1s ease-in-out infinite; }
+@keyframes headache { 0%, 100% { filter: brightness(1); } 12% { filter: brightness(1.6); } 24% { filter: brightness(1.05); } 36% { filter: brightness(1.4); } }

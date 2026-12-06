@@ -61,7 +61,7 @@ export function simulateShot(field, opts) {
   const loftDeg = club.loft + (club.id === 'putter' ? 0 : spinAdj * 3.5);
   const loft = (loftDeg * Math.PI) / 180;
   // boost: Liquid Courage from the beers (full swings only, capped)
-  const boost = club.id === 'putter' || mini ? 1 : Math.max(1, Math.min(1.15, opts.boost || 1));
+  const boost = club.id === 'putter' || mini ? 1 : Math.max(0.85, Math.min(1.15, opts.boost || 1)); // <1: hungover
   const speed = club.speed * Math.max(0, Math.min(1, opts.power)) * lie * (mini ? 0.62 : 1) * boost;
   const dx = Math.sin(opts.yaw), dz = Math.cos(opts.yaw);
   let px = opts.start[0], pz = opts.start[2];

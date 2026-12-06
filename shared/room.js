@@ -354,7 +354,7 @@ export class Room {
     m.ready = [];
     m.carts = {};
     m.pos = {};
-    m.items = m.roam && m.mode !== 'race' && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
+    m.items = m.roam && m.mode !== 'race' && m.order.length > 1 && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
     m.turn = null;
     m.shotInProgress = false;
     this.state = 'playing';
