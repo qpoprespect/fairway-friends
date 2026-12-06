@@ -638,13 +638,27 @@ export class Race {
       }
     } else if (me && (me.home || me.dnf || me.busted)) {
       if (this.cop?.state === 'chase') { this.cop.state = 'lost'; if (me.home) g.flash?.("😎 Made it home, the cops can't touch you now", 'good'); }
+      const rolling = me.sp > 0.05;
       me.sp = Math.max(0, me.sp - 8 * dt);
       me.x += Math.sin(me.yaw) * me.sp * dt; me.z += Math.cos(me.yaw) * me.sp * dt;
       me.rx = me.x; me.rz = me.z;
+      // keep the others posted until you've rolled to a stop (they'd see you frozen where you finished / got pulled over)
+      if (rolling && performance.now() - this.lastSend > 100) {
+        this.lastSend = performance.now();
+        g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: r2(me.sp), crash: false });
+      }
     }
     // everyone's carts
+    const results = g.snap?.race?.results || {};
     for (const c of this.cars.values()) {
       if (c !== me && !c.crash) {
+        const res = results[c.pid];
+        if (res?.busted) c.busted = true;
+        else if (res && res.time != null) c.home = true;
+        // a friend driving through a fence / pool / cones: smash it here too (looks only, no effect on you)
+        if (Math.abs(c.sp || 0) > 2) for (const o of this.buckets.get(Math.floor(c.rz / 10)) || []) {
+          if (o.soft && !o.hit && Math.hypot(c.rx - o.x, c.rz - o.z) < o.r + 0.8) this._smash({ sp: c.sp, yaw: c.ryaw, remote: true }, o, c.rx - o.x);
+        }
         // updates come ~10 times a second: lead them along their heading so they don't trail behind
         const ahead = c.seen ? Math.min(0.25, (performance.now() - c.seen) / 1000) * (c.sp || 0) : 0;
         const tx = c.x + Math.sin(c.yaw) * ahead, tz = c.z + Math.cos(c.yaw) * ahead;
@@ -688,7 +702,19 @@ export class Race {
 
   /** Ran into something soft: knock it flying / squash it, lose a little speed. */
   _smash(me, o, dx) {
-    const g = this.game;
+    const g = this.game, mine = !me.remote; // (remote: a friend's cart on my screen, just the looks)
+    if (o.kind === 'trampoline') {
+      // the trampoline stays put: everyone gets a bounce (a short cooldown so it fires once per pass)
+      if (performance.now() < (o.cool || 0)) return;
+      o.cool = performance.now() + 1200;
+      o.mesh.scale.set(1, 0.6, 1);
+      setTimeout(() => o.mesh.scale.set(1, 1, 1), 250);
+      g.app.audio.boing?.();
+      if (!mine) return;
+      me.vy = 7; me.sp = Math.min(MAX_ROAD, me.sp * 1.1); this.bigAir = true;
+      g.flash?.('🤸 BOING! Big air!', 'good');
+      return;
+    }
     o.hit = true;
     me.sp *= o.slow ?? 0.92;
     const p = new THREE.Vector3(o.x, 0.6, o.z);
@@ -696,19 +722,14 @@ export class Race {
     else o.gone = true; // stays where it is
     if (o.kind === 'fence' || o.kind === 'mailbox') {
       g.particles.emit(p, 24, { speed: 4, up: 3, colors: o.kind === 'fence' ? ['#efe9dc', '#d8d0bd', '#bfb59e'] : ['#2b3a8c', '#ffffff', '#f4f1e0'], life: 1, gravity: 9, drag: 1, spread: 0.8 });
-      g.shake = Math.max(g.shake || 0, 0.3);
-      g.app.audio.wood?.(0.9);
-      if (o.kind === 'fence') g.flash?.('🪵 Right through the fence!', '');
+      if (mine) g.shake = Math.max(g.shake || 0, 0.3);
+      g.app.audio.wood?.(mine ? 0.9 : 0.4);
+      if (mine && o.kind === 'fence') g.flash?.('🪵 Right through the fence!', '');
     } else if (o.kind === 'kiddie pool') {
       g.particles.emit(p, 60, { speed: 4, up: 4, colors: ['#9fe3ff', '#d9f6ff', '#5cc4ee'], life: 1, gravity: 10, drag: 0.8, spread: 1.2 });
       o.mesh.scale.set(1.15, 0.35, 1.15);
-      g.app.audio.splash?.();
-      g.flash?.('💦 Straight through the kiddie pool', '');
-    } else if (o.kind === 'trampoline') {
-      me.vy = 7; me.sp = Math.min(MAX_ROAD, me.sp * 1.1); this.bigAir = true;
-      o.mesh.scale.set(1, 0.6, 1);
-      g.app.audio.boing?.();
-      g.flash?.('🤸 BOING! Big air!', 'good');
+      if (mine) g.app.audio.splash?.();
+      if (mine) g.flash?.('💦 Straight through the kiddie pool', '');
     }
   }
 
@@ -720,6 +741,7 @@ export class Race {
       const R = rng((this.seed ^ Math.floor(hashId(this.myId) * 4294967296)) >>> 0);
       const chance = g.snap?.mode === 'race' ? 1 : COP_CHANCE;
       this.copAt = R() < chance ? (this.hold[this.myId] || 0) + 10 + R() * 14 : null;
+      if (this.copAt != null && t > this.copAt) this.copAt = null; // (rejoined mid-race, after it would have come: don't conjure a new one)
     }
     if (this.copAt == null) { this.copDone = true; return; }
     if (!this.cop) {
@@ -788,9 +810,10 @@ export class Race {
     const { red, blue } = c.mesh.userData;
     red.material.opacity = on ? 1 : 0.12; blue.material.opacity = on ? 0.12 : 1;
     const d = me ? Math.hypot(me.x - c.x, me.z - c.z) : 99;
-    const loud = c.state === 'chase' ? Math.max(0.15, 1 - d / 70) : c.state === 'busted' ? 0.5 : Math.max(0, 1 - d / 50) * Math.max(0, 1 - (c.quiet = (c.quiet || 0) + dt) / 3);
+    // (once it's over, lost or busted, the siren winds down instead of wailing till the race ends)
+    const loud = c.state === 'chase' ? Math.max(0.15, 1 - d / 70) : (c.state === 'busted' ? 0.5 : Math.max(0, 1 - d / 50)) * Math.max(0, 1 - (c.quiet = (c.quiet || 0) + dt) / (c.state === 'busted' ? 5 : 3));
     if (loud > 0.01 && !this.disposed) g.app.audio.siren?.(loud);
-    else if (c.state === 'lost') g.app.audio.sirenStop?.();
+    else g.app.audio.sirenStop?.();
   }
 
   _crashState(c) {
@@ -845,10 +868,10 @@ export class Race {
   // who the camera follows: you, until you're done; then the leader still on the road
   _focus() {
     const me = this.me, now = performance.now();
-    const done = !me || (me.crash && now - (this.crashAt || 0) > 3000) || (me.home && now - (this.homeAt || 0) > 3000) || (me.busted && now - (this.bustAt || 0) > 4500) || (me.crash && !this.crashAt);
+    const done = !me || (me.crash && now - (this.crashAt || 0) > 3000) || (me.home && now - (this.homeAt || 0) > 3000) || (me.busted && now - (this.bustAt || 0) > 4500) || (me.busted && !this.bustAt) || (me.crash && !this.crashAt);
     if (!done) return me;
     let best = null;
-    for (const c of this.cars.values()) if (c !== me && !c.crash && !c.home && (!best || c.rz > best.rz)) best = c;
+    for (const c of this.cars.values()) if (c !== me && !c.crash && !c.home && !c.busted && (!best || c.rz > best.rz)) best = c;
     return best || me || [...this.cars.values()][0];
   }
 
