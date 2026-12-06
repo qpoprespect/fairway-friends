@@ -423,6 +423,7 @@ export class Roam {
       ch.setState(t < OUT + SLAP ? 'slap' : 'idle');
       if (!sl.hit && t > OUT + 0.42) {
         sl.hit = true;
+        if (sl.pid === this.myId) this.leaveCart(); // (slapped right out of your seat)
         this._knock(sl.pid, yaw, 1.3);
         g.app.audio.splash?.();
         g.shake = Math.max(g.shake || 0, sl.pid === this.myId ? 0.45 : 0.15);
