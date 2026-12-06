@@ -54,6 +54,7 @@ export function installBots(Room) {
   P._botTurn = function _botTurn(pid) {
     const m = this.match, shotId = m.shotId, holeNum = m.holeNum;
     const still = () => this.match === m && this.state === 'playing' && m.turn === pid && m.shotId === shotId && !m.shotInProgress && m.holeNum === holeNum;
+    if (m.out?.[pid]) { this._timeout(() => { if (still()) this._botTurn(pid); }, 1500); return; } // (passed out: wait for them to come round)
     let f;
     try { f = this._botField(); } catch (e) { console.error('bot field', e); return; }
     const b = m.balls[pid];
@@ -187,7 +188,7 @@ export function installBots(Room) {
   /** Sometimes a bot cracks a beer (beer golf only). */
   P._botBeer = function _botBeer(pid, chance, n = 1) {
     const m = this.match;
-    if (!m?.beer || m.mode === 'mini' || m.dead?.[pid] || Math.random() >= chance) return;
+    if (!m?.beer || m.mode === 'mini' || m.dead?.[pid] || m.out?.[pid] || m.noBeer?.[pid] === m.holeNum || Math.random() >= chance) return;
     m.beers[pid] = (m.beers[pid] || 0) + n;
     this.broadcast({ t: 'act', playerId: pid, act: 'drink', v: Math.min(1, m.beers[pid] * 0.06), n: m.beers[pid] });
   };
@@ -216,7 +217,7 @@ export function installBots(Room) {
     const m = this.match, dare = m?.dares?.[pid];
     if (!dare) return;
     const shot = dare.kind === 'eyes' || dare.kind === 'putter';
-    const yes = Math.random() < (shot ? 0.5 : 0.75);
+    const yes = Math.random() < (shot ? 0.5 : { gag: 0.75, nobeer: 0.6, blackout: 0.4 }[dare.kind] ?? 0.6);
     this._timeout(() => {
       if (this.match !== m || m.dares?.[pid] !== dare) return;
       this._onDareAnswer(pid, { accept: yes });
@@ -224,7 +225,10 @@ export function installBots(Room) {
       this._timeout(() => {
         if (this.match !== m || m.dares?.[pid] !== dare) return;
         if (dare.kind === 'gag') this.broadcast({ t: 'act', playerId: pid, act: 'puke', v: 0 });
-        else this._botBeer(pid, 1, dare.kind === 'chug3' ? 3 : 1);
+        else if (dare.kind === 'blackout') {
+          this.handle(pid, { t: 'act', act: 'dead' }); // (+2 strokes, like anyone who blacks out)
+          this._timeout(() => { if (this.match === m) this.handle(pid, { t: 'act', act: 'wake' }); }, 8000);
+        }
         this._onDareDone(pid);
       }, 2500);
     }, 1500 + Math.random() * 2500);

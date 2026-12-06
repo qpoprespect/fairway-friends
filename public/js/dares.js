@@ -6,9 +6,11 @@ import { addMoney } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 export const DARE_LIST = [
-  ['gag', '🤮', 'Gag it up', 60],
-  ['eyes', '😑', 'Hit your next shot with your eyes closed', 150],
-  ['putter', '🏒', 'Hit your next shot with the putter', 120],
+  ['gag', '🤮', 'Gag it up', 30],
+  ['nobeer', '🚫', 'No beer next hole', 50],
+  ['blackout', '💀', 'Black out right now', 100],
+  ['eyes', '😑', 'Hit your next shot with your eyes closed', 75],
+  ['putter', '🏒', 'Hit your next shot with the putter', 60],
 ];
 const BY = Object.fromEntries(DARE_LIST.map(([k, icon, label, amt]) => [k, { icon, label, amt, shot: k === 'eyes' || k === 'putter' }]));
 const DID_KEY = 'ff.daresDid';
@@ -51,6 +53,7 @@ export class Dares {
     if (this.book[pid]) return 'already dared';
     if (s.turn === pid && (s.shotInProgress || (this.game.playback && this.game.playback.pid === pid))) return 'mid-swing';
     if (kind && BY[kind].shot && s.balls?.[pid]?.done) return 'done this hole';
+    if (kind === 'nobeer' && s.schedule && s.holeNum + 1 >= s.schedule.length) return 'on the last hole';
     return '';
   }
 
@@ -190,9 +193,10 @@ export class Dares {
         did.push(d.id); saveDid(did);
         const b = g.beer;
         if (d.kind === 'gag') { b._puke(this.me, false); g.net.send({ t: 'act', act: 'puke' }); g.flash('🤮 Gagged it up for the dare', ''); }
-        else { const n = d.kind === 'chug3' ? 3 : 1; b.stock += n; b.drink(n, false, true); g.bigText?.(n > 1 ? '😈 CHUG CHUG CHUG!' : '😈 SHOTGUN!', 'great', 'dare accepted'); }
+        else if (d.kind === 'blackout') { b._blackout(); g.flash('💀 Lights out for the dare', 'bad'); }
+        else if (d.kind === 'nobeer') g.bigText?.('🚫 NO BEER NEXT HOLE', 'bad', 'dare accepted — stay dry for a whole hole');
       }
-      if (!this._doneSent || this._doneSent !== d.id) { this._doneSent = d.id; setTimeout(() => g.net.send({ t: 'dareDone' }), d.kind === 'gag' ? 1500 : 2500); }
+      if (!this._doneSent || this._doneSent !== d.id) { this._doneSent = d.id; setTimeout(() => g.net.send({ t: 'dareDone' }), d.kind === 'nobeer' ? 600 : 1500); }
     }
     // putter dare: the putter's in your hands for that shot
     if (this.lock() === 'putter' && g.isMyTurn() && g.aim.club !== 'putter' && !g._swinging()) { g.aim.club = 'putter'; g.chars.get(this.me)?.setClub('putter'); g._refreshHud(); }

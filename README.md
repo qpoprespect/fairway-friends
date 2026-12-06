@@ -83,7 +83,7 @@ Choose one of these options:
 
 **💰 Bets (multiplayer):** from the start of each hole until the first tee shot, press **K** (or the **💰 Bet** button) and put $50 / $100 / $250 / $500 of your Pro Shop money on who wins the hole, yourself included. You can change your bet until the first tee shot. Lowest score on the hole wins (ties all count; a player who doesn't hole out can't win). All the stakes go into one pot, which is split between everyone who picked a winner, in proportion to what they bet. If nobody picked a winner, everyone gets their money back.
 
-**😈 Dares (multiplayer beer golf):** press **J** (or the **😈 Dare** button) to dare a friend: gag it up ($60), hit their next shot with their eyes closed ($150, the screen goes black for the whole swing) or with the putter ($120). They get a popup: accept, and when they've done it you pay them that amount; chicken out (or let 15 seconds run out) and they take +1 stroke on the hole. You can send one dare per hole, each player can only have one open dare at a time, and you need the money to back it.
+**😈 Dares (multiplayer beer golf):** press **J** (or the **😈 Dare** button) to dare a friend: gag it up ($30), no beer next hole ($50), black out right now ($100, +2 strokes and a hangover), hit their next shot with their eyes closed ($75, the screen goes black for the whole swing) or with the putter ($60). They get a popup: accept, and when they've done it you pay them that amount; chicken out (or let 15 seconds run out) and they take +1 stroke on the hole. You can send one dare per hole, each player can only have one open dare at a time, and you need the money to back it.
 
 **Fun Golf:** there's no automatic beer between holes; you only get drunk from the beers you slam with B.
 

@@ -86,6 +86,7 @@ export class Beer {
     if (this.dead || this.died) return;
     if (!free) {
       if (g.snap.state !== 'playing') return;
+      if (g.snap.noBeer?.[this.myId] === g.snap.holeNum) { g.flash('🚫 You took the dare — no beer this hole', 'bad'); return; }
       if (g.snap.roam && !g.roam?.teeDone()) { g.flash('No beers till everyone has teed off 🍺⛳', 'bad'); return; }
       if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
       if (this.busy()) return;

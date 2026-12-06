@@ -22,9 +22,11 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 export const BET_AMOUNTS = [50, 100, 250, 500];
 /** 😈 Dares: what you can dare a friend to do, and what you pay them if they do it. `shot` dares apply to their next swing. */
 export const DARES = {
-  gag: { label: 'Gag it up', amt: 60 },
-  eyes: { label: 'Hit your next shot with your eyes closed', amt: 150, shot: true },
-  putter: { label: 'Hit your next shot with the putter', amt: 120, shot: true },
+  gag: { label: 'Gag it up', amt: 30 },
+  nobeer: { label: 'No beer next hole', amt: 50 },
+  blackout: { label: 'Black out right now', amt: 100 },
+  eyes: { label: 'Hit your next shot with your eyes closed', amt: 75, shot: true },
+  putter: { label: 'Hit your next shot with the putter', amt: 60, shot: true },
 };
 export const DARE_MS = 15000;
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
@@ -219,6 +221,7 @@ export class Room {
           return;
         }
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
+        if (msg.act === 'drink' && m && m.noBeer?.[id] === m.holeNum && this.state === 'playing') return; // (dared: no beer this hole)
         if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + Math.max(1, Math.min(5, msg.count | 0)); out.n = m.beers[id]; } // (a beer bong is 5)
         if (msg.act === 'slip') out.dir = +msg.dir || 0;
         if (msg.act === 'tip' || msg.act === 'knock') {
@@ -621,6 +624,7 @@ export class Room {
     if ((m.dares ||= {})[to] || (m.daresSent ||= {})[id]) return;
     if (m.turn === to && m.shotInProgress) return; // not mid-swing
     if (d.shot && m.balls[to]?.done) return; // no next shot to dare
+    if (kind === 'nobeer' && m.holeNum + 1 >= m.schedule.length) return; // (there is no next hole)
     m.daresSent[id] = true;
     const dare = m.dares[to] = { id: Math.random().toString(36).slice(2, 9), from: id, to, kind, amt: d.amt, accepted: false, expiresAt: this.now() + DARE_MS };
     dare.timer = setTimeout(() => { if (!this.destroyed && this.match === m && this.state === 'playing' && m.dares?.[to] === dare && !dare.accepted) this._chicken(to, 'chickened out (no answer)'); }, DARE_MS);
@@ -646,6 +650,7 @@ export class Room {
   _onDareDone(id) {
     const dare = this.match?.dares?.[id];
     if (!dare || !dare.accepted || DARES[dare.kind].shot) return;
+    if (dare.kind === 'nobeer') (this.match.noBeer ||= {})[id] = this.match.holeNum + 1; // dry next hole
     this._dareFinish(dare);
   }
 
@@ -932,6 +937,7 @@ export class Room {
       bets: m.bets?.[m.holeNum] || {},
       dares: Object.fromEntries(Object.entries(m.dares || {}).map(([k, d]) => [k, this._dareOut(d)])),
       daresSent: m.daresSent || {},
+      noBeer: m.noBeer || {},
       out: m.out || {},
       betsOpen: !!m.betsOpen,
       betResults: m.betResults || {},
