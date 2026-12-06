@@ -814,7 +814,7 @@ export class Room {
     const time = crash ? null : Math.max(1, Math.min(RACE_MAX_MS / 1000, +msg.time || 0));
     m.race.results[id] = busted ? { time, crash, busted } : { time, crash };
     const name = this.players.get(id)?.name || 'Someone';
-    if (busted) this.broadcast({ t: 'chat', system: true, text: `🚔 ${name} got pulled over by the cops. BUSTED 🚨` });
+    if (busted) this.broadcast({ t: 'chat', system: true, text: `🚔 ${name} got BUSTED by the cops${msg.why ? ' (' + String(msg.why).slice(0, 40) + ')' : ''} 🚨` });
     else if (crash) this.broadcast({ t: 'chat', system: true, text: `💥 ${name} crashed the cart on the way home. RIP 💀` });
     else {
       const place = Object.values(m.race.results).filter((r) => !r.crash).length;

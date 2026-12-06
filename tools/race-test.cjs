@@ -1,4 +1,4 @@
-// The drive home: countdown, driving with a (drunk) autopilot, crashing, results.
+// The drive home: countdown, driving with a (drunk) autopilot, getting busted (CRASH=1 drives into the yards), results.
 const { chromium } = require('playwright');
 (async () => {
   const out = process.env.OUT || '/tmp/claude-0/shots/race';
@@ -15,6 +15,7 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => window.__app.game && window.__app.game.isMyTurn(), null, { timeout: 30000 });
   await page.evaluate(() => window.__app.net.room._startRace());
   await page.waitForFunction(() => window.__app.game.race, null, { timeout: 10000 });
+  await page.evaluate(() => { const g = window.__app.game, f = g.flash.bind(g); window.__flashes = []; g.flash = (m, k) => { window.__flashes.push(m); return f(m, k); }; });
   await page.waitForTimeout(1000);
   await page.screenshot({ path: out + '/1-countdown.png' });
   await page.waitForFunction(() => { const g = window.__app.game; return g.net.serverNow() > g.race.at; }, null, { timeout: 20000 });
@@ -59,7 +60,8 @@ const { chromium } = require('playwright');
     await page.screenshot({ path: out + `/${i}-drive.png` });
     console.log(await page.evaluate(() => { const g = window.__app.game, me = g?.race?.me; if (!me) return 'over'; return { z: me.z.toFixed(0), sp: me.sp.toFixed(1), crash: !!me.crash, home: me.home }; }));
   }
-  await page.waitForFunction(() => { const me = window.__app.game?.race?.me; return !me || me.home || me.crash; }, null, { timeout: 300000 });
+  await page.waitForFunction(() => { const me = window.__app.game?.race?.me; return !me || me.home || me.crash || me.busted; }, null, { timeout: 300000 });
+  console.log('END:', await page.evaluate(() => { const r = window.__app.game?.race, me = r?.me; return { ...(me ? { home: !!me.home, busted: !!me.busted, crash: !!me.crash, time: me.time, z: Math.round(me.z) } : { me: 'over' }), flashes: window.__flashes }; }));
   await page.waitForTimeout(2500);
   await page.screenshot({ path: out + '/6-end.png' });
   await page.waitForFunction(() => window.__rrShown, null, { timeout: 30000 });

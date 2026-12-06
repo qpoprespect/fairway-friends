@@ -1411,7 +1411,7 @@ export class Game {
     if (!el) return;
     if (el.previousElementSibling !== cv) cv.after(el); // (right on top of the 3D view, under all the HUD)
     const b = this.beer, now = performance.now();
-    const can = !!b && !b.dead && !b.died && b.goggled();
+    const can = !!b && !b.dead && !b.died && b.goggled() && !this.race; // (never on the drive home: you need to see the road)
     if (!can) { this._gog = null; if (el.style.opacity !== '0') el.style.opacity = '0'; return; }
     const gs = (this._gog ||= { on: false, until: now + 1500 });
     if (now >= gs.until) {
@@ -1434,11 +1434,12 @@ export class Game {
 
   _raceDrunkFx() {
     const lv = this.race.level ? this.race.level() : 0.5;
-    const w = Math.round(Math.max(this.beer?.wasted() || 0, Math.min(0.9, 0.5 + 0.5 * lv)) * 50) / 50;
+    // mild on the drive home: a light tunnel vision at the edges, no blur and no double vision (you need to see the road)
+    const w = Math.round(Math.min(0.3, 0.12 + 0.18 * lv) * 50) / 50;
     if (w === this._raceW) return;
     this._raceW = w; this._wasted = null; // (the golf hud re-applies its own look if play goes back to golf)
     $('wasted-fx').style.opacity = String(w);
-    this.app.renderer.domElement.style.filter = `blur(${(w * 1.1).toFixed(2)}px) saturate(${(1 - w * 0.35).toFixed(2)})`; // (light blur: you still have to see the road)
+    this.app.renderer.domElement.style.filter = '';
     this.app.audio.setMuffle(w);
   }
 
