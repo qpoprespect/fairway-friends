@@ -23,7 +23,7 @@ export class Bets {
   }
 
   money() { return Math.max(0, Math.round(this.game.app.profile.money || 0)); }
-  open() { const s = this.live || this.game.snap; return !!(s && s.betsOpen && s.state === 'playing' && this.game.net.online); }
+  open() { const s = this.live || this.game.snap; return !!(s && s.betsOpen && s.state === 'playing'); } // (solo with bots too)
   mine() { return (this.live || this.game.snap)?.bets?.[this.game.myId] || null; }
 
   toggle(show) {

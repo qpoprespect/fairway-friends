@@ -117,7 +117,7 @@ export class Room {
       this.match.order = this.match.order.filter((x) => x !== id);
       delete this.match.balls[id];
       // the last one still alive walked out: only the dead are left, so the round's over
-      if (this.match.order.length && this.match.order.every((pid) => this.match.dead?.[pid]) && ['playing', 'holeEnd', 'party'].includes(this.state)) { this._clearTimers(); this._endMatch(); }
+      if (this.match.order.length && this.match.order.every((pid) => this.match.dead?.[pid] || this._isBot(pid)) && ['playing', 'holeEnd', 'party'].includes(this.state)) { this._clearTimers(); this._endMatch(); }
       else if (this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (this.match.order.length === 0) this.state = 'lobby';
       // free roam with nobody up: the one who left may have been the last one still playing the hole
@@ -585,7 +585,7 @@ export class Room {
     m.ready = (m.ready || []).filter((pid) => pid !== id);
     this.broadcast({ t: 'chat', system: true, text: `☠️ ${this.players.get(id)?.name || 'Someone'} drank ${m.beers?.[id] || 'way too many'} beers and didn't make it. RIP` });
     this._sendMatch({ type: 'died', playerId: id });
-    if (m.order.every((pid) => m.dead[pid])) {
+    if (m.order.every((pid) => m.dead[pid] || this._isBot(pid))) { // (nobody real left: the bots don't play on alone)
       // nobody left: finish the round now (this hole's card is filled in first)
       if (this.state === 'playing') for (const pid of m.order) { const bb = m.balls[pid]; m.scores[pid][m.holeNum] = bb.done ? bb.strokes : m.maxStrokes; }
       this._clearTimers();

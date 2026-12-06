@@ -39,7 +39,7 @@ export class Dares {
   snap() { return this.live || this.game.snap; }
   money() { return Math.max(0, Math.round(this.game.app.profile.money || 0)); }
   /** Dares are on in multiplayer beer golf while the hole is being played. */
-  on() { const s = this.snap(); return !!(s && s.beer && s.state === 'playing' && s.mode !== 'race' && (s.order || []).length > 1 && this.game.net.online && !s.dead?.[this.me]); }
+  on() { const s = this.snap(); return !!(s && s.beer && s.state === 'playing' && s.mode !== 'race' && (s.order || []).length > 1 && !s.dead?.[this.me]); }
   canSend() { return this.on() && !this.sent[this.me]; }
   mine() { return this.book[this.me] || null; }
   /** An accepted shot dare waiting for my next swing ('eyes' / 'putter'), or null. */
