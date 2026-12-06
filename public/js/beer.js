@@ -96,23 +96,16 @@ export class Beer {
     if (!free) this.stock -= n;
     this.total += n;
     progress.bump('beers', n);
-    const wasBelowWasted = this.units <= WASTED_AT, wasBelowBad = this.units <= BAD_AT;
     this.units += this._weight().drunk * n;
     if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + n; g._refreshHud(); }
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
-    if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.bigText(`🎺 BEER BONG!`, 'great', `${n} beers in one go`); g.shake = Math.max(g.shake || 0, 0.35); }
-    // why you'd do this to yourself: the perks
+    if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
+    // the only message while drinking: every 5th beer earns a mulligan (no per-beer chatter — too much on screen)
     const slammed = g.snap?.beers?.[this.myId] || 0;
-    this._later(() => {
-      if (mulligansFor(slammed) > mulligansFor(slammed - n)) g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good');
-      else g.flash(`🍺 Liquid courage: +${Math.round((g.courage() - 1) * 100)}% distance${mulligansFor(slammed) < 3 ? ` • ${5 - (slammed % 5)} more for a mulligan` : ''}`, 'good');
-    }, 2600);
+    if (mulligansFor(slammed) > mulligansFor(slammed - n)) this._later(() => g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good'), 2600);
     if (this.units > BLACKOUT_AT && !this.flipping) { this.flipping = true; this._later(() => this._coinFlip(), 2500); }
-    else if (this.units >= BLACKOUT_AT - 5 * this._weight().drunk) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${this._beersFor(BLACKOUT_AT)} it's a coin flip whether you wake up`, 'bad'), 3500);
-    else if (wasBelowBad && this.units > BAD_AT) this._later(() => g.flash(`🥴 Over ${this._beersFor(BAD_AT)}… everything is getting blurry and quiet`, 'bad'), 3500);
-    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`😵‍💫 Over ${this._beersFor(WASTED_AT)}… your vision's closing in and you're seeing a little double`, ''), 3500);
     this.hud();
   }
 
