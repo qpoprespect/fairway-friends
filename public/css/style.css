@@ -383,8 +383,8 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .beer-fx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.5s;
   background: radial-gradient(ellipse at center, rgba(255, 170, 40, 0.1) 0%, rgba(255, 170, 40, 0.12) 35%, rgba(120, 70, 0, 0.45) 70%, rgba(40, 20, 0, 0.85) 100%);
   animation: beerPulse 3.7s ease-in-out infinite alternate; }
-.wasted-fx { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 2s;
-  background: radial-gradient(ellipse 60% 55% at 50% 50%, transparent 25%, rgba(0, 0, 0, 0.55) 60%, rgba(0, 0, 0, 0.96) 100%);
+.wasted-fx { position: absolute; inset: -18%; pointer-events: none; opacity: 0; transition: opacity 2s; /* oversized so its edges never show while it wobbles */
+  background: radial-gradient(ellipse 45% 42% at 50% 50%, transparent 30%, rgba(0, 0, 0, 0.55) 68%, rgba(0, 0, 0, 0.96) 100%);
   animation: wastedPulse 2.3s ease-in-out infinite alternate; }
 @keyframes wastedPulse { from { transform: scale(1.05) rotate(-1deg); } to { transform: scale(0.92) rotate(1.2deg); } }
 @keyframes beerPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
