@@ -611,8 +611,9 @@ export class Roam {
         if (c.spin > 0) { const d = Math.min(c.spin, dt * 11); c.yaw += d; c.spin -= d; } // spun out
         const wd = this._wade(c.x, c.z);
         const nx = c.x + Math.sin(c.yaw) * c.sp * wd * dt, nz = c.z + Math.cos(c.yaw) * c.sp * wd * dt;
+        const px = c.x, pz = c.z;
         if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
-        this._ram(c, now);
+        this._ram(c, now, px, pz);
         c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
         me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
         if (now - (c._sent || 0) > 100) { c._sent = now; this._sendCart(c); }
@@ -626,7 +627,7 @@ export class Roam {
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
         const wd = this._wade(me.x, me.z);
         const nx = me.x + dx * wd * dt, nz = me.z + dz * wd * dt;
-        if (this._walkable(nx, nz) && !this._inCart(nx, nz)) { me.x = nx; me.z = nz; } else me.sp = 0;
+        if (this._walkable(nx, nz) && (!this._inCart(nx, nz) || this._inCart(me.x, me.z))) { me.x = nx; me.z = nz; } else me.sp = 0; // (already under a cart: you can always walk out)
       } else if (!mine) me.sp = 0;
       me.rx = me.x; me.rz = me.z; me.ryaw = me.yaw; me.rsp = me.sp;
       if (!mine || mine.driver === this.myId) this._sendMove();
@@ -703,7 +704,11 @@ export class Roam {
     return this.carts.some((c) => this._cartPts(c).some(([cx, cz]) => Math.hypot(cx - x, cz - z) < 1.05));
   }
   /** My cart hitting other carts or golfers: fast enough and they go over. */
-  _ram(c, now) {
+  _ram(c, now, px = c.x, pz = c.z) {
+    // driving INTO something stops you there; reversing or steering away from it always works (it used to
+    // bounce the speed back and forth every frame while still touching, so you were stuck for good)
+    const into = (ox, oz) => (Math.sin(c.yaw) * (ox - px) + Math.cos(c.yaw) * (oz - pz)) * Math.sign(c.sp) > 0;
+    const block = () => { c.x = px; c.z = pz; c.sp = 0; };
     const mine = this._cartPts(c, c.x, c.z, c.yaw);
     const fast = Math.abs(c.sp);
     for (const o of this.carts) {
@@ -716,11 +721,7 @@ export class Roam {
         o._ramT = now;
         this.game.net.send({ t: 'act', act: 'tip', target: o.id, dir: round(c.yaw) });
         c.sp *= 0.45;
-      } else {
-        // bump: back off the way we came
-        c.x -= Math.sin(c.yaw) * c.sp * 0.05; c.z -= Math.cos(c.yaw) * c.sp * 0.05;
-        c.sp *= -0.25;
-      }
+      } else if (into(o.rx ?? o.x, o.rz ?? o.z)) block(); // bump
     }
     for (const [pid, p] of Object.entries(this.pos)) {
       if (pid === this.myId || c.driver !== this.myId || this.cartOf(pid) || !this.roaming(pid)) continue;
@@ -729,7 +730,7 @@ export class Roam {
         p._ramT = now;
         this.game.net.send({ t: 'act', act: 'knock', target: pid, dir: round(c.yaw) });
         c.sp *= 0.7;
-      } else if (!this.isKnocked(pid)) { c.sp *= -0.25; }
+      } else if (!this.isKnocked(pid) && into(p.rx, p.rz)) block();
     }
   }
 
