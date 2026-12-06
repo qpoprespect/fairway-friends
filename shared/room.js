@@ -240,7 +240,8 @@ export class Room {
         const cur = m.carts[cid] || { driver: null, pass: null };
         if (m.tipped?.[cid] && this.now() - m.tipped[cid] < 4000) return; // tipped over: nobody's getting in yet
         // seats: you can only take an empty seat or leave your own
-        const seat = (want, have) => (want === id && !have ? id : want == null && have === id ? null : have);
+        const mineToUse = !m.cartOwners || !m.cartOwners[cid] || m.cartOwners[cid] === id; // no stealing friends' carts
+        const seat = (want, have) => (want === id && !have && mineToUse ? id : want == null && have === id ? null : have);
         const next = { id: cid, x: +msg.x || 0, z: +msg.z || 0, yaw: +msg.yaw || 0, sp: +msg.sp || 0, driver: seat(msg.driver ?? null, cur.driver), pass: seat(msg.pass ?? null, cur.pass) };
         // only the driver (or someone getting in/out) can move it
         if (cur.driver && cur.driver !== id) { next.x = cur.x; next.z = cur.z; next.yaw = cur.yaw; next.sp = cur.sp; }
@@ -360,6 +361,7 @@ export class Room {
     m.roam = course.kind !== 'mini';
     m.ready = [];
     m.carts = {};
+    m.cartOwners = m.order.slice(); // cart i is order[i]'s (as parked at the start of the hole)
     m.pos = {};
     m.items = m.roam && m.mode !== 'race' && m.order.length > 1 && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
     m.turn = null;

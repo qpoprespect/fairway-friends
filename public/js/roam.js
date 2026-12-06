@@ -557,7 +557,7 @@ export class Roam {
     let best = null, bs = Infinity;
     for (const c of this.carts) {
       const d = Math.hypot(c.rx - me.x, c.rz - me.z);
-      if (d > 3.6 || c.tip || (c.driver && c.pass)) continue;
+      if (d > 3.6 || c.tip || (c.driver && c.pass) || (c.owner && c.owner !== this.myId)) continue; // your own cart only
       const score = d - (c.owner === this.myId ? 3 : 0) - (!c.driver ? 1.5 : 0);
       if (score < bs) { bs = score; best = c; }
     }
@@ -569,7 +569,10 @@ export class Roam {
     const seat = this.seatOf(this.myId, c);
     const side = seat === 'driver' ? 1 : -1;
     const cy = Math.cos(c.ryaw), sy = Math.sin(c.ryaw);
-    me.x = c.rx + side * 1.3 * cy; me.z = c.rz - side * 1.3 * sy;
+    const spots = [];
+    for (const dist of [1.3, 1.9, 2.6]) for (const [ax, az] of [[side, 0], [-side, 0], [0, -1.3], [0, 1.3]]) spots.push([c.rx + ax * dist * cy + az * dist * sy, c.rz - ax * dist * sy + az * dist * cy]);
+    const ok = spots.find(([x, z]) => this._walkable(x, z) && !this._inCart(x, z)) || spots[0];
+    me.x = ok[0]; me.z = ok[1];
     me.rx = me.x; me.rz = me.z; me.yaw = c.ryaw; me.ryaw = c.ryaw; me.sp = 0;
     if (seat === 'driver') { c.driver = null; c.sp = 0; } else c.pass = null;
     this._sendCart(c);
@@ -670,7 +673,8 @@ export class Roam {
         c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
         me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
         if (now - (c._sent || 0) > 100) { c._sent = now; this._sendCart(c); }
-      } else if (!mine && !busy && !this.isKnocked(this.myId) && !this.queued()) {
+      } else if (!mine && !busy && !this.isKnocked(this.myId)) {
+        const queued = this.queued(); // waiting your turn at your ball: you can move around, just not wander off
         // walk
         const sprint = keys.ShiftLeft || keys.ShiftRight;
         me.yaw += (turn * TURN + Math.sin(tt * 0.9) * 0.9 * L) * dt;
@@ -680,7 +684,10 @@ export class Roam {
         const dx = Math.sin(me.yaw) * v + Math.cos(me.yaw) * stagger, dz = Math.cos(me.yaw) * v - Math.sin(me.yaw) * stagger;
         const wd = this._wade(me.x, me.z);
         const nx = me.x + dx * wd * dt, nz = me.z + dz * wd * dt;
-        if (this._walkable(nx, nz) && (!this._inCart(nx, nz) || this._inCart(me.x, me.z))) { me.x = nx; me.z = nz; } else me.sp = 0; // (already under a cart: you can always walk out)
+        const stuckHere = !this._walkable(me.x, me.z) || this._inCart(me.x, me.z); // (a bad spot: any step out is fine)
+        const sbq = queued ? this.snap.balls[this.myId] : null;
+        const leash = !sbq?.pos || Math.hypot(sbq.pos[0] - nx, sbq.pos[2] - nz) < AT_BALL || Math.hypot(sbq.pos[0] - nx, sbq.pos[2] - nz) < Math.hypot(sbq.pos[0] - me.x, sbq.pos[2] - me.z);
+        if (leash && (stuckHere || (this._walkable(nx, nz) && !this._inCart(nx, nz)))) { me.x = nx; me.z = nz; } else me.sp = 0; // (already under a cart: you can always walk out)
       } else if (!mine) me.sp = 0;
       me.rx = me.x; me.rz = me.z; me.ryaw = me.yaw; me.rsp = me.sp;
       if (!mine || mine.driver === this.myId) this._sendMove();
@@ -690,10 +697,12 @@ export class Roam {
     if (roam && sb && sb.pos && !sb.done && g.turn !== this.myId && !(g.playback && g.playback.pid === this.myId)) {
       const d = Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z);
       const ready = (this.snap.ready || []).includes(this.myId);
-      const near = d < (mine ? AT_BALL + 4 : AT_BALL);
+      // in your cart you're never 'at your ball': get out (F) and walk up to it to hit
+      if (mine && d < AT_BALL + 4 && !this._outHint) { this._outHint = true; g.flash('🛺 At your ball — press F to get out of your cart', ''); }
+      if (!mine && d > AT_BALL + 6) this._outHint = false;
+      const near = !mine && d < AT_BALL;
       if (near && !ready && now - (this._atBallSent || 0) > 1500) {
         const first = this.readySent !== sb.strokes;
-        if (mine && first) this._exitCart(mine); // hop out once on arrival; never again (you can get back in)
         this.readySent = sb.strokes;
         this._atBallSent = now;
         g.net.send({ t: 'atBall' });
@@ -878,12 +887,17 @@ export class Roam {
     else if (sb && sb.pos) main = `⛳ Your ball <b>${Math.round(Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z))} m</b>`;
     else main = '';
     let prompt = '';
-    if (cart) prompt = '<kbd>F</kbd> hop out';
+    if (cart) {
+      const sb = s.balls?.[this.myId];
+      const atBall = sb?.pos && !sb.done && Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z) < AT_BALL + 4;
+      prompt = atBall ? '<kbd>F</kbd> get out to hit your ball' : '<kbd>F</kbd> hop out';
+    }
     else if (this.nearGirl(me.x, me.z)) prompt = '<kbd>F</kbd> rizz the cart girl 😏';
     else if (this.girl && !this.girl.slap && this.cutOff() && Math.hypot(this.girl.x - me.x, this.girl.z - me.z) < 5.5) prompt = "🖐️ She's not talking to you this round";
     else {
       const near = this._pickCart(me);
-      if (near) prompt = `<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : near.owner === this.myId ? 'get in your cart' : 'take ' + escapeHtml(g.playerName(near.owner)) + "'s cart"}`;
+      if (near) prompt = '<kbd>F</kbd> get in your cart';
+      else if (this.carts.some((c) => c.owner !== this.myId && Math.hypot(c.rx - me.x, c.rz - me.z) < 3)) prompt = "🔒 Not your cart";
     }
     // controls reminder only on the first hole
     const help = s.holeNum === 0 && !cart ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk • <kbd>Shift</kbd> run' : s.holeNum === 0 && cart && cart.driver === this.myId ? 'Ram someone to tip them over 💥' : '';

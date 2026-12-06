@@ -180,7 +180,7 @@ export class Beer {
       if (ch && ch.state === 'dead') ch.setState('idle');
       g.net.send({ t: 'act', act: 'wake' });
       this.hangover = HANGOVER_HOLES;
-      g.bigText('HUNGOVER 🤕', 'bad', 'Shaky hands, weak swing, slow legs, everything is too bright. Drink a Pedialite (P) to cure it');
+      g.bigText('HUNGOVER 🤕', 'bad', 'Shaky hands, weak swing, slow legs, everything is too bright. Drink a Pedialyte (P) to cure it');
       g.flash('🤕 You wake up on the fairway. Your head is POUNDING.', 'bad');
       this.hud();
     }, 8000);
@@ -222,15 +222,15 @@ export class Beer {
     if (this.hangover > 0 && --this.hangover === 0) this.game.flash('😮‍💨 Your hangover finally wore off', 'good');
   }
 
-  /** P: drink a Pedialite. Only cures a hangover. */
-  pedialite() {
+  /** P: drink a Pedialyte. Only cures a hangover. */
+  pedialyte() {
     const g = this.game, p = g.app.profile;
     if (!g.snap || g.finished || this.dead) return;
     if (!this.hungover()) { g.flash("🧃 You're not hungover — save it", ''); return; }
-    if (!consume(p, 'pedialite')) { g.flash('🧃 No Pedialite — buy some in the Pro Shop', 'bad'); return; }
+    if (!consume(p, 'pedialyte')) { g.flash('🧃 No Pedialyte — buy some in the Pro Shop', 'bad'); return; }
     this.hangover = 0;
     g.showEmote(this.myId, '🧃');
-    g.flash('🧃 Pedialite — hangover cured!', 'good');
+    g.flash('🧃 Pedialyte — hangover cured!', 'good');
     this.hud();
   }
 
@@ -322,7 +322,7 @@ export class Beer {
         if (this.pukeSick) {
           this.pukeSick = false;
           this.hangover = HANGOVER_HOLES;
-          g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'Out of nowhere it all came up. Shaky hands, weak swing, slow legs for 2 holes — drink a Pedialite (P) to cure it', 'ur a pussy!');
+          g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'Out of nowhere it all came up. Shaky hands, weak swing, slow legs for 2 holes — drink a Pedialyte (P) to cure it', 'ur a pussy!');
         } else g.flash('🤮 Your body has rejected the beer', 'bad');
       }
     }
@@ -360,7 +360,7 @@ export class Beer {
     let hc = $('hud-hang');
     if (!hc && btn.parentElement) { hc = document.createElement('div'); hc.id = 'hud-hang'; hc.className = 'hud-puke'; hc.style.background = 'rgba(150, 70, 160, 0.92)'; btn.parentElement.appendChild(hc); }
     if (hc) {
-      const ht = show && this.hungover() ? `🤕 Hungover (${this.hangover} hole${this.hangover > 1 ? 's' : ''}) • ${count(this.game.app.profile, 'pedialite') > 0 ? `P = Pedialite (${count(this.game.app.profile, 'pedialite')})` : 'get Pedialite in the Pro Shop'}` : '';
+      const ht = show && this.hungover() ? `🤕 Hungover (${this.hangover} hole${this.hangover > 1 ? 's' : ''}) • ${count(this.game.app.profile, 'pedialyte') > 0 ? `P = Pedialyte (${count(this.game.app.profile, 'pedialyte')})` : 'get Pedialyte in the Pro Shop'}` : '';
       if (hc.textContent !== ht) hc.textContent = ht;
       hc.classList.toggle('hidden', !ht);
     }

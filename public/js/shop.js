@@ -10,20 +10,20 @@ export const START_MONEY = 100;
 export const SHOP_ITEMS = [
   // ---- beer: which beer your beer button shotguns
   { id: 'beer-basic', cat: 'beer', kind: 'equip', name: 'Bogey Light', icon: '🍺', price: 0, desc: 'The house beer. Does the job.' },
-  { id: 'beer-ultra', cat: 'beer', kind: 'equip', name: 'Ultra Light', icon: '🥛', price: 150, desc: 'Half as drowsy per beer — sway less, still counts for Beer Mulligans.' },
-  { id: 'beer-ipa', cat: 'beer', kind: 'equip', name: 'Hazy IPA', icon: '🍻', price: 300, desc: 'Liquid Courage kicks in twice as fast: max bonus distance after fewer beers.' },
-  { id: 'beer-champ', cat: 'beer', kind: 'equip', name: 'Champagne', icon: '🍾', price: 650, desc: 'Classy. Never makes you puke, and the cart girl gives you 15 instead of 10.' },
+  { id: 'beer-ultra', cat: 'beer', kind: 'equip', name: 'Ultra Light', icon: '🥛', price: 400, desc: 'Half as drowsy per beer — sway less, still counts for Beer Mulligans.' },
+  { id: 'beer-ipa', cat: 'beer', kind: 'equip', name: 'Hazy IPA', icon: '🍻', price: 750, desc: 'Liquid Courage kicks in twice as fast: max bonus distance after fewer beers.' },
+  { id: 'beer-champ', cat: 'beer', kind: 'equip', name: 'Champagne', icon: '🍾', price: 1600, desc: 'Classy. Never makes you puke, and the cart girl gives you 15 instead of 10.' },
   // ---- recovery: press P during a round
-  { id: 'pedialite', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialite (3)', icon: '🧃', price: 120, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
+  { id: 'pedialyte', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialyte (3)', icon: '🧃', price: 300, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
   // ---- zyns: press Z during a round to pop one
-  { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Wintergreen (5)', icon: '🟢', price: 80, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
-  { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Cool Mint 15mg (5)', icon: '🧊', price: 200, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },
+  { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Wintergreen (5)', icon: '🟢', price: 200, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
+  { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Cool Mint 15mg (5)', icon: '🧊', price: 500, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },
   // ---- carts: your golf cart
   { id: 'cart-basic', cat: 'cart', kind: 'equip', name: 'Club Cart', icon: '🛺', price: 0, desc: 'Standard issue.' },
-  { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 400, desc: '+40% top speed and quicker off the line.' },
+  { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 1000, desc: '+40% top speed and quicker off the line.' },
   // ---- party gear: buy once, use with its key
-  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 450, desc: 'Press H mid-round: chug 5 beers in one go (uses 5 from your cooler). Mulligans come fast, so does the floor.' },
-  { id: 'cart-monster', cat: 'cart', kind: 'equip', name: 'Monster Cart', icon: '🛻', price: 900, desc: '+20% speed, nobody can tip you over, and you tip others at lower speed.' },
+  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 1100, desc: 'Press H mid-round: chug 5 beers in one go (uses 5 from your cooler). Mulligans come fast, so does the floor.' },
+  { id: 'cart-monster', cat: 'cart', kind: 'equip', name: 'Monster Cart', icon: '🛻', price: 2250, desc: '+20% speed, nobody can tip you over, and you tip others at lower speed.' },
 ];
 export const DEFAULT_GEAR = { beer: 'beer-basic', cart: 'cart-basic' };
 export const itemById = (id) => SHOP_ITEMS.find((i) => i.id === id) || null;
