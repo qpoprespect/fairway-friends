@@ -60,8 +60,8 @@ const done = new Promise((resolve) => {
       if (ev.type === 'raceEnd' && bt === A) console.log('   race', ev.results.map((r) => `${r.name}:${r.time ?? (r.crash ? 'crash' : 'dnf')}`).join(' '));
       // golf holes: walk to the ball (bots just declare they're there)
       const mb = m.match.balls?.[bt.id];
-      if (m.match.roam && m.match.state === 'playing' && mb && mb.pos && !mb.done && m.match.turn !== bt.id && !m.match.ready.includes(bt.id) && bt.readyFor !== mb.strokes) {
-        bt.readyFor = mb.strokes;
+      if (m.match.roam && m.match.state === 'playing' && mb && mb.pos && !mb.done && m.match.turn !== bt.id && !m.match.ready.includes(bt.id) && bt.readyFor !== m.match.holeNum + ":" + mb.strokes) {
+        bt.readyFor = m.match.holeNum + ":" + mb.strokes;
         setTimeout(() => bt.send({ t: 'atBall' }), bt === A ? 200 : 400);
       }
       if (ev.type === 'turn' && ev.playerId === bt.id) {

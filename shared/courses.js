@@ -37,12 +37,6 @@ export const COURSES = [
         hills: [[42, 170, 55, 14], [-70, 260, 40, 9]], bunkers: [[-3, 190, 10, 5, 70], [16, 320, 5, 6, 0], [-16, 330, 5, 6, 0]] },
       { name: 'Beach Break', par: 3, path: [[0, 0], [-28, 138]], fw: 0, green: [13, 11], pin: [2, 1], teeH: 7, greenH: 2,
         bunkers: [[-10, 100, 18, 9, 20], [-45, 135, 8, 10, 0], [-14, 152, 6, 4, 0]], water: [[30, 110, 20, 40, 0]] },
-      { name: 'Coconut Grove', par: 4, path: [[0, 0], [-12, 175], [8, 335]], fw: 32, green: [15, 13], pin: [2, 2], teeH: 5, greenH: 4,
-        bunkers: [[-34, 190, 8, 6, 0], [24, 325, 6, 5, 0]], trees: [[18, 150, 1.2], [26, 162, 1.1]], hills: [[-60, 260, 40, 6]] },
-      { name: 'Shipwreck', par: 3, path: [[0, 0], [10, 155]], fw: 0, green: [14, 12], pin: [-2, 2], teeH: 8, greenH: 3,
-        water: [[4, 88, 28, 20, 10]], bunkers: [[-12, 160, 6, 5, 0], [26, 150, 5, 5, 0]] },
-      { name: 'Treasure Hunt', par: 5, path: [[0, 0], [20, 210], [-20, 360], [0, 480]], fw: 32, green: [16, 13], pin: [3, -2], teeH: 6, greenH: 4,
-        bunkers: [[44, 220, 9, 6, 0], [-44, 360, 8, 6, 0], [18, 490, 6, 5, 0]], water: [[-50, 270, 18, 30, 20]] },
       { name: 'Sunset Finish', par: 4, path: [[0, 0], [15, 185], [0, 355]], fw: 32, green: [15, 12], pin: [0, 3], teeH: 6, greenH: 3,
         water: [[6, 318, 24, 9, 0]], bunkers: [[38, 200, 9, 6, 0], [-18, 365, 6, 5, 0]] },
     ],
@@ -75,12 +69,6 @@ export const COURSES = [
         water: [[10, 300, 60, 6, 30]], bunkers: [[-40, 230, 9, 6, 0], [35, 470, 7, 5, 0], [0, 505, 6, 4, 0]], hills: [[-60, 350, 50, 12]] },
       { name: "Eagle's Nest", par: 3, path: [[0, 0], [20, 182]], fw: 0, green: [15, 13], pin: [-3, -2], teeH: 36, greenH: 4,
         bunkers: [[38, 170, 6, 8, 0], [4, 196, 7, 4, 0]], water: [[-20, 110, 20, 22, 0]] },
-      { name: 'Cable Car', par: 4, path: [[0, 0], [15, 170], [0, 330]], fw: 30, green: [15, 13], pin: [-2, 2], teeH: 22, greenH: 8,
-        bunkers: [[38, 185, 9, 6, 0], [-20, 320, 6, 6, 0]], trees: [[-24, 150, 1.3], [-32, 165, 1.2]] },
-      { name: 'Frozen Lake', par: 3, path: [[0, 0], [-8, 160]], fw: 0, green: [14, 12], pin: [2, 1], teeH: 14, greenH: 4,
-        water: [[-4, 95, 30, 24, 0]], bunkers: [[10, 168, 6, 4, 0], [-22, 156, 5, 5, 0]] },
-      { name: 'Ski Jump', par: 5, path: [[0, 0], [0, 220], [-50, 360], [-40, 485]], fw: 30, green: [15, 14], pin: [0, 3], teeH: 40, greenH: 6,
-        bunkers: [[-24, 240, 9, 6, 0], [-70, 370, 8, 6, 0], [-22, 475, 6, 5, 0]], hills: [[40, 300, 45, 12]] },
       { name: 'Base Camp', par: 4, path: [[0, 0], [0, 180], [-10, 345]], fw: 32, green: [16, 13], pin: [2, 0], teeH: 12, greenH: 9,
         water: [[0, 255, 70, 7, -8]], bunkers: [[24, 160, 8, 6, 0], [-28, 340, 6, 6, 0], [8, 362, 6, 4, 0]] },
     ],
@@ -113,12 +101,6 @@ export const COURSES = [
         trees: [[-4, 140, 1.2], [12, 225, 1.0], [-20, 240, 1.1]], bunkers: [[28, 300, 7, 7, 0]] },
       { name: 'Sidewinder', par: 4, path: [[0, 0], [30, 120], [-20, 240], [10, 345]], fw: 28, green: [14, 13], pin: [-2, 2], teeH: 9, greenH: 4,
         bunkers: [[48, 140, 9, 7, 0], [-40, 230, 9, 6, 0], [-6, 352, 5, 5, 0]], water: [[-12, 300, 10, 12, 0]] },
-      { name: 'Tumbleweed', par: 4, path: [[0, 0], [-15, 175], [5, 330]], fw: 28, green: [15, 13], pin: [2, 2], teeH: 6, greenH: 5,
-        bunkers: [[12, 190, 10, 8, 0], [-30, 210, 8, 6, 0], [22, 330, 6, 5, 0]], trees: [[-30, 280, 1.1]] },
-      { name: 'Rattlesnake', par: 3, path: [[0, 0], [12, 150]], fw: 0, green: [14, 12], pin: [-2, -1], teeH: 9, greenH: 4,
-        bunkers: [[6, 110, 16, 8, 10], [28, 158, 6, 5, 0], [-6, 166, 6, 4, 0]] },
-      { name: 'Gold Rush', par: 5, path: [[0, 0], [10, 220], [60, 350], [55, 475]], fw: 28, green: [15, 13], pin: [3, 2], teeH: 5, greenH: 7,
-        bunkers: [[-14, 240, 9, 8, 0], [84, 340, 8, 6, 0], [36, 470, 6, 6, 0]], hills: [[-50, 330, 45, 14]] },
       { name: 'Mirage', par: 4, path: [[0, 0], [0, 200], [20, 360]], fw: 30, green: [15, 13], pin: [3, 2], teeH: 7, greenH: 4,
         water: [[-30, 250, 18, 70, 10]], bunkers: [[30, 165, 9, 7, 0], [40, 350, 6, 6, 0]] },
     ],
@@ -151,12 +133,6 @@ export const COURSES = [
         trees: [[-6, 240, 1.8]], bunkers: [[-34, 310, 7, 6, 0], [12, 336, 6, 5, 0]] },
       { name: 'Brookside', par: 4, path: [[0, 0], [20, 180], [10, 340]], fw: 30, green: [14, 13], pin: [3, -2], teeH: 7, greenH: 4,
         water: [[15, 240, 70, 6, -10]], bunkers: [[36, 160, 8, 7, 0], [-8, 330, 6, 6, 0]] },
-      { name: 'Windmill Lane', par: 4, path: [[0, 0], [10, 170], [-5, 335]], fw: 32, green: [15, 13], pin: [2, 2], teeH: 5, greenH: 6,
-        bunkers: [[-20, 185, 9, 6, 0], [16, 345, 6, 5, 0]], trees: [[30, 220, 1.3]] },
-      { name: 'Duck Pond', par: 3, path: [[0, 0], [5, 150]], fw: 0, green: [14, 12], pin: [-2, 2], teeH: 5, greenH: 4,
-        water: [[-20, 130, 14, 18, 0]], bunkers: [[16, 160, 6, 5, 0], [-4, 168, 6, 4, 0]] },
-      { name: 'Long Meadow', par: 5, path: [[0, 0], [-10, 220], [30, 360], [25, 490]], fw: 32, green: [16, 13], pin: [0, 3], teeH: 4, greenH: 6,
-        bunkers: [[-34, 235, 9, 7, 0], [50, 350, 8, 6, 0], [8, 500, 6, 5, 0]], water: [[45, 270, 70, 6, -20]] },
       { name: 'Clubhouse', par: 4, path: [[0, 0], [-15, 175], [0, 350]], fw: 32, green: [16, 13], pin: [-3, 2], teeH: 5, greenH: 7,
         bunkers: [[10, 190, 8, 7, 0], [20, 340, 6, 7, 0], [-20, 345, 6, 7, 0]], water: [[-48, 230, 16, 30, 0]] },
     ],
@@ -189,12 +165,6 @@ export const COURSES = [
         trees: [[-40, 190, 1.4], [-48, 205, 1.2]], bunkers: [[-80, 290, 6, 6, 0], [-46, 310, 6, 5, 0]] },
       { name: 'Midnight Ridge', par: 3, path: [[0, 0], [0, 175]], fw: 0, green: [15, 13], pin: [3, 3], teeH: 3, greenH: 12,
         bunkers: [[-16, 165, 6, 6, 0], [16, 182, 6, 5, 0], [0, 150, 10, 4, 0]] },
-      { name: 'Lantern Walk', par: 4, path: [[0, 0], [-10, 170], [5, 330]], fw: 30, green: [15, 13], pin: [2, -2], teeH: 6, greenH: 5,
-        bunkers: [[18, 180, 8, 6, 0], [-16, 335, 6, 5, 0]], trees: [[-34, 220, 1.3], [-40, 234, 1.2]] },
-      { name: 'Firefly Bay', par: 3, path: [[0, 0], [-10, 150]], fw: 0, green: [14, 12], pin: [2, 1], teeH: 7, greenH: 3,
-        water: [[-4, 85, 26, 24, 0]], bunkers: [[10, 158, 6, 5, 0]] },
-      { name: 'Milky Way', par: 5, path: [[0, 0], [15, 210], [-25, 360], [-20, 480]], fw: 30, green: [15, 14], pin: [-2, 3], teeH: 5, greenH: 6,
-        bunkers: [[36, 225, 9, 6, 0], [-44, 370, 8, 6, 0], [-4, 488, 6, 5, 0]], water: [[-45, 260, 16, 26, 10]] },
       { name: 'Moon River', par: 4, path: [[0, 0], [0, 190], [20, 350]], fw: 32, green: [15, 13], pin: [-3, 2], teeH: 6, greenH: 4,
         water: [[10, 255, 70, 7, 6]], bunkers: [[30, 175, 8, 6, 0], [36, 345, 6, 6, 0]] },
     ],
@@ -262,7 +232,7 @@ export function buildSchedule(settings) {
   const course = COURSE_MAP[settings.courseId] || COURSES[0];
   let count = course.holes.length;
   if (holesOpt === 'short') count = Math.min(3, count);
-  else if (holesOpt === 'front') count = Math.min(course.kind === 'mini' ? 9 : 6, count); // (full = all 9)
+  else if (holesOpt === 'front') count = Math.min(course.kind === 'mini' ? 9 : 6, count);
   if (settings.mode === 'practice' && typeof settings.startHole === 'number') {
     const s = Math.max(0, Math.min(course.holes.length - 1, settings.startHole));
     return course.holes.slice(s, s + (holesOpt === 'short' ? 1 : course.holes.length)).map((_, i) => ({ courseId: course.id, hole: s + i }));
