@@ -556,3 +556,19 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .pt-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
 .pt-bar div { height: 100%; transition: width 0.15s; }
 .pt-res { font: 700 24px Fredoka; margin: 6px 0; }
+/* 💰 bets on the hole */
+.hud-betbtn { margin-top: 8px; width: 100%; background: linear-gradient(160deg, #f6c445, #e09a1b); color: #2b1a00; font-weight: 800; border: none; }
+.hud-betbtn b { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+.hud-bets { margin-top: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; font-size: 13px; color: #fff; }
+.hud-bets .bets-head { font-weight: 800; color: #f6c445; margin-bottom: 2px; }
+.hud-bets b { color: #f6c445; }
+.bet-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); background: linear-gradient(160deg, rgba(40, 52, 30, 0.97), rgba(20, 28, 18, 0.97)); border: 2px solid #f6c445; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; color: #fff; z-index: 20; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); pointer-events: auto; }
+.bet-panel .bet-title { font: 700 24px Fredoka; text-align: center; color: #f6c445; }
+.bet-panel .bet-sub { text-align: center; font-size: 13px; opacity: 0.85; }
+.bet-panel .bet-players, .bet-panel .bet-amts, .bet-panel .bet-go { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.bet-panel button { cursor: pointer; font: 700 15px Nunito, sans-serif; color: #fff; background: rgba(255, 255, 255, 0.12); border: 2px solid transparent; border-radius: 12px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
+.bet-panel button.on { border-color: #f6c445; background: rgba(246, 196, 69, 0.25); }
+.bet-panel button:disabled { opacity: 0.35; cursor: default; }
+.bet-panel button.primary { background: #f6c445; color: #2b1a00; }
+.bet-panel button.ghost { background: transparent; border-color: rgba(255, 255, 255, 0.3); }
+.bet-panel .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

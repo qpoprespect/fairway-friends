@@ -18,6 +18,7 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 // Orbital strike: on about 1 golf hole in 10 one drops on the course (spot s0, laid out by the clients from a seed).
 // Whoever grabs it first holds it; calling it in goes through the server, which stamps the time; the victim reports
 // where it locked on. It doesn't come back once taken.
+export const BET_AMOUNTS = [50, 100, 250, 500];
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
@@ -289,6 +290,9 @@ export class Room {
         else this._sendMatch({ type: 'ready', playerId: id });
         break;
       }
+      case 'bet':
+        this._onBet(id, msg);
+        break;
       case 'resync': {
         // the Unstuck button: send this player a fresh copy of the match, and nudge the turn order if nobody's up
         const m = this.match;
@@ -326,6 +330,7 @@ export class Room {
     const order = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt).map((p) => p.id);
     this.state = 'playing';
     this.match = {
+      id: Math.random().toString(36).slice(2, 10), // (clients remember which hole's bet payouts they've applied)
       schedule,
       holeNum: -1,
       order,
@@ -377,6 +382,9 @@ export class Room {
     m.items = m.roam && m.mode !== 'race' && m.order.length > 1 && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
     m.turn = null;
     m.shotInProgress = false;
+    // bets on who wins the hole: open from the start of the hole until the first tee shot (2+ players)
+    (m.bets ||= {})[n] = {};
+    m.betsOpen = m.mode !== 'race' && m.mode !== 'practice' && m.order.length > 1;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
     if (m.mode === 'race') { this._startRace(); return; } // Driving: straight onto the road, no tee
@@ -477,6 +485,7 @@ export class Room {
   _onTimeout(pid, shotId) {
     const m = this.match;
     if (!m || m.turn !== pid || m.shotId !== shotId || m.shotInProgress) return;
+    this._closeBets();
     const b = m.balls[pid];
     b.strokes += 1;
     this.broadcast({ t: 'chat', system: true, text: `${this.players.get(pid)?.name || 'Player'} ran out of time (+1 stroke)` });
@@ -493,6 +502,7 @@ export class Room {
     if (shot.frames.length > 30 * 3 * 40) return;
     m.shotInProgress = true;
     m.turnEndsAt = null;
+    this._closeBets();
     const duration = Math.min(40, Math.max(0.5, (shot.frames.length / 3) / 30)) + (shot.windup || 0.35);
     this.broadcast({ t: 'shot', playerId: id, shot }, id);
     const shotId = m.shotId;
@@ -558,6 +568,55 @@ export class Room {
     if (this.state === 'playing' && !m.shotInProgress && (m.turn === id || !m.turn)) this._nextTurn();
   }
 
+  // ---------------------------------------------------------------- bets on the hole
+  /** {t:'bet', on, amt}: who you think wins this hole (you can change it until the first tee shot). */
+  _onBet(id, msg) {
+    const m = this.match;
+    if (!m || this.state !== 'playing' || !m.betsOpen || !m.order.includes(id)) return;
+    const on = String(msg.on || ''), amt = +msg.amt;
+    if (!m.order.includes(on) || m.dead?.[on] || !BET_AMOUNTS.includes(amt)) return;
+    const bets = (m.bets ||= {})[m.holeNum] ||= {};
+    const prev = bets[id];
+    if (prev && prev.on === on && prev.amt === amt) return;
+    bets[id] = { on, amt };
+    const nm = (pid) => this.players.get(pid)?.name || m.names?.[pid]?.name || 'Player';
+    this.broadcast({ t: 'chat', system: true, text: `💰 ${nm(id)} ${prev ? 'changed their bet to' : 'bet'} $${amt} on ${on === id ? 'themselves' : nm(on)}` });
+    this._sendMatch({ type: 'bet', playerId: id });
+  }
+
+  _closeBets() {
+    const m = this.match;
+    if (!m.betsOpen) return;
+    m.betsOpen = false;
+    const n = Object.keys(m.bets?.[m.holeNum] || {}).length;
+    if (n) this.broadcast({ t: 'chat', system: true, text: `💰 Bets are closed (${n} on the hole)` });
+    this._sendMatch({ type: 'betsClosed' });
+  }
+
+  /** Hole over: lowest strokes among those who holed out win (ties all win). Pari-mutuel: the whole pot is split
+   *  between the right picks by stake. Nobody picked a winner (or nobody holed out): everyone gets their money back.
+   *  The result goes in the snapshot (m.betResults[hole]); each client applies its own delta once. */
+  _settleBets() {
+    const m = this.match, h = m.holeNum;
+    m.betsOpen = false;
+    const bets = m.bets?.[h] || {};
+    const ids = Object.keys(bets);
+    if (!ids.length) return;
+    const ok = m.order.filter((pid) => m.balls[pid]?.holed && !m.dead?.[pid]);
+    const best = Math.min(...ok.map((pid) => m.balls[pid].strokes));
+    const winners = ok.filter((pid) => m.balls[pid].strokes === best);
+    const pot = ids.reduce((t, pid) => t + bets[pid].amt, 0);
+    const right = ids.filter((pid) => winners.includes(bets[pid].on));
+    const stake = right.reduce((t, pid) => t + bets[pid].amt, 0);
+    const deltas = {};
+    for (const pid of ids) deltas[pid] = !stake ? 0 : right.includes(pid) ? Math.floor((pot * bets[pid].amt) / stake) - bets[pid].amt : -bets[pid].amt;
+    (m.betResults ||= {})[h] = { deltas, pot, winners, refund: !stake };
+    const nm = (pid) => this.players.get(pid)?.name || m.names?.[pid]?.name || 'Player';
+    const text = !stake ? `💰 Nobody picked the winner — all $${pot} refunded`
+      : `💰 ${winners.map(nm).join(' & ')} won the hole! ` + right.map((pid) => `${nm(pid)} +$${deltas[pid]}`).join(', ');
+    this.broadcast({ t: 'chat', system: true, text });
+  }
+
   _checkMax(pid) {
     const m = this.match;
     const b = m.balls[pid];
@@ -574,6 +633,7 @@ export class Room {
     }
     m.turn = null;
     m.turnEndsAt = null;
+    this._settleBets();
     this.state = 'holeEnd';
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
@@ -762,6 +822,10 @@ export class Room {
       carts: m.carts || {},
       pos: m.pos || {},
       items: this._itemsSnapshot(),
+      bets: m.bets?.[m.holeNum] || {},
+      betsOpen: !!m.betsOpen,
+      betResults: m.betResults || {},
+      id: m.id,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
     };
   }

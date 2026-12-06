@@ -77,6 +77,8 @@ Choose one of these options:
 
 **Season leaderboard:** each calendar month is a season. Games against friends count: wins, games played, beers, blackouts, slaps, aces and crashes. See it in **🏆 Achievements → 📅 Season** (or **📅 Season** on the results screen): it lists you and everyone you've played with this month.
 
+**💰 Bets (multiplayer):** from the start of each hole until the first tee shot, press **K** (or the **💰 Bet** button) and put $50 / $100 / $250 / $500 of your Pro Shop money on who wins the hole, yourself included. You can change your bet until the first tee shot. Lowest score on the hole wins (ties all count; a player who doesn't hole out can't win). All the stakes go into one pot, which is split between everyone who picked a winner, in proportion to what they bet. If nobody picked a winner, everyone gets their money back.
+
 **Fun Golf:** there's no automatic beer between holes; you only get drunk from the beers you slam with B.
 
 ## Controls
@@ -96,6 +98,7 @@ Choose one of these options:
 | Walk (between shots) | **W / S** move, **A / D** turn, **Shift** run |
 | Golf cart | **F** near your own cart to drive it, **F** again to hop out (you have to get out to hit). **W / S** gas and brake, **A / D** steer. Ram another cart at speed to tip it over, or run your buddies down |
 | Shotgun a beer | **B**, or the beer button |
+| Bet on the hole (before the first tee shot) | **K**, or the 💰 Bet button |
 | Gag it up (at your ball, your turn): steady next shot | **X**, or tap the 🤢 chip |
 | Rizz the cart girl | **F** when you're next to her cart |
 | Skip the walk (solo) | **T** |
@@ -119,6 +122,7 @@ public/js/          Browser client (three.js)
   game.js           In-match controller: input, camera, shot playback, HUD
   roam.js           Walking between shots, golf carts, the beer cart girl
   beer.js           Beer button: shotgun, throw up, blackout, rizz
+  bets.js           Bets on the hole: the K panel, the bets list, paying out your win / loss once
   race.js           The night race home after the round
   world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
   character.js      Procedural, customizable golfers with swing and celebration animations
