@@ -71,6 +71,8 @@ Choose one of these options:
 
 **Beer button (any golf mode):** press **B** to shotgun a beer (own a **Beer Bong** from the Pro Shop? press **H** to chug 5 at once). Each one makes you drowsier: the golfer sways, the screen goes hazy, and your aim, power meter and steering wobble. You no longer throw up automatically: when it's your turn at your ball, press **X** to gag it all up and your next shot has zero sway (then you're back to your usual drunk). You carry 10 beers; when you run out, find the pink **cart girl** driving around the course and press **F** to rizz her up for more (pick a line, but some lines work better than others). Careful: 1 in 10 times she's had enough, gets out and **slaps** you, and won't serve you again that round (your friends can still rizz her, and she only slaps one person a round). **Why drink?** *Liquid Courage*: the drunker you are, the further you hit (up to +12% distance; the meter and club distances include it). *Beer Mulligans*: every 5 beers you slam takes a stroke off your total (up to 3). Every beer you slam goes on the **beer chart** (🍺 column on the leaderboard and the Tab scorecard). Past 20 beers a little tunnel vision creeps in; past 40 it gets bad: more sway, a closing tunnel, a blurry screen and muffled sound. Past your limit (40 beers for a Lightweight, 50 Middleweight, 60 Heavyweight) it's a coin flip: either you black out (+2 strokes, and you wake up **hungover** for 2 holes: shaky hands, a weaker swing, slow legs and a too-bright throbbing screen; drink a **Pedialyte** from the Pro Shop, press **P**, to cure it) (and once a round there's a 1 in 10 chance you randomly throw up out of nowhere and get the same hangover) or you die and sit out the rest of the round (spectating in multiplayer; in solo the round ends). Stuck? **Menu → 🆘 Unstuck** (or **U**) puts you back by your ball or on the road.
 
+**💰 Bets (multiplayer):** from the start of each hole until the first tee shot, press **K** (or the **💰 Bet** button) and put $50 / $100 / $250 / $500 of your Pro Shop money on who wins the hole, yourself included. You can change your bet until the first tee shot. Lowest score on the hole wins (ties all count; a player who doesn't hole out can't win). All the stakes go into one pot, which is split between everyone who picked a winner, in proportion to what they bet. If nobody picked a winner, everyone gets their money back.
+
 **Fun Golf:** there's no automatic beer between holes; you only get drunk from the beers you slam with B.
 
 ## Controls
@@ -90,6 +92,7 @@ Choose one of these options:
 | Walk (between shots) | **W / S** move, **A / D** turn, **Shift** run |
 | Golf cart | **F** near your own cart to drive it, **F** again to hop out (you have to get out to hit). **W / S** gas and brake, **A / D** steer. Ram another cart at speed to tip it over, or run your buddies down |
 | Shotgun a beer | **B**, or the beer button |
+| Bet on the hole (before the first tee shot) | **K**, or the 💰 Bet button |
 | Gag it up (at your ball, your turn): steady next shot | **X**, or tap the 🤢 chip |
 | Rizz the cart girl | **F** when you're next to her cart |
 | Skip the walk (solo) | **T** |
@@ -113,6 +116,7 @@ public/js/          Browser client (three.js)
   game.js           In-match controller: input, camera, shot playback, HUD
   roam.js           Walking between shots, golf carts, the beer cart girl
   beer.js           Beer button: shotgun, throw up, blackout, rizz
+  bets.js           Bets on the hole: the K panel, the bets list, paying out your win / loss once
   race.js           The night race home after the round
   world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
   character.js      Procedural, customizable golfers with swing and celebration animations

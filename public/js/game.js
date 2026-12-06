@@ -9,6 +9,7 @@ import { Roam } from './roam.js';
 import { Beer } from './beer.js';
 import { Race } from './race.js';
 import { Pickups } from './pickups.js';
+import { Bets } from './bets.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 import { gearOf, beerFx } from './shop.js';
@@ -128,6 +129,7 @@ export class Game {
     this.roam = new Roam(this);
     this.beer = new Beer(this);
     this.pickups = new Pickups(this);
+    this.bets = new Bets(this);
     this.unsubs = [
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
@@ -182,6 +184,7 @@ export class Game {
       if (e.code === 'KeyP' && !e.repeat) { this.beer.pedialyte(); return; }
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }
+      if (e.code === 'KeyK' && !e.repeat) { this.bets.toggle(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
       if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
@@ -1130,6 +1133,7 @@ export class Game {
     if (this.snap?.state === 'playing' && this.snap.turn && this.snap.turn !== this.turn && !this.playback && !this.queue.length && !this.race) this._beginTurn(this.snap.turn);
     this.roam.update(dt);
     this.pickups.update(dt);
+    this.bets.update();
     this.beer.update();
     this._updateGreenRead();
     this._updateCharacters(dt);
@@ -1788,6 +1792,7 @@ export class Game {
     for (const [, b] of this.balls) { b.mesh.parent?.remove(b.mesh); b.trail.parent?.remove(b.trail); }
     this.roam.dispose();
     this.pickups.dispose();
+    this.bets.dispose();
     this.beer.dispose();
     this.race?.dispose();
     this.scene.remove(this.arc, this.landRing);
