@@ -171,12 +171,13 @@ export class UI {
     const p = this.app.profile;
     $('shop-money').textContent = `$${p.money}`;
     this._renderProfileChip();
-    const sections = [['beer', '🍺 Beer', 'What your B button shotguns'], ['zyn', '🟢 Zyns', 'Press Z mid-round to pop one'], ['cart', '🛺 Golf Carts', 'Your ride between shots']];
+    const sections = [['beer', '🍺 Beer', 'What your B button shotguns'], ['zyn', '🟢 Zyns', 'Press Z mid-round to pop one'], ['cart', '🛺 Golf Carts', 'Your ride between shots'], ['party', '🎉 Party Gear', 'Buy once, keep forever']];
     $('shop-items').innerHTML = sections.map(([cat, title, sub]) => `<div class="shop-sec"><div class="shop-sec-head"><b>${title}</b><small>${sub}</small></div><div class="shop-grid">` +
       SHOP_ITEMS.filter((i) => i.cat === cat).map((it) => {
         const own = it.kind === 'equip' && owns(p, it.id), on = own && equipped(p, it.cat) === it.id;
         let btn;
-        if (on) btn = '<button class="btn small" disabled>Equipped ✓</button>';
+        if (it.kind === 'tool' && owns(p, it.id)) btn = '<button class="btn small" disabled>Owned ✓</button>';
+        else if (on) btn = '<button class="btn small" disabled>Equipped ✓</button>';
         else if (own) btn = `<button class="btn small" data-equip="${it.id}">Equip</button>`;
         else btn = `<button class="btn small primary" data-buy="${it.id}" ${p.money < it.price ? 'disabled' : ''}>${p.money < it.price ? `Need $${it.price - p.money} more` : `Buy $${it.price}`}</button>`;
         const have = it.kind === 'consumable' ? `<small class="have">You have ${count(p, it.id)}</small>` : '';

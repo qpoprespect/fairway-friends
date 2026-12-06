@@ -191,7 +191,7 @@ export class Room {
         if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip'].includes(msg.act)) return;
         const m = this.match;
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
-        if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + 1; out.n = m.beers[id]; }
+        if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + Math.max(1, Math.min(5, msg.count | 0)); out.n = m.beers[id]; } // (a beer bong is 5)
         if (msg.act === 'slip') out.dir = +msg.dir || 0;
         if (msg.act === 'tip' || msg.act === 'knock') {
           // ramming: target is a cart id or a golfer id; dir is the push direction

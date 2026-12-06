@@ -6,7 +6,7 @@ import { saveProfile, weightAdjust } from './cosmetics.js';
 export const START_MONEY = 100;
 
 // cat: 'beer' | 'zyn' | 'cart'
-// kind: 'equip' (buy once, then pick one per category) | 'consumable' (buy packs, used up in-game)
+// kind: 'equip' (buy once, then pick one per category) | 'consumable' (buy packs, used up in-game) | 'tool' (buy once, always yours)
 export const SHOP_ITEMS = [
   // ---- beer: which beer your beer button shotguns
   { id: 'beer-basic', cat: 'beer', kind: 'equip', name: 'Bogey Light', icon: '🍺', price: 0, desc: 'The house beer. Does the job.' },
@@ -19,6 +19,8 @@ export const SHOP_ITEMS = [
   // ---- carts: your golf cart
   { id: 'cart-basic', cat: 'cart', kind: 'equip', name: 'Club Cart', icon: '🛺', price: 0, desc: 'Standard issue.' },
   { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 400, desc: '+40% top speed and quicker off the line.' },
+  // ---- party gear: buy once, use with its key
+  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 450, desc: 'Press H mid-round: chug 5 beers in one go (uses 5 from your cooler). Mulligans come fast, so does the floor.' },
   { id: 'cart-monster', cat: 'cart', kind: 'equip', name: 'Monster Cart', icon: '🛻', price: 900, desc: '+20% speed, nobody can tip you over, and you tip others at lower speed.' },
 ];
 export const DEFAULT_GEAR = { beer: 'beer-basic', cart: 'cart-basic' };
@@ -43,12 +45,14 @@ export const count = (p, id) => p.inv?.[id] || 0;
 export function buy(p, id) {
   const it = itemById(id);
   if (!it) return { ok: false, msg: 'Unknown item' };
-  if (it.kind === 'equip' && owns(p, id)) return { ok: false, msg: 'You already own that' };
+  if ((it.kind === 'equip' || it.kind === 'tool') && owns(p, id)) return { ok: false, msg: 'You already own that' };
   if (p.money < it.price) return { ok: false, msg: `Need $${it.price - p.money} more` };
   p.money -= it.price;
   if (it.kind === 'equip') { p.owned.push(id); p.cosmetics.gear[it.cat] = id; }
+  else if (it.kind === 'tool') p.owned.push(id);
   else p.inv[id] = count(p, id) + (it.qty || 1);
   saveProfile(p);
+  if (it.kind === 'tool') return { ok: true, msg: `${it.name} is yours! Press H mid-round` };
   return { ok: true, msg: it.kind === 'equip' ? `${it.name} equipped!` : `+${it.qty || 1} ${it.name.replace(/\s*\(\d+\)$/, '')}` };
 }
 
