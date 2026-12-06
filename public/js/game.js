@@ -11,6 +11,7 @@ import { Race } from './race.js';
 import { Party } from './party.js';
 import { Pickups } from './pickups.js';
 import { Bets } from './bets.js';
+import { Dares } from './dares.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 import { gearOf, beerFx } from './shop.js';
@@ -131,6 +132,7 @@ export class Game {
     this.beer = new Beer(this);
     this.pickups = new Pickups(this);
     this.bets = new Bets(this);
+    this.dares = new Dares(this);
     this.unsubs = [
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
@@ -188,6 +190,7 @@ export class Game {
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }
       if (e.code === 'KeyK' && !e.repeat) { this.bets.toggle(); return; }
+      if (e.code === 'KeyJ' && !e.repeat) { this.dares.toggle(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
       if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
@@ -517,6 +520,7 @@ export class Game {
 
   _setClub(c) {
     if (c === this.aim.club || this.field.kind === 'mini') return;
+    if (this.dares?.clubLocked(c)) { this.flash('🏒 Dared: putter only for this shot', 'bad'); return; }
     this.aim.club = c;
     this.app.audio.clubSwitch();
     this.chars.get(this.myId)?.setClub(c);
@@ -1152,6 +1156,7 @@ export class Game {
     this.roam.update(dt);
     this.pickups.update(dt);
     this.bets.update();
+    this.dares.update();
     this.beer.update();
     this._updateGreenRead();
     this._updateCharacters(dt);
@@ -1846,6 +1851,7 @@ export class Game {
     this.roam.dispose();
     this.pickups.dispose();
     this.bets.dispose();
+    this.dares?.dispose();
     this.beer.dispose();
     this.race?.dispose();
     this.scene.remove(this.arc, this.landRing);

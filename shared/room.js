@@ -19,6 +19,15 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 // Whoever grabs it first holds it; calling it in goes through the server, which stamps the time; the victim reports
 // where it locked on. It doesn't come back once taken.
 export const BET_AMOUNTS = [50, 100, 250, 500];
+/** 😈 Dares: what you can dare a friend to do, and what you pay them if they do it. `shot` dares apply to their next swing. */
+export const DARES = {
+  chug3: { label: 'Chug 3 beers', amt: 100 },
+  shotgun: { label: 'Shotgun one right now', amt: 50 },
+  gag: { label: 'Gag it up', amt: 60 },
+  eyes: { label: 'Hit your next shot with your eyes closed', amt: 150, shot: true },
+  putter: { label: 'Hit your next shot with the putter', amt: 120, shot: true },
+};
+export const DARE_MS = 15000;
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
@@ -58,7 +67,7 @@ export class Room {
     return h;
   }
   _clearTimers() { for (const h of this.timers) clearTimeout(h); this.timers.clear(); }
-  destroy() { this.destroyed = true; this._clearTimers(); }
+  destroy() { this.destroyed = true; this._clearTimers(); for (const d of Object.values(this.match?.dares || {})) clearTimeout(d.timer); }
 
   broadcast(msg, exceptId = null) {
     for (const p of this.players.values()) if (p.connected && p.id !== exceptId) this.send(p.id, msg);
@@ -215,6 +224,7 @@ export class Room {
           }
           this.broadcast(out); // everyone, including the rammer, so it plays the same everywhere
         } else this.broadcast(out, id);
+        if (m && (msg.act === 'dead' || msg.act === 'wake')) (m.out ||= {})[id] = msg.act === 'dead';
         if (msg.act === 'died' && m && !m.dead?.[id] && (this.state === 'playing' || this.state === 'holeEnd')) this._died(id);
         if (msg.act === 'dead' && m && this.state === 'playing') {
           const b = m.balls[id];
@@ -290,6 +300,9 @@ export class Room {
         else this._sendMatch({ type: 'ready', playerId: id });
         break;
       }
+      case 'dare': this._onDare(id, msg); break;
+      case 'dareAnswer': this._onDareAnswer(id, msg); break;
+      case 'dareDone': this._onDareDone(id); break;
       case 'bet':
         this._onBet(id, msg);
         break;
@@ -384,6 +397,7 @@ export class Room {
     m.shotInProgress = false;
     // bets on who wins the hole: open from the start of the hole until the first tee shot (2+ players)
     (m.bets ||= {})[n] = {};
+    m.daresSent = {}; // one dare per player per hole
     m.betsOpen = m.mode !== 'race' && m.mode !== 'practice' && m.order.length > 1;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
@@ -503,6 +517,7 @@ export class Room {
     m.shotInProgress = true;
     m.turnEndsAt = null;
     this._closeBets();
+    this._dareShot(id, shot);
     const duration = Math.min(40, Math.max(0.5, (shot.frames.length / 3) / 30)) + (shot.windup || 0.35);
     this.broadcast({ t: 'shot', playerId: id, shot }, id);
     const shotId = m.shotId;
@@ -584,6 +599,85 @@ export class Room {
     this._sendMatch({ type: 'bet', playerId: id });
   }
 
+  // ---------------------------------------------------------------- dares
+  _nm(pid) { return this.players.get(pid)?.name || this.match?.names?.[pid]?.name || 'Player'; }
+
+  /** {t:'dare', to, kind}: dare a friend. One open dare per target, one sent per player per hole. */
+  _onDare(id, msg) {
+    const m = this.match;
+    if (!m || this.state !== 'playing' || !m.beer || m.mode === 'race' || !m.order.includes(id)) return;
+    const to = String(msg.to || ''), kind = String(msg.kind || ''), d = DARES[kind];
+    if (!d || to === id || !m.order.includes(to) || m.dead?.[id] || m.dead?.[to] || m.out?.[to]) return;
+    if ((m.dares ||= {})[to] || (m.daresSent ||= {})[id]) return;
+    if (m.turn === to && m.shotInProgress) return; // not mid-swing
+    if (d.shot && m.balls[to]?.done) return; // no next shot to dare
+    m.daresSent[id] = true;
+    const dare = m.dares[to] = { id: Math.random().toString(36).slice(2, 9), from: id, to, kind, amt: d.amt, accepted: false, expiresAt: this.now() + DARE_MS };
+    dare.timer = setTimeout(() => { if (!this.destroyed && m.dares?.[to] === dare && !dare.accepted) this._chicken(to, 'chickened out (no answer)'); }, DARE_MS);
+    this.broadcast({ t: 'chat', system: true, text: `😈 ${this._nm(id)} dared ${this._nm(to)}: ${d.label} ($${d.amt})` });
+    this.broadcast({ t: 'dare', ev: 'new', ...this._dareOut(dare) });
+  }
+
+  _dareOut(d) { return { id: d.id, from: d.from, to: d.to, kind: d.kind, amt: d.amt, accepted: d.accepted, left: Math.max(0, d.expiresAt - this.now()) }; }
+
+  /** {t:'dareAnswer', accept}: the target says yes (do it) or chickens out (+1 stroke). */
+  _onDareAnswer(id, msg) {
+    const m = this.match, dare = m?.dares?.[id];
+    if (!dare || dare.accepted || this.state !== 'playing') return;
+    if (!msg.accept) { this._chicken(id, 'chickened out'); return; }
+    clearTimeout(dare.timer);
+    dare.accepted = true;
+    this.broadcast({ t: 'chat', system: true, text: `😈 ${this._nm(id)} accepted the dare!` });
+    this.broadcast({ t: 'dare', ev: 'accepted', ...this._dareOut(dare) });
+  }
+
+  /** {t:'dareDone'}: the target did a right-now dare (beers / gag). Shot dares finish on the shot itself. */
+  _onDareDone(id) {
+    const dare = this.match?.dares?.[id];
+    if (!dare || !dare.accepted || DARES[dare.kind].shot) return;
+    this._dareFinish(dare);
+  }
+
+  _dareShot(id, shot) {
+    const dare = this.match.dares?.[id];
+    if (!dare || !dare.accepted || !DARES[dare.kind].shot) return;
+    if (dare.kind === 'putter' && shot.club !== 'putter') { this._chicken(id, 'didn\'t use the putter'); return; }
+    this._dareFinish(dare);
+  }
+
+  _dareFinish(dare) {
+    const m = this.match;
+    delete m.dares[dare.to];
+    this.broadcast({ t: 'chat', system: true, text: `😈 ${this._nm(dare.to)} did it! ${this._nm(dare.from)} pays $${dare.amt}` });
+    this.broadcast({ t: 'dare', ev: 'done', ...this._dareOut(dare) });
+  }
+
+  /** Refused, timed out or bailed: +1 stroke on this hole (if still playing it). */
+  _chicken(pid, why) {
+    const m = this.match, dare = m.dares?.[pid];
+    if (!dare) return;
+    clearTimeout(dare.timer);
+    delete m.dares[pid];
+    const b = m.balls[pid], pen = this.state === 'playing' && b && !b.done;
+    this.broadcast({ t: 'chat', system: true, text: `🐔 ${this._nm(pid)} ${why}${pen ? ' (+1 stroke)' : ''}` });
+    this.broadcast({ t: 'dare', ev: 'chicken', ...this._dareOut(dare) });
+    if (pen) {
+      b.strokes += 1; this._checkMax(pid);
+      this._sendMatch({ type: 'penalty', playerId: pid });
+      if (b.done && !m.shotInProgress && (m.turn === pid || !m.turn)) this._nextTurn();
+    }
+  }
+
+  /** Hole over: any dare still hanging is called off (no penalty, no payment). */
+  _cancelDares() {
+    const m = this.match;
+    for (const dare of Object.values(m.dares || {})) {
+      clearTimeout(dare.timer);
+      this.broadcast({ t: 'dare', ev: 'cancel', ...this._dareOut(dare) });
+    }
+    m.dares = {};
+  }
+
   _closeBets() {
     const m = this.match;
     if (!m.betsOpen) return;
@@ -634,6 +728,8 @@ export class Room {
     m.turn = null;
     m.turnEndsAt = null;
     this._settleBets();
+    this._cancelDares();
+    this._cancelDares();
     this.state = 'holeEnd';
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
@@ -823,7 +919,13 @@ export class Room {
       pos: m.pos || {},
       items: this._itemsSnapshot(),
       bets: m.bets?.[m.holeNum] || {},
+      dares: Object.fromEntries(Object.entries(m.dares || {}).map(([k, d]) => [k, this._dareOut(d)])),
+      daresSent: m.daresSent || {},
+      out: m.out || {},
       betsOpen: !!m.betsOpen,
+      dares: Object.fromEntries(Object.entries(m.dares || {}).map(([k, d]) => [k, this._dareOut(d)])),
+      daresSent: m.daresSent || {},
+      out: m.out || {},
       betResults: m.betResults || {},
       id: m.id,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),

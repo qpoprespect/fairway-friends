@@ -572,3 +572,28 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .bet-panel button.primary { background: #f6c445; color: #2b1a00; }
 .bet-panel button.ghost { background: transparent; border-color: rgba(255, 255, 255, 0.3); }
 .bet-panel .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+/* 😈 dares */
+.hud-darebtn { margin-top: 8px; width: 100%; background: linear-gradient(160deg, #b44cf0, #7a1fc2); color: #fff; font-weight: 800; border: none; }
+.hud-darebtn b { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+.hud-dare-note { margin-top: 6px; background: rgba(122, 31, 194, 0.85); border-radius: 12px; padding: 6px 10px; font-size: 13px; font-weight: 800; color: #fff; }
+.dare-panel { border-color: #b44cf0; }
+.dare-panel .bet-title { color: #d79bff; }
+.dare-panel button.on { border-color: #d79bff; background: rgba(180, 76, 240, 0.3); }
+.dare-panel button.primary { background: #b44cf0; color: #fff; }
+.dare-panel button small { font-weight: 600; opacity: 0.8; }
+.dare-panel .dare-list { display: flex; flex-direction: column; gap: 6px; }
+.dare-panel .dare-list button { justify-content: space-between; }
+.dare-panel .dare-list b { color: #f6c445; }
+.dare-pop { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: min(420px, calc(100vw - 32px)); background: linear-gradient(160deg, rgba(70, 20, 100, 0.97), rgba(30, 10, 45, 0.97)); border: 2px solid #d79bff; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px; color: #fff; z-index: 41; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); pointer-events: auto; text-align: center; animation: darepop 0.25s ease-out; }
+@keyframes darepop { from { transform: translateX(-50%) scale(0.85); opacity: 0; } }
+.dare-pop .dare-title { font: 700 20px Fredoka; color: #d79bff; }
+.dare-pop .dare-what { font: 700 22px Fredoka; }
+.dare-pop .dare-go { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.dare-pop button { cursor: pointer; font: 800 15px Nunito, sans-serif; border-radius: 12px; padding: 9px 14px; border: 2px solid transparent; color: #fff; }
+.dare-pop button.primary { background: #3fbf5f; }
+.dare-pop button.ghost { background: transparent; border-color: rgba(255, 255, 255, 0.35); }
+.dare-pop .dare-timer { height: 5px; background: rgba(255, 255, 255, 0.15); border-radius: 3px; overflow: hidden; }
+.dare-pop .dare-timer i { display: block; height: 100%; width: 100%; background: #d79bff; }
+.dare-eyes { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 40; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 18vh; color: #777; font: 700 22px Fredoka; }
+.dare-eyes.on { opacity: 1; }
