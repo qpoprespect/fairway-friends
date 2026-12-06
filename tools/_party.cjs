@@ -57,11 +57,12 @@ const BOT = async (page) => page.evaluate(async () => {
   await A.waitForTimeout(800);
   await A.click('#lobby-start');
 
+  for (const R of [1, 2]) { const HN = R;
   const t0 = Date.now(); let shots = 0;
   while (Date.now() - t0 < 600000) {
     await A.waitForTimeout(300);
     const st = await A.evaluate(() => window.__app.game?.snap?.state);
-    if (st === 'party') break;
+    if (st === 'party' && !(await A.evaluate(() => window.__app.game.party?.ended))) break;
     for (const p of [A, B]) {
       try {
         if (await BOT(p)) { shots++; continue; }
@@ -73,7 +74,7 @@ const BOT = async (page) => page.evaluate(async () => {
   const game = await A.evaluate(() => window.__app.game.snap.party.game);
   console.log('game:', game);
   await A.waitForTimeout(1500);
-  await A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party-intro.png' });
+  await A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party' + R + '-intro.png' });
   await A.waitForFunction(() => window.__app.net.serverNow() > window.__app.game.snap.party.at, null, { timeout: 20000 });
   // host plays well, guest plays badly
   const play = async (p, good) => {
@@ -92,15 +93,16 @@ const BOT = async (page) => page.evaluate(async () => {
       await p.waitForTimeout(good ? 25 : 120);
     }
   };
-  const shot = setTimeout(() => A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party-play.png' }), 3500);
+  const shot = setTimeout(() => A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party' + R + '-play.png' }), 3500);
   await Promise.all([play(A, true), play(B, false)]);
   await A.waitForFunction(() => window.__app.game?.party?.ended, null, { timeout: 25000 }).catch(() => console.log('never ended'));
   await A.waitForTimeout(1200);
-  await A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party-end.png' });
+  await A.screenshot({ path: '/tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/party' + R + '-end.png' });
   console.log('result', await A.evaluate(() => JSON.stringify(window.__app.game.snap.party.result)), 'scores', await A.evaluate(() => JSON.stringify(window.__app.game.snap.party.scores)));
   console.log('money A', await A.evaluate(() => window.__app.profile.money), 'beers B', await B.evaluate(() => window.__app.game.beer.total));
-  await A.waitForFunction(() => window.__app.game?.snap?.state === 'playing' && window.__app.game.snap.holeNum === 1, null, { timeout: 20000 }).then(() => console.log('next hole started OK')).catch(() => console.log('NEXT HOLE DID NOT START'));
+  await A.waitForFunction(() => window.__app.game?.snap?.state === 'playing' && window.__app.game.snap.holeNum === HN, null, { timeout: 20000 }).then(() => console.log('next hole started OK')).catch(() => console.log('NEXT HOLE DID NOT START'));
   console.log('party ui hidden after:', await A.evaluate(() => document.getElementById('party-ui')?.classList.contains('hidden')));
+  }
   console.log('errors:', [...A.errors, ...B.errors].join('\n'));
   await browser.close();
 })();
