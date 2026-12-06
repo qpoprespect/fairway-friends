@@ -111,6 +111,7 @@
           <div class="field-row"><label>Mode</label><select id="lobby-mode"><option value="friends">🍺 Fun Golf</option><option value="mini">🎡 Mini Golf</option><option value="race">🚗 Driving</option></select></div>
           <div class="field-row"><label id="lobby-holes-label">Length</label><select id="lobby-holes"><option value="short">Quick</option><option value="front">Standard</option><option value="full">Full</option></select></div>
           <div class="field-row"><label>Shot clock</label><select id="lobby-clock"><option value="0">Off</option><option value="30">30 sec</option><option value="45">45 sec</option><option value="60">60 sec</option><option value="90">90 sec</option></select></div>
+          <div class="field-row" id="lobby-games-row" title="After everyone putts out, a beer pong table gets set up on the green for a quick drinking game (2+ players). Winner gets cash, everyone else drinks."><label>Drinking games</label><select id="lobby-games"><option value="off">Off</option><option value="on">🍻 Between holes</option></select></div>
           <div class="lobby-chat"><div class="chat-log" id="lobby-chat-log"></div><input id="lobby-chat-input" placeholder="Say something… (Enter)" maxlength="140" /></div>
           <div class="auto" id="lobby-auto"></div>
           <div class="wait hidden" id="lobby-wait">Waiting for the host…</div>
@@ -228,10 +229,12 @@
         <div class="res-table" id="res-table"></div>
         <div class="res-xp" id="res-xp"></div>
       </div>
+      <div class="res-highlights hidden" id="res-highlights"></div>
       <div id="res-card"></div>
       <div class="res-buttons">
         <button class="btn big primary" id="res-lobby">Back to Lobby</button>
         <button class="btn big primary" id="res-again">Play Again</button>
+        <button class="btn big" id="res-season">📅 Season</button>
         <button class="btn big" id="res-menu">Main Menu</button>
       </div>
     </div>
@@ -248,6 +251,8 @@
       <div class="hud-stroke" id="hud-stroke"></div>
       <div class="hud-beer hidden" id="hud-beer"></div>
       <div class="hud-board" id="hud-board"></div>
+      <button class="btn small hud-betbtn hidden" id="hud-betbtn">💰 Bet <b>K</b></button>
+      <div class="hud-bets hidden" id="hud-bets"></div>
     </div>
     <div class="hud-tr">
       <div class="hud-wind"><div class="wind-arrow" id="hud-wind-arrow">↑</div><div><small>WIND</small><div id="hud-wind-speed">0 m/s</div></div></div>
@@ -255,6 +260,7 @@
     </div>
     <div class="hud-map" id="hud-map"><canvas id="minimap" width="300" height="450"></canvas></div>
     <div class="beer-fx" id="beer-fx"></div>
+    <canvas class="goggles-fx" id="goggles-fx" width="2" height="2"></canvas>
     <div class="wasted-fx" id="wasted-fx"></div>
     <div class="hangover-fx" id="hangover-fx"></div>
     <div class="hud-turn" id="hud-turn"></div>
@@ -272,7 +278,7 @@
         <button id="hud-spin" class="spin">Spin: Normal</button>
         <button id="hud-read" class="spin read hidden">🔍 Read Green <b>G</b></button>
       </div>
-      <div class="hud-hint">Hold <kbd>Space</kbd>/<kbd>Click</kbd>, release to swing • <kbd>A</kbd>/<kbd>D</kbd> aim • <kbd>Q</kbd>/<kbd>E</kbd> club • <kbd>V</kbd> view • <kbd>G</kbd> read green • <kbd>W</kbd>/<kbd>S</kbd> spin • <kbd>B</kbd> beer • <kbd>H</kbd> beer bong • <kbd>X</kbd> gag • <kbd>P</kbd> Pedialyte • <kbd>U</kbd> unstuck • <kbd>Tab</kbd> scores <span id="hud-practice" class="hidden">• <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole</span></div>
+      <div class="hud-hint">Hold <kbd>Space</kbd>/<kbd>Click</kbd>, release to swing • <kbd>A</kbd>/<kbd>D</kbd> aim • <kbd>Q</kbd>/<kbd>E</kbd> club • <kbd>V</kbd> view • <kbd>G</kbd> read green • <kbd>W</kbd>/<kbd>S</kbd> spin • <kbd>B</kbd> beer • <kbd>H</kbd> beer bong • <kbd>X</kbd> gag • <kbd>P</kbd> Pedialyte • <kbd>U</kbd> unstuck • <kbd>K</kbd> bet • <kbd>Tab</kbd> scores <span id="hud-practice" class="hidden">• <kbd>R</kbd> reset ball • <kbd>N</kbd> next hole</span></div>
     </div>
     <div class="hud-chat" id="hud-chat">
       <div class="chat-log" id="hud-chat-log"></div>
@@ -281,6 +287,7 @@
     <div class="hud-roam hidden" id="hud-roam"></div>
     <div class="hud-beerbox"><button class="hud-beerbtn hidden" id="hud-beerbtn">🍺 Shotgun a beer <b>B</b></button><div class="hud-puke hidden" id="hud-puke"></div></div>
     <div class="rizz hidden" id="rizz"></div>
+    <div class="bet-panel hidden" id="bet-panel"></div>
     <div class="hud-race hidden" id="hud-race"></div>
     <div class="race-results hidden" id="race-results"></div>
     <div class="blackout" id="blackout"><div>💀</div></div>

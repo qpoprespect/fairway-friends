@@ -282,6 +282,7 @@ export class Pickups {
             if (me && this._canBeHit() && Math.hypot(me.x - at.x, me.z - at.z) < STRIKE_R) {
               this._knockMe(at.x, at.z);
               g.flash('🛰️ BOOM! Orbital strike got you 😵', 'bad');
+              g.hl(85, `🛰️ ${g.playerName(g.myId)} got hit by an orbital strike`, { frames: 10 });
             } else {
               if (this._canBeHit()) g.flash('😅 Dodged it!', 'good');
               g.net.send({ t: 'boom', id: s.id, kind: 'dodge', x: at.x, z: at.z, by: s.by });

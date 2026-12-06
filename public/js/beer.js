@@ -75,17 +75,23 @@ export class Beer {
     this.drink(Math.min(5, this.stock));
   }
 
-  drink(n = 1) {
+  /** Lost a drinking game: one on the house (doesn't come out of your cooler). */
+  penaltyDrink() { this.drink(1, true); }
+
+  drink(n = 1, free = false) {
     const g = this.game;
     const ch = g.chars.get(this.myId);
-    if (!ch || !g.snap || g.snap.state !== 'playing' || g.finished) return;
-    if (this.dead) return;
-    if (g.snap.roam && !g.roam?.teeDone()) { g.flash('No beers till everyone has teed off 🍺⛳', 'bad'); return; }
-    if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
-    if (this.busy()) return;
-    if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
-    n = Math.max(1, Math.min(5, this.stock, n | 0));
-    this.stock -= n;
+    if (!ch || !g.snap || g.finished) return;
+    if (this.dead || this.died) return;
+    if (!free) {
+      if (g.snap.state !== 'playing') return;
+      if (g.snap.roam && !g.roam?.teeDone()) { g.flash('No beers till everyone has teed off 🍺⛳', 'bad'); return; }
+      if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
+      if (this.busy()) return;
+      if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
+    }
+    n = free ? 1 : Math.max(1, Math.min(5, this.stock, n | 0));
+    if (!free) this.stock -= n;
     this.total += n;
     progress.bump('beers', n);
     const wasBelowWasted = this.units <= WASTED_AT, wasBelowBad = this.units <= BAD_AT;
@@ -94,7 +100,7 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
-    if (n > 1) { g.bigText(`🎺 BEER BONG!`, 'great', `${n} beers in one go`); g.shake = Math.max(g.shake || 0, 0.35); }
+    if (n > 1) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.bigText(`🎺 BEER BONG!`, 'great', `${n} beers in one go`); g.shake = Math.max(g.shake || 0, 0.35); }
     // why you'd do this to yourself: the perks
     const slammed = g.snap?.beers?.[this.myId] || 0;
     this._later(() => {
@@ -169,6 +175,8 @@ export class Beer {
     ch?.blackout();
     g.net.send({ t: 'act', act: 'dead' });
     g.bigText('BLACKED OUT 💀', 'bad', `${this.total} beers. You died. +2 strokes`);
+    progress.season('blackouts');
+    g.hl(80, `💀 ${g.playerName(this.myId)} blacked out after ${this.total} beers`, { frames: 12, delay: 300 });
     $('blackout')?.classList.add('on');
     this._later(() => {
       this.dead = false;
@@ -191,6 +199,9 @@ export class Beer {
   hungover() { return this.hangover > 0 && !this.dead && !this.died; }
 
   /** 0 below 20 beers, a little up to 40, then rising fast to 1 at 50: how wasted you are (sway, tunnel vision, muffled sound). */
+  /** Beer goggles territory: past 40 beers (40 for a middleweight; your weight class shifts it). */
+  goggled() { return this.units > BAD_AT; }
+
   wasted() {
     if (this.died || this.units <= WASTED_AT) return 0;
     if (this.units <= BAD_AT) return 0.3 * (this.units - WASTED_AT) / (BAD_AT - WASTED_AT); // a little
@@ -256,8 +267,8 @@ export class Beer {
     switch (m.act) {
       case 'drink': this._shotgun(m.playerId, m.v); break;
       case 'puke': this._puke(m.playerId, false); break;
-      case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); break;
-      case 'died': this.deadOf[m.playerId] = 'forever'; ch?.blackout(); g.flash(`☠️ ${g.playerName(m.playerId)} drank themselves to death`, 'bad'); break;
+      case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); g.hl(70, `💀 ${g.playerName(m.playerId)} blacked out`, { frames: 10, delay: 200 }); break;
+      case 'died': this.deadOf[m.playerId] = 'forever'; ch?.blackout(); g.hl(85, `☠️ ${g.playerName(m.playerId)} drank themselves to death`, { frames: 10, delay: 200 }); g.flash(`☠️ ${g.playerName(m.playerId)} drank themselves to death`, 'bad'); break;
       case 'wake': if (this.deadOf[m.playerId] === 'forever') break; this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
       case 'zyn': g.showEmote(m.playerId, '🟢'); break;
       case 'rizz': if (m.v > 0.5) g.showEmote(m.playerId, '💖'); else g.showEmote(m.playerId, '💀'); break;
@@ -321,6 +332,7 @@ export class Beer {
         g.net.send({ t: 'act', act: 'puke' });
         if (this.pukeSick) {
           this.pukeSick = false;
+          g.hl(60, `🤮 ${g.playerName(this.myId)} threw up out of nowhere`, { frames: 10 });
           this.hangover = HANGOVER_HOLES;
           g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'Out of nowhere it all came up. Shaky hands, weak swing, slow legs for 2 holes — drink a Pedialyte (P) to cure it', 'ur a pussy!');
         } else g.flash('🤮 Your body has rejected the beer', 'bad');

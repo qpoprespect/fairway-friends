@@ -8,6 +8,9 @@ const HOLE_END_MS = 3800;
 const AFTER_SHOT_MS = 900;
 const QUICK_AUTOSTART_MS = 20000;
 const RACE_COUNTDOWN_MS = 5500;
+// drinking games between holes (lobby option): a party table on the green once everyone has putted out
+export const PARTY_GAMES = ['chug', 'flip', 'pong'];
+const PARTY_INTRO_MS = 4500, PARTY_PLAY_MS = 15000, PARTY_RESULT_MS = 6000;
 const RACE_HEADSTART_S = 1.5; // per place in the round
 const RACE_MAX_MS = 80000; // the race home ends after this long, whoever is still on the road gets a DNF
 const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); // a player who never walks to their ball is moved there after this long
@@ -15,11 +18,12 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 // Orbital strike: on about 1 golf hole in 10 one drops on the course (spot s0, laid out by the clients from a seed).
 // Whoever grabs it first holds it; calling it in goes through the server, which stamps the time; the victim reports
 // where it locked on. It doesn't come back once taken.
+export const BET_AMOUNTS = [50, 100, 250, 500];
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
 
-export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true };
+export const DEFAULT_SETTINGS = { mode: 'friends', courseId: 'country', holes: 'front', shotClock: 60, beer: true, drinkGames: false };
 
 let idCounter = 1;
 
@@ -259,6 +263,13 @@ export class Room {
       case 'boom':
         this._onBoom(id, msg);
         break;
+      case 'partyScore': this._onPartyScore(id, msg); break;
+      case 'partyProg': { // live progress at the party table, just relayed for the looks
+        const pa = this.match?.party;
+        if (this.state !== 'party' || !pa?.players.includes(id)) break;
+        this.broadcast({ t: 'partyProg', playerId: id, v: Math.max(0, Math.min(1, +msg.v || 0)), ev: ['hit', 'miss', 'flip', 'chug'].includes(msg.ev) ? msg.ev : null }, id);
+        break;
+      }
       case 'race':
         this._onRace(id, msg);
         break;
@@ -279,6 +290,9 @@ export class Room {
         else this._sendMatch({ type: 'ready', playerId: id });
         break;
       }
+      case 'bet':
+        this._onBet(id, msg);
+        break;
       case 'resync': {
         // the Unstuck button: send this player a fresh copy of the match, and nudge the turn order if nobody's up
         const m = this.match;
@@ -316,6 +330,7 @@ export class Room {
     const order = [...this.players.values()].filter((p) => p.connected).sort((a, b) => a.joinedAt - b.joinedAt).map((p) => p.id);
     this.state = 'playing';
     this.match = {
+      id: Math.random().toString(36).slice(2, 10), // (clients remember which hole's bet payouts they've applied)
       schedule,
       holeNum: -1,
       order,
@@ -337,6 +352,7 @@ export class Room {
 
   _startHole(n) {
     const m = this.match;
+    m.party = null;
     m.holeNum = n;
     const { courseId, hole } = m.schedule[n];
     const def = COURSE_MAP[courseId].holes[hole];
@@ -366,6 +382,9 @@ export class Room {
     m.items = m.roam && m.mode !== 'race' && m.order.length > 1 && Math.random() < STRIKE_CHANCE ? { seed: (Math.random() * 1e9) >>> 0, taken: {}, n: 0, lastFire: {} } : null;
     m.turn = null;
     m.shotInProgress = false;
+    // bets on who wins the hole: open from the start of the hole until the first tee shot (2+ players)
+    (m.bets ||= {})[n] = {};
+    m.betsOpen = m.mode !== 'race' && m.mode !== 'practice' && m.order.length > 1;
     this.state = 'playing';
     this._sendMatch({ type: 'holeStart', holeNum: n });
     if (m.mode === 'race') { this._startRace(); return; } // Driving: straight onto the road, no tee
@@ -466,6 +485,7 @@ export class Room {
   _onTimeout(pid, shotId) {
     const m = this.match;
     if (!m || m.turn !== pid || m.shotId !== shotId || m.shotInProgress) return;
+    this._closeBets();
     const b = m.balls[pid];
     b.strokes += 1;
     this.broadcast({ t: 'chat', system: true, text: `${this.players.get(pid)?.name || 'Player'} ran out of time (+1 stroke)` });
@@ -482,6 +502,7 @@ export class Room {
     if (shot.frames.length > 30 * 3 * 40) return;
     m.shotInProgress = true;
     m.turnEndsAt = null;
+    this._closeBets();
     const duration = Math.min(40, Math.max(0.5, (shot.frames.length / 3) / 30)) + (shot.windup || 0.35);
     this.broadcast({ t: 'shot', playerId: id, shot }, id);
     const shotId = m.shotId;
@@ -547,6 +568,55 @@ export class Room {
     if (this.state === 'playing' && !m.shotInProgress && (m.turn === id || !m.turn)) this._nextTurn();
   }
 
+  // ---------------------------------------------------------------- bets on the hole
+  /** {t:'bet', on, amt}: who you think wins this hole (you can change it until the first tee shot). */
+  _onBet(id, msg) {
+    const m = this.match;
+    if (!m || this.state !== 'playing' || !m.betsOpen || !m.order.includes(id)) return;
+    const on = String(msg.on || ''), amt = +msg.amt;
+    if (!m.order.includes(on) || m.dead?.[on] || !BET_AMOUNTS.includes(amt)) return;
+    const bets = (m.bets ||= {})[m.holeNum] ||= {};
+    const prev = bets[id];
+    if (prev && prev.on === on && prev.amt === amt) return;
+    bets[id] = { on, amt };
+    const nm = (pid) => this.players.get(pid)?.name || m.names?.[pid]?.name || 'Player';
+    this.broadcast({ t: 'chat', system: true, text: `💰 ${nm(id)} ${prev ? 'changed their bet to' : 'bet'} $${amt} on ${on === id ? 'themselves' : nm(on)}` });
+    this._sendMatch({ type: 'bet', playerId: id });
+  }
+
+  _closeBets() {
+    const m = this.match;
+    if (!m.betsOpen) return;
+    m.betsOpen = false;
+    const n = Object.keys(m.bets?.[m.holeNum] || {}).length;
+    if (n) this.broadcast({ t: 'chat', system: true, text: `💰 Bets are closed (${n} on the hole)` });
+    this._sendMatch({ type: 'betsClosed' });
+  }
+
+  /** Hole over: lowest strokes among those who holed out win (ties all win). Pari-mutuel: the whole pot is split
+   *  between the right picks by stake. Nobody picked a winner (or nobody holed out): everyone gets their money back.
+   *  The result goes in the snapshot (m.betResults[hole]); each client applies its own delta once. */
+  _settleBets() {
+    const m = this.match, h = m.holeNum;
+    m.betsOpen = false;
+    const bets = m.bets?.[h] || {};
+    const ids = Object.keys(bets);
+    if (!ids.length) return;
+    const ok = m.order.filter((pid) => m.balls[pid]?.holed && !m.dead?.[pid]);
+    const best = Math.min(...ok.map((pid) => m.balls[pid].strokes));
+    const winners = ok.filter((pid) => m.balls[pid].strokes === best);
+    const pot = ids.reduce((t, pid) => t + bets[pid].amt, 0);
+    const right = ids.filter((pid) => winners.includes(bets[pid].on));
+    const stake = right.reduce((t, pid) => t + bets[pid].amt, 0);
+    const deltas = {};
+    for (const pid of ids) deltas[pid] = !stake ? 0 : right.includes(pid) ? Math.floor((pot * bets[pid].amt) / stake) - bets[pid].amt : -bets[pid].amt;
+    (m.betResults ||= {})[h] = { deltas, pot, winners, refund: !stake };
+    const nm = (pid) => this.players.get(pid)?.name || m.names?.[pid]?.name || 'Player';
+    const text = !stake ? `💰 Nobody picked the winner — all $${pot} refunded`
+      : `💰 ${winners.map(nm).join(' & ')} won the hole! ` + right.map((pid) => `${nm(pid)} +$${deltas[pid]}`).join(', ');
+    this.broadcast({ t: 'chat', system: true, text });
+  }
+
   _checkMax(pid) {
     const m = this.match;
     const b = m.balls[pid];
@@ -563,12 +633,53 @@ export class Room {
     }
     m.turn = null;
     m.turnEndsAt = null;
+    this._settleBets();
     this.state = 'holeEnd';
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
-      if (m.holeNum + 1 < m.schedule.length && m.order.length) this._startHole(m.holeNum + 1);
-      else this._startRace();
+      if (m.holeNum + 1 < m.schedule.length && m.order.length) {
+        if (!this._startParty()) this._startHole(m.holeNum + 1);
+      } else this._startRace();
     }, HOLE_END_MS);
+  }
+
+  /** Drinking game at the party table on the green (between holes). Returns false if there isn't one. */
+  _startParty() {
+    const m = this.match;
+    const players = m.order.filter((pid) => this.players.get(pid)?.connected && !m.dead?.[pid]);
+    if (!this.settings.drinkGames || !m.beer || !m.roam || m.mode !== 'friends' || players.length < 2) return false;
+    this._clearTimers();
+    this.state = 'party';
+    m.partyN = (m.partyN ?? Math.floor(Math.random() * PARTY_GAMES.length)) + 1;
+    const at = this.now() + PARTY_INTRO_MS;
+    m.party = { game: PARTY_GAMES[m.partyN % PARTY_GAMES.length], at, ends: at + PARTY_PLAY_MS, players, scores: {}, result: null, seed: (Math.random() * 1e9) >>> 0 };
+    this._sendMatch({ type: 'partyStart' });
+    this._timeout(() => this._endParty(), PARTY_INTRO_MS + PARTY_PLAY_MS + 2500); // (late scores get a moment)
+    return true;
+  }
+
+  _onPartyScore(id, msg) {
+    const m = this.match, pa = m?.party;
+    if (!pa || this.state !== 'party' || pa.result || !pa.players.includes(id) || pa.scores[id] != null) return;
+    pa.scores[id] = Math.max(0, Math.min(1000, +msg.score || 0));
+    const waiting = pa.players.filter((pid) => pa.scores[pid] == null && this.players.get(pid)?.connected);
+    if (!waiting.length) this._timeout(() => this._endParty(), 900);
+  }
+
+  _endParty() {
+    const m = this.match, pa = m?.party;
+    if (!pa || this.state !== 'party' || pa.result) return;
+    this._clearTimers();
+    const sc = (pid) => pa.scores[pid] ?? -1;
+    const best = Math.max(...pa.players.map(sc));
+    const winners = best > 0 ? pa.players.filter((pid) => sc(pid) === best) : [];
+    const losers = pa.players.filter((pid) => !winners.includes(pid));
+    pa.result = { winners, losers };
+    const names = (ids) => ids.map((pid) => this.players.get(pid)?.name || '?').join(' & ');
+    const title = { chug: 'the Chug Race', flip: 'Flip Cup', pong: 'Beer Pong' }[pa.game];
+    this.broadcast({ t: 'chat', system: true, text: winners.length ? `🍻 ${names(winners)} won ${title}! ${losers.length ? names(losers) + ' drink' + (losers.length === 1 ? 's' : '') + ' 🍺' : ''}` : `🍻 Nobody even tried at ${title}. Everybody drinks 🍺` });
+    this._sendMatch({ type: 'partyEnd' });
+    this._timeout(() => { if (this.match === m && this.state === 'party') this._startHole(m.holeNum + 1); }, PARTY_RESULT_MS);
   }
 
   /** After the round: everyone drives (drunk) home — first one home wins, crash and you're dead. */
@@ -707,9 +818,14 @@ export class Room {
       roam: !!m.roam,
       race: m.race ? { at: m.race.at, seed: m.race.seed, racers: m.race.racers, hold: m.race.hold, results: m.race.results, pos: m.race.pos, maxMs: RACE_MAX_MS } : null,
       ready: m.ready || [],
+      party: m.party || null,
       carts: m.carts || {},
       pos: m.pos || {},
       items: this._itemsSnapshot(),
+      bets: m.bets?.[m.holeNum] || {},
+      betsOpen: !!m.betsOpen,
+      betResults: m.betResults || {},
+      id: m.id,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
     };
   }
@@ -753,6 +869,7 @@ export function cleanSettings(s) {
   if ([0, 30, 45, 60, 90].includes(+s.shotClock)) out.shotClock = +s.shotClock;
   if (typeof s.startHole === 'number') out.startHole = s.startHole;
   out.beer = out.mode !== 'mini';
+  out.drinkGames = !!s.drinkGames && out.mode === 'friends';
   return out;
 }
 

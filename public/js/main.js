@@ -14,13 +14,15 @@ import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
 import { ensureProgress, progress, rankForLevel } from './progress.js';
+import { Highlights, playReel } from './highlights.js';
+import { ensureSeason, seasonAdd, rememberPlayers } from './season.js';
 import { loadProfile, loadSettings, saveSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 
 class App {
   constructor() {
-    this.profile = ensureProgress(ensureShop(loadProfile()));
+    this.profile = (() => { const p = ensureProgress(ensureShop(loadProfile())); ensureSeason(p); return p; })();
     progress.app = this;
     this.settings = loadSettings();
     this.audio = new AudioEngine(this.settings);
@@ -40,6 +42,7 @@ class App {
     this.game = null;
     this.lobby = null;
     this.clock = new THREE.Clock();
+    this.highlights = new Highlights(); // best moments of the current match (results screen reel)
     this.menuT = 0;
     this._fps = { n: 0, t: 0 };
     this._perf = { n: 0, t: 0 };
@@ -162,6 +165,7 @@ class App {
     n.on('room', (m) => {
       if (this.net !== this.online) return;
       this.lobby = m.room;
+      rememberPlayers(m.room?.players, this.profile.name);
       if (!this.game && this.ui.current !== 'scr-results' && this.ui.current !== 'scr-custom' && (m.room.state === 'lobby')) {
         if (this.ui.current !== 'scr-lobby') { $('lobby-chat-log').innerHTML = ''; this.ui.show('scr-lobby'); }
         this.ui.renderLobby(m.room);
@@ -228,6 +232,8 @@ class App {
     this.audio.stopMusic();
     this.previewVictory(false);
     this._clearMenuActors();
+    this.highlights.reset();
+    rememberPlayers(firstMsg?.match?.players, this.profile.name);
     this.game = new Game(this, net);
     this.game.queue.push(firstMsg);
     this.mode = 'game';
@@ -264,6 +270,7 @@ class App {
     this.mode = 'results';
     this._buildPodium(standings, snap, myId);
     this.ui.showResults(standings, snap, myId, award, net === this.online);
+    playReel($('res-highlights'), this.highlights.reel());
     this.audio.victory();
     if (award?.levelUp) setTimeout(() => { this.audio.levelUp(); this.ui.toast(`Level up! You are now level ${award.newLevel}`, 'ok'); }, 1500);
     setTimeout(() => this.audio.playMusic('results'), 2600);
@@ -274,6 +281,16 @@ class App {
     const p = this.profile, race = snap.mode === 'race', vsFriends = standings.length > 1;
     const won = vsFriends && me.rank === 1 && !me.died && !(race && me.time == null);
     if (won) { progress.unlock('first-win'); if (p.cosmetics.weight === 'light') progress.unlock('cheap-date'); }
+    // season leaderboard: only games against friends count
+    if (vsFriends && !race) {
+      seasonAdd(p, 'matches');
+      if (won) seasonAdd(p, 'wins');
+      seasonAdd(p, 'beers', me.beers || 0);
+      if (snap.slapped === me.id) seasonAdd(p, 'slaps');
+      saveProfile(p);
+      this.onProfileChanged();
+    }
+    rememberPlayers(snap.players, p.name);
     progress.set('wins', p.stats.wins);
     progress.set('matches', p.stats.matches);
     if (!race && !me.died && (me.beers || 0) >= 50) progress.unlock('survive-50');
@@ -504,6 +521,11 @@ class App {
     // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
     if (this.post && !this._lite && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
     else this.renderer.render(this.world.scene, this.camera);
+    // (the drawing can only be read right after it's made)
+    if (this.game) {
+      const cv = this.renderer.domElement;
+      try { this.highlights.afterRender(cv); this.game.goggles?.(cv); } catch (e) { this._frameError(e); }
+    }
 
     if (this.settings.showFps) {
       this._fps.n++; this._fps.t += dt;

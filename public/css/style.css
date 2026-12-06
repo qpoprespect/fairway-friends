@@ -516,3 +516,59 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 @keyframes headache { 0%, 100% { filter: brightness(1); } 12% { filter: brightness(1.6); } 24% { filter: brightness(1.05); } 36% { filter: brightness(1.4); } }
 
 .hud-big .who.top { font: 700 54px Fredoka; color: #fff; -webkit-text-stroke: 2px #c0182b; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 0 24px rgba(255, 60, 80, 0.7); margin-bottom: 6px; }
+
+/* beer goggles: a second, shifted copy of the view */
+.goggles-fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+/* best moments reel (results) */
+.res-highlights { margin: 10px auto 4px; max-width: 460px; text-align: center; }
+.res-highlights .hl-title { font: 700 18px Fredoka; margin-bottom: 6px; }
+.hl-stage { position: relative; border-radius: 12px; overflow: hidden; background: #000; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); aspect-ratio: 16 / 9; }
+.hl-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hl-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 10px; font: 700 15px Fredoka; color: #fff; background: linear-gradient(transparent, rgba(0, 0, 0, 0.75)); }
+.hl-dots { display: flex; justify-content: center; gap: 6px; margin-top: 6px; }
+.hl-dot { width: 10px; height: 10px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.35); cursor: pointer; padding: 0; }
+.hl-dot.on { background: #ffd23f; }
+/* season board */
+.season-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.season-table th, .season-table td { padding: 7px 8px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.season-table th { font-size: 13px; opacity: 0.75; }
+.season-table td.nm { text-align: left; font-weight: 700; }
+.season-table tr.me td { background: rgba(255, 210, 63, 0.14); }
+.season-wrap { max-height: 58vh; overflow: auto; }
+
+/* drinking games at the party table */
+.party-ui { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 15; width: min(520px, 92vw); padding: 12px 16px 10px; border-radius: 16px;
+  background: rgba(20, 10, 30, 0.82); border: 2px solid rgba(255, 47, 208, 0.6); box-shadow: 0 0 30px rgba(255, 47, 208, 0.35); text-align: center; color: #fff; pointer-events: auto; user-select: none; touch-action: manipulation; }
+.party-ui.hidden { display: none; }
+.pt-title { font: 700 26px Fredoka; text-shadow: 0 0 12px rgba(255, 47, 208, 0.8); }
+.pt-how { font-size: 15px; margin: 6px 0; opacity: 0.95; }
+.pt-how.small { font-size: 12px; opacity: 0.75; }
+.pt-count { font: 700 44px Fredoka; color: #ffe14d; }
+.pt-count.small { font-size: 18px; }
+.pt-big { font: 700 34px Fredoka; margin: 4px 0; }
+.pt-sub { font-size: 14px; margin: 4px 0; }
+.pt-meter { position: relative; height: 22px; margin: 8px 4px; border-radius: 11px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.pt-zone { position: absolute; top: 0; bottom: 0; background: rgba(98, 255, 106, 0.75); }
+.pt-needle { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 6px #fff; }
+.pt-bars { margin-top: 8px; display: grid; gap: 4px; }
+.pt-row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; font-size: 13px; text-align: left; }
+.pt-row.me span { font-weight: 700; color: #ffe14d; }
+.pt-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.pt-bar div { height: 100%; transition: width 0.15s; }
+.pt-res { font: 700 24px Fredoka; margin: 6px 0; }
+/* 💰 bets on the hole */
+.hud-betbtn { margin-top: 8px; width: 100%; background: linear-gradient(160deg, #f6c445, #e09a1b); color: #2b1a00; font-weight: 800; border: none; }
+.hud-betbtn b { font-size: 11px; opacity: 0.7; margin-left: 4px; }
+.hud-bets { margin-top: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; font-size: 13px; color: #fff; }
+.hud-bets .bets-head { font-weight: 800; color: #f6c445; margin-bottom: 2px; }
+.hud-bets b { color: #f6c445; }
+.bet-panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px)); background: linear-gradient(160deg, rgba(40, 52, 30, 0.97), rgba(20, 28, 18, 0.97)); border: 2px solid #f6c445; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 10px; color: #fff; z-index: 20; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); pointer-events: auto; }
+.bet-panel .bet-title { font: 700 24px Fredoka; text-align: center; color: #f6c445; }
+.bet-panel .bet-sub { text-align: center; font-size: 13px; opacity: 0.85; }
+.bet-panel .bet-players, .bet-panel .bet-amts, .bet-panel .bet-go { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.bet-panel button { cursor: pointer; font: 700 15px Nunito, sans-serif; color: #fff; background: rgba(255, 255, 255, 0.12); border: 2px solid transparent; border-radius: 12px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
+.bet-panel button.on { border-color: #f6c445; background: rgba(246, 196, 69, 0.25); }
+.bet-panel button:disabled { opacity: 0.35; cursor: default; }
+.bet-panel button.primary { background: #f6c445; color: #2b1a00; }
+.bet-panel button.ghost { background: transparent; border-color: rgba(255, 255, 255, 0.3); }
+.bet-panel .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }

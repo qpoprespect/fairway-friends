@@ -1,6 +1,7 @@
 // Progression: achievements and ranks (Caddie → Legend). Everything lives in the profile (localStorage).
 import { saveProfile } from './cosmetics.js';
 import { addMoney } from './shop.js';
+import { seasonAdd } from './season.js';
 
 // ---------------------------------------------------------------- ranks
 // Climb with your level. The badge shows next to your name for everyone (it rides along in cosmetics.rank).
@@ -71,6 +72,7 @@ export const progress = {
     if (!app) return;
     const c = app.profile.ach.c;
     c[key] = (c[key] || 0) + n;
+    if (key === 'crashes' && app.game?.snap?.order?.length > 1) seasonAdd(app.profile, 'crashes', n);
     saveProfile(app.profile);
     for (const a of ACHIEVEMENTS) if (a.goal && a.goal[0] === key && c[key] >= a.goal[1]) this.unlock(a.id);
   },
@@ -82,6 +84,12 @@ export const progress = {
     for (const a of ACHIEVEMENTS) if (a.goal && a.goal[0] === key && v >= a.goal[1]) this.unlock(a.id);
   },
   /** After any money change. */
+  /** A season stat that isn't an achievement counter (blackouts, aces): only vs friends. */
+  season(key, n = 1) {
+    const app = this.app;
+    if (!app || !(app.game?.snap?.order?.length > 1)) return;
+    if (seasonAdd(app.profile, key, n)) { saveProfile(app.profile); app.onProfileChanged?.(); }
+  },
   money() { if ((this.app?.profile.money || 0) >= 2000) this.unlock('rich'); },
 };
 
