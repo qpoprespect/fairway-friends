@@ -12,6 +12,7 @@ import { Pickups } from './pickups.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 import { gearOf, beerFx } from './shop.js';
+import { progress, badgeOf } from './progress.js';
 
 const WINDUP = 0.38;
 const BALL_VIS_R = 0.09;
@@ -394,7 +395,7 @@ export class Game {
         ch = new Character(p.cosmetics);
         ch._key = key;
         // small name tags over your friends; none over yourself (it sat in the middle of your screen)
-        const tag = makeTextSprite(p.name, { color: '#fff', bg: 'rgba(10,16,30,0.5)', border: this.playerColor(p.id), size: 34, scale: 0.024 });
+        const tag = makeTextSprite(`${badgeOf(p.cosmetics)} ${p.name}`.trim(), { color: '#fff', bg: 'rgba(10,16,30,0.5)', border: this.playerColor(p.id), size: 34, scale: 0.024 });
         tag.position.y = 2.3;
         tag.visible = p.id !== this.myId;
         ch.root.add(tag);
@@ -784,6 +785,11 @@ export class Game {
     const name = scoreName(strokes, par);
     const rel = strokes - par;
     const who = pb.pid === this.myId ? '' : this.playerName(pb.pid) + ': ';
+    if (pb.pid === this.myId && this.snap.mode !== 'practice') {
+      if (strokes === 1) { progress.unlock('ace'); if ((this.beer?.total || 0) >= 5) progress.unlock('drunk-ace'); }
+      if (rel <= -2) progress.unlock('eagle');
+      if (rel <= -1) progress.unlock('birdie');
+    }
     const pin = new THREE.Vector3(this.field.pin.x, this.field.pin.y + 0.3, this.field.pin.z);
     const confetti = ['#ff5a5f', '#ffd23f', '#3aa0ff', '#4cd964', '#b36bff', '#ffffff'];
     if (strokes === 1) {

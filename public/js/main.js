@@ -13,13 +13,15 @@ import { Post } from './post.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
+import { ensureProgress, progress, rankForLevel } from './progress.js';
 import { loadProfile, loadSettings, saveSettings, saveProfile, awardMatch, PLAYER_COLORS, LIGHT_DEVICE } from './cosmetics.js';
 
 const $ = (id) => document.getElementById(id);
 
 class App {
   constructor() {
-    this.profile = ensureShop(loadProfile());
+    this.profile = ensureProgress(ensureShop(loadProfile()));
+    progress.app = this;
     this.settings = loadSettings();
     this.audio = new AudioEngine(this.settings);
     const canvas = $('c');
@@ -249,6 +251,7 @@ class App {
       // money for the Pro Shop: award.cash = { money, lines: [[label, $], ...] }
       award.cash = awardMoney(this.profile, { rank: me.died ? null : me.rank /* dying earns no placing */, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash || (snap.mode === 'race' && me.time == null) });
     }
+    if (me) this._matchAchievements(me, standings, snap);
     this.resultsInfo = { standings, snap, myId };
     // keep the world (last hole) and build a podium around the pin
     const game = this.game;
@@ -260,6 +263,26 @@ class App {
     this.audio.victory();
     if (award?.levelUp) setTimeout(() => { this.audio.levelUp(); this.ui.toast(`Level up! You are now level ${award.newLevel}`, 'ok'); }, 1500);
     setTimeout(() => this.audio.playMusic('results'), 2600);
+  }
+
+  /** Achievements, ranks and counters that are settled at the end of a match. */
+  _matchAchievements(me, standings, snap) {
+    const p = this.profile, race = snap.mode === 'race', vsFriends = standings.length > 1;
+    const won = vsFriends && me.rank === 1 && !me.died && !(race && me.time == null);
+    if (won) { progress.unlock('first-win'); if (p.cosmetics.weight === 'light') progress.unlock('cheap-date'); }
+    progress.set('wins', p.stats.wins);
+    progress.set('matches', p.stats.matches);
+    if (!race && !me.died && (me.beers || 0) >= 50) progress.unlock('survive-50');
+    if (race && me.time != null) { progress.unlock('home'); if (won) progress.unlock('home-first'); }
+    progress.money();
+    // rank up: the badge next to your name changes for everyone
+    const rank = rankForLevel(p.level);
+    if (rank.id !== p.cosmetics.rank) {
+      p.cosmetics.rank = rank.id;
+      saveProfile(p);
+      this.onProfileChanged();
+      setTimeout(() => this.ui.toast(`${rank.badge} New rank: ${rank.name}!`, 'ok'), 2600);
+    }
   }
 
   backToLobby() {

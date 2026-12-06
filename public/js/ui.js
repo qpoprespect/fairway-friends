@@ -4,6 +4,7 @@ import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnloc
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
 import { spin, BETS, randomSymbol } from './slots.js';
+import { badgeOf, rankForLevel, nextRank, RANKS, ACHIEVEMENTS, achProgress, progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const COURSE_ART = {
@@ -84,6 +85,7 @@ export class UI {
       if (id === 'scr-custom') this.openCustomize();
       else if (id === 'scr-settings') this.openSettings();
       else if (id === 'scr-shop') this.openShop();
+      else if (id === 'scr-club') this.openClub();
       else this.show(id);
     }));
     // play modes
@@ -242,7 +244,10 @@ export class UI {
   _renderProfileChip() {
     const p = this.app.profile;
     if ($('menu-money')) $('menu-money').textContent = `$${p.money ?? 0}`;
-    $('pc-name').textContent = p.name;
+    progress.money();
+    const rk = rankForLevel(p.level);
+    $('pc-name').textContent = `${rk.badge} ${p.name}`;
+    $('pc-name').title = rk.name;
     $('pc-level').textContent = p.level;
     $('pc-xp').style.width = `${Math.min(100, (p.xp / xpForLevel(p.level)) * 100)}%`;
     $('pc-xptext').textContent = `${p.xp} / ${xpForLevel(p.level)} XP`;
@@ -309,7 +314,7 @@ export class UI {
         const char = CATALOG.character.find((c) => c.id === p.cosmetics?.character)?.name || 'Golfer';
         slots.push(`<div class="pslot filled ${p.id === app.net.playerId ? 'me' : ''}" style="--pc:${PLAYER_COLORS[i % 8]}">
           <div class="pavatar" style="background:${p.cosmetics?.shirt || '#3a7bff'}">${avatarEmoji(p.cosmetics?.character)}</div>
-          <div class="pname">${escapeHtml(p.name)}${p.id === room.hostId ? ' <span class="crown" title="Host">👑</span>' : ''}</div>
+          <div class="pname"><span class="rank-badge">${badgeOf(p.cosmetics)}</span>${escapeHtml(p.name)}${p.id === room.hostId ? ' <span class="crown" title="Host">👑</span>' : ''}</div>
           <div class="pmeta">${char}${p.id === app.net.playerId ? ' • You' : ''}${p.connected ? '' : ' • reconnecting'}</div></div>`);
       } else slots.push(`<div class="pslot empty"><div class="pavatar">+</div><div class="pname">Waiting…</div></div>`);
     }
@@ -411,6 +416,34 @@ export class UI {
     this._renderProfileChip();
   }
 
+  // ---------------------------------------------------------------- achievements & ranks
+  openClub(tab) {
+    this.clubTab = tab || this.clubTab || 'ach';
+    this.show('scr-club');
+    this.renderClub();
+  }
+
+  renderClub() {
+    const p = this.app.profile;
+    const tabs = [['ach', `🏆 Achievements (${Object.keys(p.ach.done).length}/${ACHIEVEMENTS.length})`], ['ranks', '🎖️ Ranks']];
+    $('club-tabs').innerHTML = tabs.map(([id, n]) => `<button class="tab ${this.clubTab === id ? 'active' : ''}" data-tab="${id}">${n}</button>`).join('');
+    $('club-tabs').querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { this.clubTab = b.dataset.tab; this.renderClub(); }));
+    $('club-money').textContent = `$${p.money}`;
+    const body = $('club-body');
+    const rk = rankForLevel(p.level), nx = nextRank(p.level);
+    if (this.clubTab === 'ranks') {
+      body.innerHTML = `<p class="hint">Level up to climb the ranks. Your badge shows next to your name for everyone.${nx ? ` Next: <b>${nx.badge} ${nx.name}</b> at level ${nx.level}.` : " You're at the top!"}</p>
+        <div class="rank-ladder">${RANKS.map((r) => `<div class="rank ${r.id === rk.id ? 'me' : p.level >= r.level ? 'done' : ''}"><span class="ico">${r.badge}</span><b>${r.name}</b><small>Level ${r.level}+</small>${r.id === rk.id ? '<span class="you">YOU</span>' : ''}</div>`).join('')}</div>`;
+    } else {
+      body.innerHTML = `<div class="ach-grid">${ACHIEVEMENTS.map((a) => {
+        const done = !!p.ach.done[a.id], prog = achProgress(p, a);
+        return `<div class="ach ${done ? 'done' : ''}"><span class="ico">${done ? a.icon : '🔒'}</span><div><b>${a.name}</b><small>${a.desc}</small>
+          ${prog != null && !done ? `<div class="ach-bar"><div style="width:${(prog / a.goal[1]) * 100}%"></div></div><small>${prog}/${a.goal[1]}</small>` : ''}
+          ${a.cash ? `<span class="ach-cash">${done ? '✓ ' : ''}$${a.cash}</span>` : ''}</div></div>`;
+      }).join('')}</div>`;
+    }
+  }
+
   // ---------------------------------------------------------------- settings
   openSettings(inGame = false) {
     const s = this.app.settings;
@@ -462,7 +495,7 @@ export class UI {
     $('res-sub').textContent = race ? '🚗 Driving' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
       <span class="rk">${race && r.time == null ? (r.crash ? '💀' : '🚧') : medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
-      <span class="nm">${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
+      <span class="nm"><span class="rank-badge">${badgeOf(r.cosmetics)}</span>${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>${v < 0 ? '−' + -v : '+' + v}</b></div>`).join('')}</div>

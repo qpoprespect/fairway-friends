@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildCart } from './roam.js';
 import { makeTextSprite, radialTexture } from './world.js';
 import { COURSE_MAP } from '/shared/courses.js';
+import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -564,7 +565,7 @@ export class Race {
 
   _crash(c, mine, what) {
     this._crashState(c);
-    if (mine) this.crashAt = performance.now();
+    if (mine) { this.crashAt = performance.now(); progress.bump('crashes'); }
     const g = this.game;
     const p = new THREE.Vector3(c.rx, 1, c.rz);
     g.particles.emit(p, 60, { speed: 6, up: 5, colors: ['#ffb02e', '#ff5a1f', '#ffe08a'], life: 0.9, gravity: 4, drag: 1.5, spread: 2 });

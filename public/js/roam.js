@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Character } from './character.js';
 import { makeTextSprite } from './world.js';
 import { cartFx } from './shop.js';
+import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -187,6 +188,8 @@ export class Roam {
     if (m.act === 'tip') {
       const c = this.carts.find((q) => q.id === m.target);
       if (!c) return;
+      if (c.driver === g.myId || c.pass === g.myId) progress.bump('crashes'); // your cart got wrecked
+      if (m.playerId === g.myId) { progress.unlock('tipper'); progress.bump('crashes'); }
       const sideSign = Math.sin(m.dir - c.ryaw) >= 0 ? -1 : 1;
       c.tip = { t0: now, side: sideSign };
       c.sp = 0; c.x = c.rx; c.z = c.rz; c.yaw = c.ryaw;

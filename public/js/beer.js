@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mulligansFor } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById } from './shop.js';
 import { weightOf } from './cosmetics.js';
+import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
@@ -72,6 +73,7 @@ export class Beer {
     if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     this.stock--;
     this.total++;
+    progress.bump('beers');
     const wasBelowWasted = this.units <= WASTED_AT;
     this.units += this._weight().drunk;
     if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + 1; g._refreshHud(); }
@@ -121,6 +123,7 @@ export class Beer {
     g.net.send({ t: 'act', act: 'puke' });
     this.gagUntil = performance.now() + 3900;
     this.steady = true;
+    progress.unlock('gag');
     g.flash('🤮 Got it all out — steady hands for this shot', 'good');
     this.hud();
   }
@@ -175,6 +178,7 @@ export class Beer {
     if (this.dead) return;
     this.dead = true;
     this.died = true;
+    progress.unlock('rip');
     this.pukeAt = null; this.pukeQueued = false;
     g.roam?.leaveCart();
     g.chars.get(this.myId)?.blackout();
