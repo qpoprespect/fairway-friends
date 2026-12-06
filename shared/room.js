@@ -729,7 +729,6 @@ export class Room {
     m.turnEndsAt = null;
     this._settleBets();
     this._cancelDares();
-    this._cancelDares();
     this.state = 'holeEnd';
     this._sendMatch({ type: 'holeEnd', holeNum: m.holeNum });
     this._timeout(() => {
@@ -923,9 +922,6 @@ export class Room {
       daresSent: m.daresSent || {},
       out: m.out || {},
       betsOpen: !!m.betsOpen,
-      dares: Object.fromEntries(Object.entries(m.dares || {}).map(([k, d]) => [k, this._dareOut(d)])),
-      daresSent: m.daresSent || {},
-      out: m.out || {},
       betResults: m.betResults || {},
       id: m.id,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, cosmetics: p.cosmetics, connected: p.connected })),
