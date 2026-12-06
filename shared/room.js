@@ -388,12 +388,7 @@ export class Room {
     m.balls = {};
     for (const pid of m.order) m.balls[pid] = { pos: null, lastPos: null, strokes: 0, holed: false, done: false, surface: 'tee' };
     const course = COURSE_MAP[courseId];
-    if (course.kind === 'mini') m.wind = { x: 0, z: 0 };
-    else {
-      const a = Math.random() * Math.PI * 2;
-      const s = Math.random() < 0.15 ? 0 : 1 + Math.random() * (course.style === 'island' || course.style === 'mountain' ? 7 : 5);
-      m.wind = { x: Math.round(Math.sin(a) * s * 10) / 10, z: Math.round(Math.cos(a) * s * 10) / 10 };
-    }
+    m.wind = { x: 0, z: 0 }; // no wind (kept in the snapshot so old shots / physics calls still work)
     m.par = def.par;
     m.maxStrokes = maxStrokesFor(def.par, m.mode);
     for (const pid of m.order) if (m.dead?.[pid]) Object.assign(m.balls[pid], { strokes: m.maxStrokes, done: true });

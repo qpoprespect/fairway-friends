@@ -1297,9 +1297,6 @@ export class Game {
     $('hud-par').textContent = `Par ${s.par}`;
     const me = s.balls[this.myId];
     $('hud-stroke').textContent = me ? (me.holed ? `Holed in ${me.strokes}` : `Stroke ${me.strokes + 1}`) : 'Spectating';
-    // wind
-    const ws = Math.hypot(s.wind.x, s.wind.z);
-    $('hud-wind-speed').textContent = f.kind === 'mini' ? '—' : `${ws.toFixed(1)} m/s`;
     // clubs
     document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => {
       el.classList.toggle('active', el.dataset.club === (this.isMyTurn() || this.turn === this.myId ? this.aim.club : this.remoteAim[this.turn]?.club));
@@ -1371,12 +1368,6 @@ export class Game {
       clk.classList.toggle('urgent', rem < 10);
       if (mine && rem < 5.5 && Math.ceil(rem) !== this._lastTick) { this._lastTick = Math.ceil(rem); this.app.audio.tick(); }
     } else clk.classList.add('hidden');
-    // wind arrow relative to camera
-    const cd = new THREE.Vector3();
-    this.camera.getWorldDirection(cd);
-    const camYaw = Math.atan2(cd.x, cd.z);
-    const wy = Math.atan2(s.wind.x, s.wind.z);
-    $('hud-wind-arrow').style.transform = `rotate(${(-(wy - camYaw) * 180) / Math.PI}deg)`;
     document.querySelectorAll('#hud-clubs [data-club]').forEach((el) => el.classList.toggle('active', el.dataset.club === (aim?.club || '')));
   }
 

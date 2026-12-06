@@ -4,7 +4,7 @@ A 3D multiplayer golf game for the browser. Create a private lobby, send the roo
 
 - **Courses:** Coral Cove (tropical island), Alpine Peaks (mountain), Mirage Mesa (desert canyon), Meadowbrook (countryside), Moonlight Links (night) and Crazy Putt Park (mini golf). The golf courses have 6 holes each, mini golf has 9.
 - **Modes:** three. **Fun Golf** on the real courses: the beer button, walking and golf carts, the cart girl, and the race home. **Driving**: no golf, everyone starts drunk and races home at night. **Mini Golf** at Crazy Putt Park. All can be played solo or in a private lobby with friends.
-- **Gameplay:** real ball physics with drag, lift, spin, wind, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties (after a penalty you re-hit straight away from the same spot). Live leaderboard, scorecard and hole-out celebrations.
+- **Gameplay:** real ball physics with drag, lift, spin, bounce, roll and slopes. Driver, iron, wedge and putter. Hazards: sand, water, trees, rough and out of bounds, with stroke-and-distance penalties (after a penalty you re-hit straight away from the same spot). Live leaderboard, scorecard and hole-out celebrations.
 - **Customization:** 7 characters, hats, outfit patterns and colors, clubs, balls and victory animations. Items unlock as you level up from match XP.
 - **Audio:** every sound effect, the ambience and the music are generated live in the browser, so the game needs no asset downloads.
 
@@ -114,7 +114,7 @@ Choose one of these options:
 
 The screen stays clean while you walk around: just your ball's marker (a beam with ⛳ YOUR BALL), the distance to it and the beer button. The map, aim arrow, clubs and power meter appear when you step up to your ball.
 
-Tips: the power meter is marked in meters for the selected club, and the yellow ⚑ line is the power that carries to the pin. Each club button shows that club's full carry from your current spot. The dotted guide shows the flight of a perfectly struck shot, with no wind. Check the **lie** chip before you swing, because rough and sand reduce power. The wind arrow shows the wind relative to your camera, and the distance chip shows the height difference to the pin.
+Tips: the power meter is marked in meters for the selected club, and the yellow ⚑ line is the power that carries to the pin. Each club button shows that club's full carry from your current spot. The dotted guide shows the flight of a perfectly struck shot. There's no wind. Check the **lie** chip before you swing, because rough and sand reduce power. The distance chip shows the height difference to the pin.
 
 ## How it works
 
