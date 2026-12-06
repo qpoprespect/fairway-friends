@@ -212,6 +212,8 @@ export class Roam {
       g.shake = Math.max(g.shake, 0.3);
     } else if (m.act === 'slip') {
       this._knock(m.playerId, m.dir || 0, 0.6); // a friend went down (banana peel etc)
+    } else if (m.act === 'slap') {
+      this._startSlap(m.playerId);
     } else if (m.act === 'knock') {
       this._knock(m.target, m.dir, 2.4);
       if (m.playerId === this.myId) g.flash('🚗💨 Ran them over!', 'good');
@@ -383,7 +385,58 @@ export class Roam {
   }
   onBridge(x, z) { return (this.bridgeSpans || []).some((sp) => this._onSpan(sp, x, z)); }
 
-  nearGirl(x, z) { return this.girl && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
+  nearGirl(x, z) { return this.girl && !this.girl.slap && !this.cutOff() && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
+  /** She slapped me this round: she won't serve me again till the next round. */
+  cutOff() { return this.snap?.slapped === this.myId; }
+
+  /** The cart girl had enough: she hops out, walks up, slaps them, and drives off. Played on every screen. */
+  _startSlap(pid) {
+    const g = this.game, gl = this.girl;
+    if (this.snap) this.snap.slapped = pid;
+    if (pid === this.myId) { g.beer?._closeRizz(); g.flash('😳 Uh oh… she\'s getting out of the cart', 'bad'); }
+    if (!gl) return;
+    gl.slap = { pid, t0: performance.now(), hit: false, x: gl.x, z: gl.z, yaw: gl.yaw };
+  }
+
+  /** Cart girl's slap scene (cart parked, her on foot). Returns true while it's playing. */
+  _updateSlap(dt) {
+    const g = this.game, gl = this.girl, sl = gl?.slap;
+    if (!sl) return false;
+    const t = (performance.now() - sl.t0) / 1000;
+    const OUT = 0.9, SLAP = 0.75, BACK = 0.9, END = OUT + SLAP + 0.9 + BACK;
+    gl.x = sl.x; gl.z = sl.z; gl.yaw = sl.yaw; gl.sp = 0;
+    const f = this.field;
+    gl.cart.position.set(gl.x, this._pathY(gl.x, gl.z), gl.z);
+    this._tilt(gl.cart, gl.x, gl.z, gl.yaw);
+    const [sx, sz] = SEATS.driver;
+    const cy = Math.cos(gl.yaw), sy = Math.sin(gl.yaw);
+    const seat = { x: gl.x + sz * sy + sx * cy, z: gl.z + sz * cy - sx * sy };
+    const v = this.pos[sl.pid];
+    const vx = v ? v.rx : seat.x, vz = v ? v.rz : seat.z;
+    const d = Math.hypot(vx - seat.x, vz - seat.z) || 1;
+    const stand = { x: vx - (vx - seat.x) / d * 0.75, z: vz - (vz - seat.z) / d * 0.75 }; // arm's length from them
+    const ch = gl.ch;
+    let p, yaw;
+    if (t < OUT) { const k = t / OUT; p = { x: seat.x + (stand.x - seat.x) * k, z: seat.z + (stand.z - seat.z) * k }; yaw = Math.atan2(stand.x - seat.x, stand.z - seat.z); ch.driving = false; ch.setState('walk'); }
+    else if (t < OUT + SLAP + 0.9) {
+      p = stand; yaw = Math.atan2(vx - stand.x, vz - stand.z);
+      ch.setState(t < OUT + SLAP ? 'slap' : 'idle');
+      if (!sl.hit && t > OUT + 0.42) {
+        sl.hit = true;
+        this._knock(sl.pid, yaw, 1.3);
+        g.app.audio.splash?.();
+        g.shake = Math.max(g.shake || 0, sl.pid === this.myId ? 0.45 : 0.15);
+        g.showEmote?.(sl.pid, '🖐️');
+        if (sl.pid === this.myId) g.bigText('SLAPPED 🖐️😵', 'bad', 'The cart girl is done with you — no more beers from her this round');
+        else g.flash(`🖐️ The cart girl SLAPPED ${g.playerName(sl.pid)}! (she's still serving everyone else)`, '');
+      }
+    } else if (t < END) { const k = (t - OUT - SLAP - 0.9) / BACK; p = { x: stand.x + (seat.x - stand.x) * k, z: stand.z + (seat.z - stand.z) * k }; yaw = Math.atan2(seat.x - stand.x, seat.z - stand.z); ch.setState('walk'); }
+    else { gl.slap = null; ch.driving = true; ch.setState('sit'); return false; }
+    ch.root.position.set(p.x, f.height(p.x, p.z), p.z);
+    ch.root.rotation.y = yaw;
+    ch.update(dt);
+    return true;
+  }
 
   // ---------------------------------------------------------------- whose position the roam system owns
   /** Is this golfer free to roam right now (i.e. not addressing / swinging)? */
@@ -571,7 +624,7 @@ export class Roam {
     if (!this.enabled()) { this._hud(false); return; }
     const g = this.game, f = this.field, keys = g.keys;
     const now = performance.now();
-    if (this.girl) {
+    if (this.girl && !this._updateSlap(dt)) {
       this._girlPose(g.net.serverNow() / 1000);
       const gl = this.girl;
       gl.cart.position.set(gl.x, this._pathY(gl.x, gl.z), gl.z);
@@ -827,6 +880,7 @@ export class Roam {
     let prompt = '';
     if (cart) prompt = '<kbd>F</kbd> hop out';
     else if (this.nearGirl(me.x, me.z)) prompt = '<kbd>F</kbd> rizz the cart girl 😏';
+    else if (this.girl && !this.girl.slap && this.cutOff() && Math.hypot(this.girl.x - me.x, this.girl.z - me.z) < 5.5) prompt = "🖐️ She's not talking to you this round";
     else {
       const near = this._pickCart(me);
       if (near) prompt = `<kbd>F</kbd> ${near.driver ? 'ride with ' + escapeHtml(g.playerName(near.driver)) : near.owner === this.myId ? 'get in your cart' : 'take ' + escapeHtml(g.playerName(near.owner)) + "'s cart"}`;

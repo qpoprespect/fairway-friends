@@ -73,9 +73,9 @@ export const DEFAULT_COSMETICS = {
 // Weight class (Customize): how hard the beers hit you, and how much cash & XP you get for putting up with it.
 // drunk = each beer counts as this many toward sway / wasted / blackout; reward = cash & XP multiplier; size = body size.
 export const WEIGHTS = [
-  { id: 'light', name: 'Lightweight', icon: '🪶', drunk: 1.5, reward: 1.5, size: 0.94, desc: 'Gets drunk fast (blacks out around 33 beers) • +50% cash & XP' },
-  { id: 'middle', name: 'Middleweight', icon: '🍺', drunk: 1, reward: 1, size: 1, desc: 'Normal tolerance, normal pay' },
-  { id: 'heavy', name: 'Heavyweight', icon: '🐻', drunk: 0.6, reward: 0.7, size: 1.07, desc: 'Holds their beer (blacks out around 83) • −30% cash & XP' },
+  { id: 'light', name: 'Lightweight', icon: '🪶', drunk: 1.25, reward: 1.5, size: 0.94, desc: 'Gets drunk fast (blackout risk at 40 beers) • +50% cash & XP' },
+  { id: 'middle', name: 'Middleweight', icon: '🍺', drunk: 1, reward: 1, size: 1, desc: 'Normal tolerance (blackout risk at 50 beers), normal pay' },
+  { id: 'heavy', name: 'Heavyweight', icon: '🐻', drunk: 50 / 60, reward: 0.7, size: 1.07, desc: 'Holds their beer (blackout risk at 60 beers) • −30% cash & XP' },
 ];
 export const weightOf = (cosmetics) => WEIGHTS.find((w) => w.id === cosmetics?.weight) || WEIGHTS[1];
 /** The weight-class line for a reward breakdown, and the new total: [line or null, total]. */

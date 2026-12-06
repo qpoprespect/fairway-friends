@@ -602,6 +602,15 @@ export class Character {
         clubDir = new THREE.Vector3(0.3, 1, 0).normalize();
         break;
       }
+      case 'slap': {
+        // wind up, then a big open-handed swipe across at face height
+        const k = Math.min(1, Math.max(0, (st - 0.3) / 0.14));
+        torso.y = 0.35 - k * 0.8;
+        this.handTargets[0].set(-0.25, 1.1, 0.15);
+        this.handTargets[1].set(0.6 - k * 0.95, 1.62, 0.12 + k * 0.4);
+        clubDir = new THREE.Vector3(0, -1, 0.2).normalize();
+        break;
+      }
       case 'sad': {
         torso.x = 0.25;
         headR.x = 0.5;

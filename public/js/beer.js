@@ -11,7 +11,8 @@ const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
 const BLACKOUT_AT = 50; // the 51st beer is the coin flip
-const WASTED_AT = 30; // after this many, every beer makes it worse (sway, vision, hearing)
+const WASTED_AT = 20; // after this many a little tunnel vision starts...
+const BAD_AT = 40; // ...and from here it gets BAD, worse with every beer till the blackout
 const LINES = [
   ['Are you a birdie? Because you just made my day under par.', 0.7],
   ['I must be in the bunker, because I just fell for you.', 0.6],
@@ -87,7 +88,7 @@ export class Beer {
     this.total += n;
     if (this.hangover > 0) { this.hangover = 0; g.flash('🐕 Hair of the dog — hangover cured!', 'good'); }
     progress.bump('beers', n);
-    const wasBelowWasted = this.units <= WASTED_AT;
+    const wasBelowWasted = this.units <= WASTED_AT, wasBelowBad = this.units <= BAD_AT;
     this.units += this._weight().drunk * n;
     if (g.snap) { (g.snap.beers ||= {})[this.myId] = (g.snap.beers[this.myId] || 0) + n; g._refreshHud(); }
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
@@ -102,7 +103,8 @@ export class Beer {
     }, 2600);
     if (this.units > BLACKOUT_AT) this._later(() => (Math.random() < 0.5 ? this._blackout() : this._die()), 3500);
     else if (this.units >= BLACKOUT_AT - 5 * this._weight().drunk) this._later(() => g.flash(`⚠️ ${this.total} beers… past ${this._beersFor(BLACKOUT_AT)} it's a coin flip whether you wake up`, 'bad'), 3500);
-    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`🥴 Over ${this._beersFor(WASTED_AT)}… everything is getting blurry and quiet`, 'bad'), 3500);
+    else if (wasBelowBad && this.units > BAD_AT) this._later(() => g.flash(`🥴 Over ${this._beersFor(BAD_AT)}… everything is getting blurry and quiet`, 'bad'), 3500);
+    else if (wasBelowWasted && this.units > WASTED_AT) this._later(() => g.flash(`😵‍💫 Over ${this._beersFor(WASTED_AT)}… your vision's starting to close in`, ''), 3500);
     this.hud();
   }
 
@@ -188,8 +190,12 @@ export class Beer {
   /** Woke up from a blackout and haven't had a beer since: shaky, weak, slow, light hurts. */
   hungover() { return this.hangover > 0 && !this.dead && !this.died; }
 
-  /** 0 below 30 beers, rising to 1 at 50: how wasted you are (extra sway, tunnel vision, muffled sound). */
-  wasted() { return this.died ? 0 : Math.max(0, Math.min(1, (this.units - WASTED_AT) / (BLACKOUT_AT - WASTED_AT))); }
+  /** 0 below 20 beers, a little up to 40, then rising fast to 1 at 50: how wasted you are (sway, tunnel vision, muffled sound). */
+  wasted() {
+    if (this.died || this.units <= WASTED_AT) return 0;
+    if (this.units <= BAD_AT) return 0.3 * (this.units - WASTED_AT) / (BAD_AT - WASTED_AT); // a little
+    return Math.min(1, 0.3 + 0.7 * (this.units - BAD_AT) / (BLACKOUT_AT - BAD_AT)); // bad
+  }
 
   /** Lost the coin flip past 50: dead for the rest of the round. Multiplayer: spectate. Solo: round over. */
   _die() {
@@ -350,6 +356,8 @@ export class Beer {
       const [line, chance] = picks[+b.dataset.i];
       this._closeRizz();
       g.net.send({ t: 'chat', text: `😏 ${line}` });
+      // 10% she's had it: gets out and slaps you (only one person a round gets slapped)
+      if (!g.snap?.slapped && Math.random() < 0.1) { this._later(() => g.net.send({ t: 'act', act: 'slap' }), 900); return; }
       const ok = Math.random() < Math.min(0.95, chance + this.pity);
       this._later(() => {
         if (ok) {

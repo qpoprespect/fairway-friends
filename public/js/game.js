@@ -132,7 +132,7 @@ export class Game {
       net.on('move', (m) => this.roam.onMove(m)),
       net.on('cart', (m) => this.roam.onCart(m)),
       net.on('act', (m) => {
-        if (m.act === 'tip' || m.act === 'knock' || m.act === 'slip') { this.roam.onAct(m); return; }
+        if (m.act === 'tip' || m.act === 'knock' || m.act === 'slip' || m.act === 'slap') { this.roam.onAct(m); return; }
         if (m.act === 'drink' && this.snap && m.n) { (this.snap.beers ||= {})[m.playerId] = m.n; this._refreshHud(); }
         this.beer.onAct(m);
       }),
@@ -1363,7 +1363,7 @@ export class Game {
   /** How much the drink shows in my hands and eyes (a zyn steadies you; doesn't cost you Liquid Courage). */
   sway(pid = this.myId) {
     if (pid !== this.myId) return this.beerLevel(pid);
-    // past 30 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
+    // past 20 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
     if (this.beer?.steady) return 0; // just gagged it all up at the ball: rock steady for this shot
     return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0) + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1); // hungover: shaky hands
   }
@@ -1382,7 +1382,7 @@ export class Game {
     el.classList.toggle('hidden', !on);
     const L = this.beerLevel();
     $('beer-fx').style.opacity = String(Math.min(0.85, this.sway() * 0.85));
-    // after 30 beers: tunnel vision, blur and muffled ears, stacking with every beer
+    // after 20 beers: a little tunnel vision, after 40 it gets bad (blur, muffled ears), blur and muffled ears, stacking with every beer
     const w = this.beer?.wasted() || 0, hung = !!this.beer?.hungover();
     if (w !== this._wasted || hung !== this._hung) {
       this._wasted = w; this._hung = hung;

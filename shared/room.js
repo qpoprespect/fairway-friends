@@ -188,8 +188,15 @@ export class Room {
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
       case 'act': { // beer button: drink / throw up / black out
-        if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip'].includes(msg.act)) return;
+        if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip', 'slap'].includes(msg.act)) return;
         const m = this.match;
+        if (msg.act === 'slap') {
+          // the cart girl slaps ONE person a round, and they're cut off for the rest of it
+          if (!m || m.slapped || !m.beer) return;
+          m.slapped = id;
+          this.broadcast({ t: 'act', playerId: id, act: 'slap', v: 0 });
+          return;
+        }
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
         if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + Math.max(1, Math.min(5, msg.count | 0)); out.n = m.beers[id]; } // (a beer bong is 5)
         if (msg.act === 'slip') out.dir = +msg.dir || 0;
@@ -683,6 +690,7 @@ export class Room {
       balls: m.balls,
       scores: m.scores,
       beers: m.beers || {},
+      slapped: m.slapped || null,
       dead: m.dead || {},
       turn: m.turn,
       turnEndsAt: m.turnEndsAt,
