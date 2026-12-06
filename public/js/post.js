@@ -1,22 +1,62 @@
-// Post-processing for the "high" graphics setting: soft glow (bloom) on bright things - lamps, neon,
-// sun glints on water, the strike beam - rendered with MSAA. Used for night scenes only; medium/low skip it entirely (zero cost).
+// Post-processing, only when something needs it (otherwise the scene is drawn straight to the screen):
+//  - bloom: soft glow on bright things at night (lamps, neon, headlights), "high" graphics only
+//  - drunk: blur, washed-out colour, hangover glare and beer-goggles double vision, all in one cheap GPU pass.
+//    (These used to be a CSS blur filter on the whole canvas plus copying every frame back from the GPU into a
+//    2D canvas for the double image; both were big sources of lag once you'd had a few.)
 import * as THREE from 'three';
 import { EffectComposer } from '/vendor/three-addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '/vendor/three-addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '/vendor/three-addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from '/vendor/three-addons/postprocessing/OutputPass.js';
+import { ShaderPass } from '/vendor/three-addons/postprocessing/ShaderPass.js';
+
+// runs after the output pass, so it works on final screen colours (like the old CSS filters did)
+const DrunkShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uRes: { value: new THREE.Vector2(1, 1) },
+    uBlur: { value: 0 }, // radius in pixels
+    uSat: { value: 1 },
+    uBright: { value: 1 },
+    uContrast: { value: 1 },
+    uGhost: { value: 0 }, // double-vision strength 0..1
+    uGhostOff: { value: new THREE.Vector2() }, // offset of the second image, in uv
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uBlur, uSat, uBright, uContrast, uGhost; uniform vec2 uGhostOff;
+    varying vec2 vUv;
+    vec3 tap(vec2 uv) {
+      if (uBlur < 0.05) return texture2D(tDiffuse, uv).rgb;
+      vec2 p = uBlur / uRes;
+      vec3 c = texture2D(tDiffuse, uv).rgb * 0.25;
+      c += (texture2D(tDiffuse, uv + vec2(p.x, 0.0)).rgb + texture2D(tDiffuse, uv - vec2(p.x, 0.0)).rgb + texture2D(tDiffuse, uv + vec2(0.0, p.y)).rgb + texture2D(tDiffuse, uv - vec2(0.0, p.y)).rgb) * 0.125;
+      c += (texture2D(tDiffuse, uv + p * 0.7).rgb + texture2D(tDiffuse, uv - p * 0.7).rgb + texture2D(tDiffuse, uv + vec2(p.x, -p.y) * 0.7).rgb + texture2D(tDiffuse, uv + vec2(-p.x, p.y) * 0.7).rgb) * 0.0625;
+      return c;
+    }
+    void main() {
+      vec3 c = tap(vUv);
+      if (uGhost > 0.001) c = mix(c, tap(clamp(vUv - uGhostOff, 0.0, 1.0)), uGhost);
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, uSat);
+      c = ((c - 0.5) * uContrast + 0.5) * uBright;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
 
 export class Post {
-  constructor(renderer, scene, camera) {
+  constructor(renderer, scene, camera, { msaa = true } = {}) {
     this.renderer = renderer;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: msaa ? 4 : 0 });
     this.composer = new EffectComposer(renderer, rt);
     this.renderPass = new RenderPass(scene, camera);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.9, 0.6, 1.05); // only brighter-than-white things glow, so name tags stay crisp
+    this.drunk = new ShaderPass(DrunkShader);
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.drunk);
     this.resize();
   }
 
@@ -24,11 +64,22 @@ export class Post {
     const r = this.renderer, s = r.getSize(new THREE.Vector2());
     this.composer.setPixelRatio(r.getPixelRatio());
     this.composer.setSize(s.x, s.y);
+    const d = r.getDrawingBufferSize(new THREE.Vector2());
+    this.drunk.uniforms.uRes.value.copy(d);
   }
 
-  render(scene, camera) {
+  /** fx: { blur (CSS px), sat, bright, contrast, ghost, gx, gy } or null. */
+  render(scene, camera, { bloom = false, fx = null } = {}) {
     this.renderPass.scene = scene;
     this.renderPass.camera = camera;
+    this.bloom.enabled = bloom;
+    const u = this.drunk.uniforms;
+    this.drunk.enabled = !!fx;
+    if (fx) {
+      u.uBlur.value = (fx.blur || 0) * this.renderer.getPixelRatio() * 1.4;
+      u.uSat.value = fx.sat ?? 1; u.uBright.value = fx.bright ?? 1; u.uContrast.value = fx.contrast ?? 1;
+      u.uGhost.value = fx.ghost || 0; u.uGhostOff.value.set(fx.gx || 0, fx.gy || 0);
+    }
     this.composer.render();
   }
 

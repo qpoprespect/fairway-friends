@@ -81,9 +81,9 @@ class App {
     this.renderer.shadowMap.type = q === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.world.setQuality(q);
     if (this._lite) this.world.sun.castShadow = false;
-    // glow/bloom only on high
-    if (q === 'high' && !this.post) { try { this.post = new Post(this.renderer, this.world.scene, this.camera); } catch (e) { console.warn('post fx off', e); } }
-    else if (q !== 'high' && this.post) { this.post.dispose(); this.post = null; }
+    // post-processing is made when first needed (night glow on high, or drunk effects); rebuilt on a quality change
+    if (this.post) { this.post.dispose(); this.post = null; }
+    this._postFailed = false;
     if (!initial) {
       this.renderer.shadowMap.needsUpdate = true;
       this.world.scene.traverse((o) => { if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach((m) => (m.needsUpdate = true)); } });
@@ -516,13 +516,19 @@ class App {
     if (this.previewChar && this.menuCart) this.previewChar.root.visible = this.screenId === 'scr-custom' || this.mode === 'results';
     for (const a of this.menuActors || []) a.update(dt);
     this.world.update(dt, this.camera, obsTime);
-    // glow pass only at night (lamps, headlights, neon); in daylight it would just haze the snow, so skip its cost
-    if (this.post && !this._lite && this.world.course?.sky?.stars) this.post.render(this.world.scene, this.camera);
+    // glow pass only at night on high (lamps, headlights, neon); drunk blur/double vision whenever you're drunk.
+    // Neither? Straight to the screen, no extra cost.
+    const bloom = !this._lite && this.settings.quality === 'high' && !!this.world.course?.sky?.stars;
+    const fx = this.game?.drunkFx || null;
+    if ((bloom || fx) && !this.post && !this._postFailed) {
+      try { this.post = new Post(this.renderer, this.world.scene, this.camera, { msaa: this.settings.quality !== 'low' }); } catch (e) { this._postFailed = true; console.warn('post fx off', e); }
+    }
+    if (this.post && (bloom || fx)) this.post.render(this.world.scene, this.camera, { bloom, fx });
     else this.renderer.render(this.world.scene, this.camera);
     // (the drawing can only be read right after it's made)
     if (this.game) {
       const cv = this.renderer.domElement;
-      try { this.game.goggles?.(cv); } catch (e) { this._frameError(e); }
+      try { this.game.goggles?.(cv); } catch (e) { this._frameError(e); } // (works out the double vision for the next frame)
     }
 
     if (this.settings.showFps) {

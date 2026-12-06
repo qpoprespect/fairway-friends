@@ -1406,30 +1406,32 @@ export class Game {
   hl(score, caption, opts) { try { this.app.highlights?.moment(score, caption, opts); } catch {} }
 
   /** Beer goggles: past 40 (your weight's) beers, every so often you see double. Drawn over the 3D view. */
-  goggles(cv) {
-    const el = document.getElementById('goggles-fx');
-    if (!el) return;
-    if (el.previousElementSibling !== cv) cv.after(el); // (right on top of the 3D view, under all the HUD)
+  goggles() {
+    // Beer goggles: past 20 beers you see double now and then. Drawn on the GPU by the drunk pass (post.js) along
+    // with the blur and colour; this just works out how strong it is and where the second image sits.
     const b = this.beer, now = performance.now();
+    const look = (!this.race && this._drunkLook) || { blur: 0, sat: 1, bright: 1, contrast: 1 }; // (the drive home: no blur)
+    let ghost = 0, gx = 0, gy = 0;
     const can = !!b && !b.dead && !b.died && b.goggled() && !this.race; // (never on the drive home: you need to see the road)
-    if (!can) { this._gog = null; if (el.style.opacity !== '0') el.style.opacity = '0'; return; }
-    const gs = (this._gog ||= { on: false, until: now + 1500 });
-    if (now >= gs.until) {
-      gs.on = !gs.on;
-      const lv = b.wasted() || 0; // a touch at 20 beers: short, rare spells; near the blackout it hardly stops
-      gs.until = now + (gs.on ? 2500 + 5000 * lv + Math.random() * 2500 : Math.max(1500, 12000 - 10000 * lv) + Math.random() * 5000);
-      gs.t0 = now;
+    if (!can) this._gog = null;
+    else {
+      const gs = (this._gog ||= { on: false, until: now + 1500 });
+      if (now >= gs.until) {
+        gs.on = !gs.on;
+        const lv = b.wasted() || 0; // a touch at 20 beers: short, rare spells; near the blackout it hardly stops
+        gs.until = now + (gs.on ? 2500 + 5000 * lv + Math.random() * 2500 : Math.max(1500, 12000 - 10000 * lv) + Math.random() * 5000);
+        gs.t0 = now;
+      }
+      const left = gs.until - now, since = now - gs.t0;
+      const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
+      if (fade > 0) {
+        const lv = b.wasted() || 0, t = now / 1000, amp = (0.006 + 0.042 * lv) * fade;
+        ghost = (0.2 + 0.32 * lv) * fade;
+        gx = Math.sin(t * 1.6) * amp + amp * 0.6; gy = -Math.cos(t * 1.1) * amp * 0.35;
+      }
     }
-    const left = gs.until - now, since = now - gs.t0;
-    const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
-    if (fade <= 0) { if (el.style.opacity !== '0') el.style.opacity = '0'; return; }
-    const w = Math.max(2, Math.round(cv.width / 2)), h = Math.max(2, Math.round(cv.height / 2));
-    if (el.width !== w || el.height !== h) { el.width = w; el.height = h; }
-    const ctx = el.getContext('2d');
-    const lv = b.wasted() || 0, t = now / 1000, amp = (0.006 + 0.042 * lv) * fade;
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(cv, Math.sin(t * 1.6) * amp * w + amp * w * 0.6, Math.cos(t * 1.1) * amp * 0.35 * h, w, h);
-    el.style.opacity = String(((0.2 + 0.32 * lv) * fade).toFixed(3));
+    const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || ghost > 0.001;
+    this.drunkFx = any ? { ...look, ghost, gx, gy } : null;
   }
 
   _raceDrunkFx() {
@@ -1456,10 +1458,12 @@ export class Game {
       this._wasted = w; this._hung = hung;
       $('wasted-fx').style.opacity = String(w);
       $('hangover-fx').classList.toggle('on', hung); // throbbing headache glare
-      const f = [];
-      if (w > 0.05) f.push(`blur(${(w * 2.6).toFixed(2)}px) saturate(${(1 - w * 0.4).toFixed(2)})`);
-      if (hung) f.push('brightness(1.22) contrast(0.86) saturate(0.8)'); // everything's too bright
-      this.app.renderer.domElement.style.filter = f.join(' ');
+      // blur + washed out when wasted, too bright when hungover: drawn by the GPU drunk pass (post.js), not a CSS filter
+      const look = { blur: 0, sat: 1, bright: 1, contrast: 1 };
+      if (w > 0.05) { look.blur = w * 2.6; look.sat *= 1 - w * 0.4; }
+      if (hung) { look.bright *= 1.22; look.contrast *= 0.86; look.sat *= 0.8; } // everything's too bright
+      this._drunkLook = look;
+      this.app.renderer.domElement.style.filter = '';
       this.app.audio.setMuffle(Math.max(w, hung ? 0.25 : 0));
     }
     // came back into a match you'd already died in
