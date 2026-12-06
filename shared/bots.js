@@ -22,6 +22,7 @@ export function installBots(Room) {
     if (this.state !== 'lobby') return 'The match has already started.';
     if (this.players.size >= 8) return 'Lobby is full (8 players max).';
     if (this.settings.mode === 'race') return 'Bots can\'t drive — add them in a golf lobby.';
+    if (this.isPublic) return 'No bots in Quick Match.';
     const used = new Set([...this.players.values()].map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + (this.players.size + 1);
     const id = 'bot-' + Math.random().toString(36).slice(2, 9);
@@ -119,10 +120,13 @@ export function installBots(Room) {
         const yaw = best.yaw + gauss() * (putt ? 0.05 : 0.11) * (err + drunk) * miniX;
         const power = Math.max(0.03, Math.min(1, best.power * (1 + gauss() * (putt ? 0.22 : 0.14) * (err + drunk) * miniX)));
         const t0 = this.now() / 1000 + WINDUP;
-        let r;
-        try { r = simulateShot(f, { start, yaw, club: best.club, power, spin: 0, side: 0, wind, t0, seed: (Math.random() * 1e9) | 0 }); } catch (e) { console.error('bot shot', e); return; }
-        const shot = { frames: r.frames, events: r.events, final: r.final, club: best.club, power: Math.round(power * 1000) / 1000, yaw, spin: 0, t0, windup: WINDUP, carry: Math.round(r.carry) };
-        this._onShot(pid, { shot });
+        try {
+          const r = simulateShot(f, { start, yaw, club: best.club, power, spin: 0, side: 0, wind, t0, seed: (Math.random() * 1e9) | 0 });
+          const shot = { frames: r.frames, events: r.events, final: r.final, club: best.club, power: Math.round(power * 1000) / 1000, yaw, spin: 0, t0, windup: WINDUP, carry: Math.round(r.carry) };
+          this._onShot(pid, { shot });
+        } catch (e) { console.error('bot shot', e); }
+        // the shot didn't go through (never should): count it like running out of time so nobody's left waiting
+        if (still()) this._onTimeout(pid, shotId);
       }, 2100);
     };
     this._timeout(step, 400 + Math.random() * 600);
@@ -140,15 +144,33 @@ export function installBots(Room) {
     try { f = this._botField(); } catch { return; }
     const from = m.pos[pid] ? { x: m.pos[pid].x, z: m.pos[pid].z } : { x: f.tee.x - 2, z: f.tee.z - 2 };
     const to = { x: b.pos[0] - 1.2, z: b.pos[2] - 1.2 };
-    const dist = Math.hypot(to.x - from.x, to.z - from.z);
-    const secs = Math.max(2.5, Math.min(14, dist / 7));
-    const yaw = Math.atan2(to.x - from.x, to.z - from.z);
+    // the route: straight there if it's dry, else down the middle of the hole; any water left on it they hop across
+    const wet = (x, z) => f.surface(x, z) === 'water';
+    const dryLine = (a, c) => { const n = Math.ceil(Math.hypot(c.x - a.x, c.z - a.z) / 2); for (let k = 1; k < n; k++) if (wet(a.x + (c.x - a.x) * k / n, a.z + (c.z - a.z) * k / n)) return false; return true; };
+    let pts = [from, to];
+    if (!dryLine(from, to) && f.segs?.length) {
+      const s0 = f.pathInfo(from.x, from.z).s, s1 = f.pathInfo(to.x, to.z).s, dir = s1 >= s0 ? 1 : -1;
+      pts = [from];
+      for (let sv = s0 + dir * 6; dir > 0 ? sv < s1 - 3 : sv > s1 + 3; sv += dir * 6) { const p = f.pointAt(sv); pts.push({ x: p.x, z: p.z }); }
+      pts.push(to);
+    }
+    const legs = [];
+    let total = 0;
+    for (let k = 1; k < pts.length; k++) { const len = Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z); legs.push({ a: pts[k - 1], c: pts[k], s: total, len }); total += len; }
+    const at = (d) => {
+      const lg = legs.find((l) => d <= l.s + l.len) || legs[legs.length - 1];
+      const k = lg.len ? Math.max(0, Math.min(1, (d - lg.s) / lg.len)) : 1;
+      return { x: lg.a.x + (lg.c.x - lg.a.x) * k, z: lg.a.z + (lg.c.z - lg.a.z) * k, yaw: Math.atan2(lg.c.x - lg.a.x, lg.c.z - lg.a.z) };
+    };
+    const secs = Math.max(2, Math.min(12, total / 9)); // (a brisk jog: nobody wants to wait on a bot)
     const t0 = this.now();
     const ok = () => this.match === m && m.holeNum === holeNum && this.state === 'playing' && b.strokes === strokes && !b.done;
     const tick = () => {
       if (!ok()) return;
       const k = Math.min(1, (this.now() - t0) / (secs * 1000));
-      const mv = { x: +(from.x + (to.x - from.x) * k).toFixed(2), z: +(from.z + (to.z - from.z) * k).toFixed(2), yaw: +yaw.toFixed(2), sp: k < 1 ? 5 : 0, cart: null, seat: null };
+      let d = k * total, p = at(d);
+      while (k < 1 && wet(p.x, p.z) && d < total) { d += 1; p = at(d); } // (hop over the water)
+      const mv = { x: +p.x.toFixed(2), z: +p.z.toFixed(2), yaw: +p.yaw.toFixed(2), sp: k < 1 ? 5 : 0, cart: null, seat: null };
       m.pos[pid] = mv;
       this.broadcast({ t: 'move', playerId: pid, ...mv });
       if (k < 1) { this._timeout(tick, 350); return; }
