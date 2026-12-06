@@ -58,7 +58,7 @@ export class Beer {
     return !!ch && (ch.chugging || ['puke', 'dead'].includes(ch.state));
   }
   _later(fn, ms) { const t = setTimeout(() => { if (!this.game.finished) fn(); }, ms); this._timers.push(t); }
-  dispose() { for (const t of this._timers) clearTimeout(t); this._closeRizz(); $('blackout')?.classList.remove('on'); }
+  dispose() { for (const t of this._timers) clearTimeout(t); this._closeRizz(); $('blackout')?.classList.remove('on'); try { sessionStorage.removeItem('ff.beer'); } catch {} }
 
   // ---------------------------------------------------------------- my beer button
   drink() {
@@ -222,8 +222,32 @@ export class Beer {
     }
   }
 
+  /** A refresh mid-round puts you back in the same match: keep how drunk you were (and your beers left),
+   *  so reloading the page isn't a free sober-up / restock. Kept per tab, per match. */
+  _matchKey() {
+    const s = this.game.snap;
+    return s && s.order && s.schedule ? s.order.join(',') + '|' + s.schedule.map((e) => e.courseId + e.hole).join(',') : null;
+  }
+  _persist() {
+    const k = this._matchKey();
+    if (!k || !this.game.net.online) return;
+    if (!this._restored) {
+      this._restored = true;
+      try {
+        const d = JSON.parse(sessionStorage.getItem('ff.beer') || 'null');
+        if (d && d.k === k && !this.total && !this.units) {
+          Object.assign(this, { total: d.total, units: d.units, stock: d.stock });
+          this.personal[this.myId] = d.lvl;
+        }
+      } catch {}
+    }
+    const d = JSON.stringify({ k, total: this.total, units: this.units, stock: this.stock, lvl: this.personal[this.myId] || 0 });
+    if (d !== this._saved) { this._saved = d; try { sessionStorage.setItem('ff.beer', d); } catch {} }
+  }
+
   update() {
     const g = this.game;
+    this._persist();
     // the steady shot is used up once you've hit it (or the turn's gone)
     if (this.steady && ((g.playback && g.playback.pid === this.myId) || (g.turn !== this.myId && !this.gagging()))) { this.steady = false; this.hud(); }
     if (this.pukeAt != null && performance.now() >= this.pukeAt && !this.dead) {
