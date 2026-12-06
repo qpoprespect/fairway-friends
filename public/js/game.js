@@ -274,6 +274,8 @@ export class Game {
 
   // ---------------------------------------------------------------- message flow
   _pump() {
+    // way behind (a backlog of updates, e.g. back from a hidden tab): skip the pauses between them
+    if (this.queue.length > 3 && !this.playback) this.holdUntil = Math.min(this.holdUntil, performance.now());
     while (this.queue.length && !this.playback && performance.now() >= this.holdUntil && !this.finished) {
       const m = this.queue.shift();
       if (m.t === 'shot') this._startPlayback(m.playerId, m.shot);
@@ -721,8 +723,15 @@ export class Game {
   _updatePlayback(dt) {
     const pb = this.playback;
     if (!pb) return;
-    pb.t += dt;
     const sh = pb.shot;
+    // catch up when this screen has fallen behind the real shot (slow frames are capped at 50 ms, a tab in the
+    // background gets no frames at all): otherwise replays pile up and play in slow motion, and your own turn
+    // can't start until they're done, so the whole group sits waiting on you
+    if (sh.t0) {
+      const lag = this.net.serverNow() / 1000 - sh.t0 + (sh.windup || WINDUP) - (pb.t + dt);
+      if (lag > 0.4) dt += lag > 4 ? lag - 0.2 : Math.min(lag, dt * 2);
+    }
+    pb.t += dt;
     const wind = sh.windup || WINDUP;
     const b = this.balls.get(pb.pid);
     const fr = sh.frames;
