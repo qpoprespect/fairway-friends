@@ -377,6 +377,48 @@ export class Roam {
       const reach = (sg) => { let t = 0; while (t < 120 && f.surface(cx + dx * sg * t, cz + dz * sg * t) === 'water') t += 0.5; return { x: cx + dx * sg * t, z: cz + dz * sg * t }; };
       span(reach(-1), reach(1), 2.4);
     }
+    // 3) any dry land you still can't get to from the tee (an island green...): a footbridge from the nearest shore
+    for (let pass = 0; pass < 8; pass++) {
+      const cell = (i, j) => [b.minX + i * step, b.minZ + j * step];
+      const ok = new Uint8Array(nx * nz), got = new Uint8Array(nx * nz);
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const [x, z] = cell(i, j); ok[i * nz + j] = this._walkable(x, z) ? 1 : 0; }
+      const ti = Math.round((f.tee.x - b.minX) / step), tj = Math.round((f.tee.z - b.minZ) / step);
+      const q = [ti * nz + tj];
+      if (!ok[q[0]]) break;
+      got[q[0]] = 1;
+      while (q.length) {
+        const c = q.pop(), i = Math.floor(c / nz), j = c % nz;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ii = i + di, jj = j + dj, kk = ii * nz + jj;
+          if (ii >= 0 && jj >= 0 && ii < nx && jj < nz && ok[kk] && !got[kk]) { got[kk] = 1; q.push(kk); }
+        }
+      }
+      // the biggest island left (small specks aren't worth a bridge)
+      const done = new Uint8Array(nx * nz);
+      let best = null;
+      for (let k = 0; k < ok.length; k++) {
+        if (!ok[k] || got[k] || done[k]) continue;
+        const comp = [k], qq = [k]; done[k] = 1;
+        while (qq.length) {
+          const c = qq.pop(), i = Math.floor(c / nz), j = c % nz;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const ii = i + di, jj = j + dj, kk = ii * nz + jj;
+            if (ii >= 0 && jj >= 0 && ii < nx && jj < nz && ok[kk] && !got[kk] && !done[kk]) { done[kk] = 1; comp.push(kk); qq.push(kk); }
+          }
+        }
+        if (comp.length >= 3 && (!best || comp.length > best.length)) best = comp;
+      }
+      if (!best) break;
+      // shortest hop from the mainland's shore to the island
+      const shore = [];
+      for (let k = 0; k < got.length; k++) if (got[k]) { const i = Math.floor(k / nz), j = k % nz; if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([di, dj]) => { const ii = i + di, jj = j + dj; return ii >= 0 && jj >= 0 && ii < nx && jj < nz && !ok[ii * nz + jj]; })) shore.push(k); }
+      let bd = Infinity, A = null, B = null;
+      for (const k of best) { const [x, z] = cell(Math.floor(k / nz), k % nz); for (const s2 of shore) { const [x2, z2] = cell(Math.floor(s2 / nz), s2 % nz); const d = (x - x2) ** 2 + (z - z2) ** 2; if (d < bd) { bd = d; A = { x: x2, z: z2 }; B = { x, z }; } } }
+      if (!A) break;
+      const n0 = spans.length;
+      span(A, B, 2.8);
+      if (spans.length === n0) break;
+    }
     this.game.scene.add(g);
     this.bridges = g;
   }
@@ -672,7 +714,12 @@ export class Roam {
         const wd = this._wade(c.x, c.z);
         const nx = c.x + Math.sin(c.yaw) * c.sp * wd * dt, nz = c.z + Math.cos(c.yaw) * c.sp * wd * dt;
         const px = c.x, pz = c.z;
-        if (this._walkable(nx, nz)) { c.x = nx; c.z = nz; } else c.sp *= -0.3;
+        // solid ground or a bridge only: slide along the bank, else stop (already half in? any move that doesn't make it worse)
+        const bad0 = this._cartBad(c.x, c.z, c.yaw), okAt = (x, z) => { const b = this._cartBad(x, z, c.yaw); return b === 0 || (bad0 > 0 && b <= bad0); };
+        if (okAt(nx, nz)) { c.x = nx; c.z = nz; }
+        else if (okAt(nx, c.z)) { c.x = nx; c.sp *= 0.9; }
+        else if (okAt(c.x, nz)) { c.z = nz; c.sp *= 0.9; }
+        else c.sp = 0;
         this._ram(c, now, px, pz);
         c.rx = c.x; c.rz = c.z; c.ryaw = c.yaw;
         me.x = c.x; me.z = c.z; me.yaw = c.yaw; me.sp = Math.abs(c.sp);
@@ -803,18 +850,29 @@ export class Roam {
   _tilt(obj, x, z, yaw) {
     const f = this.field;
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const hf = f.height(x + fx * 0.9, z + fz * 0.9), hb = f.height(x - fx * 0.9, z - fz * 0.9);
-    const hl = f.height(x + fz * 0.6, z - fx * 0.6), hr = f.height(x - fz * 0.6, z + fx * 0.6);
+    const H = (x, z) => this._pathY(x, z);
+    const hf = H(x + fx * 0.9, z + fz * 0.9), hb = H(x - fx * 0.9, z - fz * 0.9);
+    const hl = H(x + fz * 0.6, z - fx * 0.6), hr = H(x - fz * 0.6, z + fx * 0.6);
     obj.rotation.set(-Math.atan2(hf - hb, 1.8), yaw, Math.atan2(hl - hr, 1.2));
   }
 
-  /** Anywhere inside the course is fair game (you wade through water), and so is the area around your ball,
-   *  wherever it ended up, so it can always be reached. */
+  /** Anywhere inside the course is fair game except the water (bridges are fine), and so is the area around
+   *  your ball, wherever it ended up, so it can always be reached. */
   _walkable(x, z) {
     const f = this.field, b = f.bounds;
+    if (this._wet(x, z)) return false;
     if (x >= b.minX + 2 && x <= b.maxX - 2 && z >= b.minZ + 2 && z <= b.maxZ - 2) return true;
     const sb = this.snap?.balls?.[this.myId];
     return !!(sb && sb.pos && Math.hypot(sb.pos[0] - x, sb.pos[2] - z) < 12);
+  }
+  /** Open water (not under a bridge). */
+  _wet(x, z) { return this.field.surface(x, z) === 'water' && !this.onBridge(x, z); }
+  /** How many of a cart's corners (and middle) would be off solid ground here: 0 = fine. */
+  _cartBad(x, z, yaw) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let n = 0;
+    for (const [a, l] of [[0, 0], [1.05, 0.55], [1.05, -0.55], [-1.05, 0.55], [-1.05, -0.55]]) if (!this._walkable(x + fx * a + fz * l, z + fz * a - fx * l)) n++;
+    return n;
   }
   _wade(x, z) { return this.field.surface(x, z) === 'water' && !this.onBridge(x, z) ? 0.4 : 1; }
 
@@ -844,7 +902,7 @@ export class Roam {
     }
     const special = ['shotgun', 'puke', 'dead', 'drink', 'celebrate', 'sad', 'victory'].includes(ch.state);
     if (c && !this.isKnocked(pid)) {
-      const y = f.height(c.rx, c.rz);
+      const y = this._pathY(c.rx, c.rz);
       ch.root.position.set(p.rx, y + SEAT_Y + 0.05 - 0.97, p.rz);
       ch.root.rotation.y = c.ryaw;
       ch.driving = c.driver === pid;
