@@ -318,6 +318,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
 /** The shortcuts: a dirt path through the yards, a hedge with a gap, a hand-painted sign, and junk on the way. */
 function buildShortcuts(o, grp) {
   const dirt = new THREE.MeshLambertMaterial({ color: '#5e4426' }), hedgeMat = new THREE.MeshLambertMaterial({ color: '#1f4a22' });
+  const hedgeGeo = new THREE.BoxGeometry(1.1, 1.3, 3.05);
   const at = (obj, p, yaw, y = 0) => { obj.position.set(p.x, y, p.z); obj.rotation.y = yaw; return obj; };
   for (const s of SHORTCUTS) {
     const yaw = Math.atan2(s.ux, s.uz);
@@ -332,10 +333,13 @@ function buildShortcuts(o, grp) {
       // a hedge along the yard with a gap where the path goes through (the path crosses it at a slant: wider gap)
       const gap = SC_HALF / Math.max(0.2, Math.abs(Math.sin(yaw - ry))) + 1;
       for (const dz of [-1, 1]) {
-        const h = side(e.z + dz * (gap + 4.5), s.cs * (HALF + 3.2));
-        const hedge = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 9), hedgeMat);
-        grp.add(at(hedge, h, ry, 0.65));
-        for (const k of [-3.5, 0, 3.5]) { const q = side(e.z + dz * (gap + 4.5) + k, s.cs * (HALF + 3.2)); o.obstacles.push({ x: q.x, z: q.z, r: 0.75, kind: 'hedge', bush: true }); }
+        // in 3 m pieces, leaving out any piece that would sit on a shortcut path (it used to cover the trampoline)
+        for (const k of [-3, 0, 3]) {
+          const q = side(e.z + dz * (gap + 4.5) + k, s.cs * (HALF + 3.2));
+          if (nearShortcut(q.x, q.z, SC_HALF + 1.6)) continue;
+          grp.add(at(new THREE.Mesh(hedgeGeo, hedgeMat), q, roadYaw(e.z + dz * (gap + 4.5) + k), 0.65));
+          o.obstacles.push({ x: q.x, z: q.z, r: 0.85, kind: 'hedge', bush: true });
+        }
       }
       if (end) continue;
       // the sign, before the gap, facing the drivers coming up the road
