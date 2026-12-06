@@ -22,8 +22,6 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 export const BET_AMOUNTS = [50, 100, 250, 500];
 /** 😈 Dares: what you can dare a friend to do, and what you pay them if they do it. `shot` dares apply to their next swing. */
 export const DARES = {
-  chug3: { label: 'Chug 3 beers', amt: 100 },
-  shotgun: { label: 'Shotgun one right now', amt: 50 },
   gag: { label: 'Gag it up', amt: 60 },
   eyes: { label: 'Hit your next shot with your eyes closed', amt: 150, shot: true },
   putter: { label: 'Hit your next shot with the putter', amt: 120, shot: true },

@@ -6,8 +6,6 @@ import { addMoney } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 export const DARE_LIST = [
-  ['chug3', '🍺🍺🍺', 'Chug 3 beers', 100],
-  ['shotgun', '🍺', 'Shotgun one right now', 50],
   ['gag', '🤮', 'Gag it up', 60],
   ['eyes', '😑', 'Hit your next shot with your eyes closed', 150],
   ['putter', '🏒', 'Hit your next shot with the putter', 120],
