@@ -148,7 +148,7 @@ export class Pickups {
   /** R: use whatever you're holding. */
   useItem() {
     const g = this.game;
-    if (!this.slot || !this._active() || !g.roam.meRoaming()) return;
+    if (!this.slot || g.paused || !this._active() || !g.roam.meRoaming()) return;
     const p = g.roam.myPos();
     if (!p) return;
     if (this.slot === 'strike') {
@@ -164,7 +164,7 @@ export class Pickups {
     const r = this.game.roam;
     let best = null, bd = Infinity;
     for (const [pid, q] of Object.entries(r.pos)) {
-      if (pid === this.game.myId || !r.roaming(pid)) continue;
+      if (pid === this.game.myId || !r.roaming(pid) || this.game.beer?.deadOf[pid]) continue;
       const d = Math.hypot(q.rx - p.x, q.rz - p.z);
       if (d < bd) { bd = d; best = pid; }
     }

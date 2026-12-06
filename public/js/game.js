@@ -271,7 +271,7 @@ export class Game {
 
   // ---------------------------------------------------------------- message flow
   _pump() {
-    while (this.queue.length && !this.playback && performance.now() >= this.holdUntil) {
+    while (this.queue.length && !this.playback && performance.now() >= this.holdUntil && !this.finished) {
       const m = this.queue.shift();
       if (m.t === 'shot') this._startPlayback(m.playerId, m.shot);
       else this._onMatch(m);
@@ -1046,7 +1046,7 @@ export class Game {
   // ---------------------------------------------------------------- per-frame
   update(dt) {
     this._pump();
-    if (!this.field) return;
+    if (!this.field || this.finished) return; // (the round just ended and the game was torn down)
     if (this.race) {
       this.race.update(dt);
       this.particles.update(dt);
