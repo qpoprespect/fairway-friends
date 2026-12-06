@@ -1,6 +1,7 @@
 // After the round: race your buddies home in the golf carts, at night, through the neighbourhood.
 // The round's winner leaves first (head start by finishing place). Everyone's had a few, so the
-// steering wanders. Clip a tree, a house, a parked car or another car on the road at speed and you're dead.
+// steering wanders. A cop rides your tail the whole way: touch ANYTHING (a tree, a hedge, a cone, a car...)
+// or slow right down and you're BUSTED.
 import * as THREE from 'three';
 import { buildCart } from './roam.js';
 import { radialTexture } from './world.js';
@@ -14,12 +15,11 @@ export const LEN = 720; // metres to home
 export const HALF = 5; // road half width; +lat (left of the road direction) is the oncoming lane
 export const LANE = 2.5;
 const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
-const CRASH_SPEED = 6.5;
 const SEAT_Y = 0.62;
 const LOOP = LEN + 260; // oncoming traffic loops over this stretch
 const BUMP = 1.9; // two racers' carts closer than this bump each other
-const MAX_DIRT = 19; // on a shortcut: nearly road speed, but bumpy and loose
-const COP_CHANCE = 0.4, COP_RANGE = 60, COP_BUST_M = 4.5, COP_BUST_S = 3;
+// the cops: always on your tail. Slower than SLOW_SP for SLOW_S seconds (after a short grace at the start) = busted
+const COP_GAP = 11, GRACE_S = 4, SLOW_SP = 6, SLOW_S = 1.75;
 // a stable little number per player (crash tumbles look the same on every screen)
 const hashId = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 
@@ -31,29 +31,6 @@ export const roadX = (z) => 35 * Math.sin(z / 95) + 14 * Math.sin(z / 41 + 1.3);
 export const roadYaw = (z) => Math.atan2(roadX(z + 1) - roadX(z - 1), 2);
 // a point beside the road: lat > 0 is the left side (the oncoming lane side)
 export const side = (z, lat) => { const a = roadYaw(z); return { x: roadX(z) + Math.cos(a) * lat, z: z - Math.sin(a) * lat, yaw: a }; };
-
-// Shortcuts: straight dirt paths through the yards that cut the inside of the bigger bends (from / to road z).
-// Shorter than the road, but bumpy, with a fence to smash, a mailbox, a kiddie pool and a trampoline in the way.
-const SC_HALF = 2.2;
-export const SHORTCUTS = [[195, 325], [340, 475], [480, 635]].map(([za, zb]) => {
-  const ax = roadX(za), bx = roadX(zb), len = Math.hypot(bx - ax, zb - za);
-  const s = { ax, az: za, bx, bz: zb, len, ux: (bx - ax) / len, uz: (zb - za) / len };
-  s.cs = Math.sign((ax + bx) / 2 - roadX((za + zb) / 2)); // which side of the road it runs (+1: the +x / oncoming side)
-  // where it leaves the road (past the kerb and sidewalk) and where it comes back on
-  const off = (t) => Math.abs(ax + (bx - ax) * t - roadX(za + (zb - za) * t)) > HALF + 2.6;
-  s.t0 = 0; while (s.t0 < 0.5 && !off(s.t0)) s.t0 += 0.005;
-  s.t1 = 1; while (s.t1 > 0.5 && !off(s.t1)) s.t1 -= 0.005;
-  return s;
-});
-const scPoint = (s, t, o = 0) => ({ x: s.ax + s.ux * s.len * t + s.uz * o, z: s.az + s.uz * s.len * t - s.ux * o });
-/** Distance from (x, z) to a shortcut's centre line (Infinity past its ends). */
-function scDist(s, x, z) {
-  const t = ((x - s.ax) * s.ux + (z - s.az) * s.uz) / s.len;
-  if (t < 0 || t > 1) return Infinity;
-  return Math.abs((x - s.ax) * s.uz - (z - s.az) * s.ux);
-}
-export const onShortcut = (x, z, w = SC_HALF + 0.4) => SHORTCUTS.find((s) => scDist(s, x, z) < w) || null;
-const nearShortcut = (x, z, r) => SHORTCUTS.some((s) => scDist(s, x, z) < r);
 
 export const NIGHT_SKY = Object.values(COURSE_MAP).find((c) => c.sky?.stars)?.sky || { top: '#050a1f', horizon: '#1b2a52', sunDir: [-0.35, 0.6, -0.55], sun: '#a9c2ff', sunI: 1.4, hemiSky: '#4a62a8', hemiGround: '#121a24', hemiI: 0.6, fog: '#101a33', fogD: 0.0016, stars: true };
 
@@ -206,8 +183,6 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
     for (let z = 25 + R() * 15; z < LEN - 20; z += 30 + R() * 16) {
       if (R() < 0.15) continue;
       const p = side(z, sgn * (HALF + 13 + R() * 5));
-      const dwp = side(z + 7, sgn * (HALF + 8));
-      if (nearShortcut(p.x, p.z, 10) || nearShortcut(dwp.x, dwp.z, 6)) continue; // (a shortcut runs through this yard)
       const { group, r } = buildHouse(R);
       group.position.set(p.x, 0, p.z);
       group.rotation.y = p.yaw + (sgn > 0 ? -Math.PI / 2 : Math.PI / 2); // front door toward the road
@@ -235,7 +210,6 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   for (let z = 10; z < LEN + 40; z += 38, li++) {
     const sgn = li % 2 ? 1 : -1;
     const p = side(z, sgn * (HALF + 1.2));
-    if (nearShortcut(p.x, p.z, 3.5)) continue;
     const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(p.x, 2.75, p.z); grp.add(pole);
     const lamp = side(z, sgn * (HALF - 0.4));
     const bulb = glowSprite('#ffe2a8', 2.6, 0.95); bulb.position.set(lamp.x, 5.4, lamp.z); grp.add(bulb);
@@ -253,7 +227,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
     const z = -60 + R() * (LEN + 140);
     const lat = (R() < 0.5 ? -1 : 1) * (HALF + 4 + Math.pow(R(), 1.4) * 140);
     const p = side(z, lat);
-    if (houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 9) || nearShortcut(p.x, p.z, SC_HALF + 2.5)) continue;
+    if (houses.some((h) => Math.hypot(h.x - p.x, h.z - p.z) < 9)) continue;
     if (Math.abs(lat) < HALF + 11 && R() < 0.6) continue; // keep front yards fairly open
     const s = 0.8 + R() * 0.7;
     trunk.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 1.2 * s, p.z), Q, S.set(s, s, s)));
@@ -282,7 +256,6 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
       o.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale' });
     }
   }
-  buildShortcuts(o, grp);
   // traffic (same on every screen: driven by race time). Each lane moves at one speed so cars never
   // drive through each other, and they ease over toward the centre line to get round the roadworks.
   // Your lane: a convoy of slow cars that all start up the road ahead of the grid, so nothing ever comes up
@@ -313,99 +286,6 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
     const b = Math.floor(ob.z / 10);
     for (const k of [b - 1, b, b + 1]) { if (!o.buckets.has(k)) o.buckets.set(k, []); o.buckets.get(k).push(ob); }
   }
-}
-
-/** The shortcuts: a dirt path through the yards, a hedge with a gap, a hand-painted sign, and junk on the way. */
-function buildShortcuts(o, grp) {
-  const dirt = new THREE.MeshLambertMaterial({ color: '#5e4426' }), hedgeMat = new THREE.MeshLambertMaterial({ color: '#1f4a22' });
-  const hedgeGeo = new THREE.BoxGeometry(1.1, 1.3, 3.05);
-  const at = (obj, p, yaw, y = 0) => { obj.position.set(p.x, y, p.z); obj.rotation.y = yaw; return obj; };
-  for (const s of SHORTCUTS) {
-    const yaw = Math.atan2(s.ux, s.uz);
-    // the path (under the road and sidewalks, so it shows only out in the yards)
-    const pa = Math.max(0, s.t0 - 0.03), pb = Math.min(1, s.t1 + 0.03);
-    const path = new THREE.Mesh(new THREE.PlaneGeometry(SC_HALF * 2, s.len * (pb - pa)), dirt);
-    const mid = scPoint(s, (pa + pb) / 2);
-    path.rotation.order = 'YXZ'; path.rotation.set(-Math.PI / 2, yaw, 0); path.position.set(mid.x, 0.02, mid.z); path.receiveShadow = true;
-    grp.add(path);
-    for (const [t, end] of [[s.t0, 0], [s.t1, 1]]) {
-      const e = scPoint(s, t), ry = roadYaw(e.z);
-      // a hedge along the yard with a gap where the path goes through (the path crosses it at a slant: wider gap)
-      const gap = SC_HALF / Math.max(0.2, Math.abs(Math.sin(yaw - ry))) + 1;
-      for (const dz of [-1, 1]) {
-        // in 3 m pieces, leaving out any piece that would sit on a shortcut path (it used to cover the trampoline)
-        for (const k of [-3, 0, 3]) {
-          const q = side(e.z + dz * (gap + 4.5) + k, s.cs * (HALF + 3.2));
-          if (nearShortcut(q.x, q.z, SC_HALF + 1.6)) continue;
-          grp.add(at(new THREE.Mesh(hedgeGeo, hedgeMat), q, roadYaw(e.z + dz * (gap + 4.5) + k), 0.65));
-          o.obstacles.push({ x: q.x, z: q.z, r: 0.85, kind: 'hedge', bush: true });
-        }
-      }
-      if (end) continue;
-      // the sign, before the gap, facing the drivers coming up the road
-      const sp = side(e.z - gap - 1.5, s.cs * (HALF + 2.4));
-      const sign = new THREE.Group();
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.6, 0.14), new THREE.MeshLambertMaterial({ color: '#5a3d22' })); post.position.y = 0.8;
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.75), new THREE.MeshBasicMaterial({ map: shortcutSign(s.cs < 0), side: THREE.DoubleSide }));
-      board.position.y = 1.75; board.rotation.y = Math.PI; board.rotation.z = (s.cs < 0 ? -1 : 1) * 0.06;
-      sign.add(post, board);
-      grp.add(at(sign, sp, ry));
-      o.obstacles.push({ x: sp.x, z: sp.z, r: 0.25, kind: 'sign post' });
-      // a picket fence across the gap: smash right through it
-      const fence = new THREE.Group();
-      const wood = new THREE.MeshLambertMaterial({ color: '#efe9dc' });
-      for (let k = -4; k <= 4; k++) { const pk = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1, 0.06), wood); pk.position.set(k * 0.48, 0.5, 0); fence.add(pk); }
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.1, 0.05), wood); rail.position.set(0, 0.65, 0); fence.add(rail);
-      mergeScenery(fence, new Set());
-      const fp = scPoint(s, t + 3 / s.len);
-      grp.add(at(fence, fp, yaw));
-      o.obstacles.push({ x: fp.x, z: fp.z, r: 1.6, kind: 'fence', mesh: fence, soft: true, fly: true, slow: 0.85 });
-    }
-    // junk in the yards: dodge it or plough through it
-    const span = s.t1 - s.t0;
-    const mailbox = new THREE.Group();
-    const mpost = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1, 0.1), new THREE.MeshLambertMaterial({ color: '#4a3420' })); mpost.position.y = 0.5;
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.3, 0.55), new THREE.MeshLambertMaterial({ color: '#2b3a8c' })); box.position.y = 1.1;
-    const flag = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.08), new THREE.MeshLambertMaterial({ color: '#d8262c' })); flag.position.set(0.19, 1.25, 0.1);
-    mailbox.add(mpost, box, flag); mergeScenery(mailbox, new Set());
-    const mp = scPoint(s, s.t0 + span * 0.3, 0.9);
-    grp.add(at(mailbox, mp, yaw));
-    o.obstacles.push({ x: mp.x, z: mp.z, r: 0.45, kind: 'mailbox', mesh: mailbox, soft: true, fly: true, slow: 0.8 });
-    const pool = new THREE.Group();
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.3, 16, 1, true), new THREE.MeshLambertMaterial({ color: '#3fa7e0', side: THREE.DoubleSide })); rim.position.y = 0.15;
-    const water = new THREE.Mesh(new THREE.CircleGeometry(1.22, 16), new THREE.MeshLambertMaterial({ color: '#7fd8f2', emissive: '#0d3a4a' })); water.rotation.x = -Math.PI / 2; water.position.y = 0.24;
-    pool.add(rim, water); mergeScenery(pool, new Set());
-    const pp = scPoint(s, s.t0 + span * 0.55, -0.7);
-    grp.add(at(pool, pp, 0));
-    o.obstacles.push({ x: pp.x, z: pp.z, r: 1.1, kind: 'kiddie pool', mesh: pool, soft: true, slow: 0.6 });
-    const tramp = new THREE.Group();
-    const mat = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.06, 18), new THREE.MeshLambertMaterial({ color: '#16181c' })); mat.position.y = 0.55;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.07, 6, 18), new THREE.MeshLambertMaterial({ color: '#2f6fd6' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.57;
-    tramp.add(mat, ring);
-    for (let k = 0; k < 4; k++) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.06), new THREE.MeshLambertMaterial({ color: '#888' })); leg.position.set(Math.cos(k * 1.57) * 1.2, 0.27, Math.sin(k * 1.57) * 1.2); tramp.add(leg); }
-    mergeScenery(tramp, new Set());
-    const tp = scPoint(s, s.t0 + span * 0.78, 0.6);
-    grp.add(at(tramp, tp, 0));
-    o.obstacles.push({ x: tp.x, z: tp.z, r: 1.2, kind: 'trampoline', mesh: tramp, soft: true, slow: 1 });
-  }
-}
-
-function shortcutSign(right) {
-  const c = document.createElement('canvas');
-  c.width = 320; c.height = 100;
-  const x = c.getContext('2d');
-  x.fillStyle = '#c9a46a'; x.fillRect(0, 0, 320, 100);
-  x.strokeStyle = '#7a5a30'; x.lineWidth = 3;
-  for (let i = 0; i < 4; i++) { x.beginPath(); x.moveTo(0, 13 + i * 24 + (i % 2) * 3); x.lineTo(320, 11 + i * 24); x.stroke(); }
-  x.fillStyle = '#1b1b1b';
-  x.font = 'bold 38px "Comic Sans MS", "Marker Felt", "Chalkboard SE", cursive';
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.save(); x.translate(160, 52); x.rotate(-0.04);
-  x.fillText(right ? 'SHORTCUT →' : '← SHORTCUT', 0, 0);
-  x.restore();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
 }
 
 function buildStars(o, grp, R) {
@@ -558,40 +438,26 @@ export class Race {
       const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
       const lat = me.x - roadX(me.z);
       const onRoad = Math.abs(lat) < HALF + 2.3;
-      const dirt = !onRoad && onShortcut(me.x, me.z);
-      me.dirt = !!dirt;
-      const max = onRoad ? MAX_ROAD : dirt ? MAX_DIRT : MAX_GRASS;
+      const max = onRoad ? MAX_ROAD : MAX_GRASS;
       if (fwd > 0) me.sp = Math.min(max, me.sp + ACC * dt * (me.sp > max ? 0 : 1));
       else if (fwd < 0) me.sp = Math.max(-4, me.sp - BRAKE * dt);
       else me.sp -= Math.sign(me.sp) * Math.min(Math.abs(me.sp), 3 * dt);
       if (me.sp > max) me.sp = Math.max(max, me.sp - 10 * dt);
       const tt = performance.now() / 1000;
       const wobble = L * 0.55 * (0.75 * Math.sin(tt * 1.15) + 0.45 * Math.sin(tt * 2.9 + 1)) * Math.min(1, Math.abs(me.sp) / 5);
-      me.yaw += (turn * (dirt ? 0.8 : 1) + wobble * (dirt ? 1.4 : 1)) * 1.15 * Math.min(1, Math.abs(me.sp) / 6) * Math.sign(me.sp || 1) * dt;
-      // the dirt path is bumpy: little hops that scrub off a bit of speed
-      if (dirt && Math.abs(me.sp) > 4 && performance.now() > (this.bumpAt || 0)) {
-        this.bumpAt = performance.now() + 220 + Math.random() * 380;
-        me.sp *= 0.985; me.vy = Math.max(me.vy || 0, 0.6 + Math.random() * 0.8); g.shake = Math.max(g.shake || 0, 0.12);
-      }
-      // airborne (trampoline, bumps)
-      if (me.hy > 0 || me.vy > 0) { me.vy -= 18 * dt; me.hy = Math.max(0, (me.hy || 0) + me.vy * dt); if (!me.hy && me.vy < 0) { me.vy = 0; if (this.bigAir) { this.bigAir = false; g.shake = Math.max(g.shake || 0, 0.45); g.app.audio.wall?.(0.8); } } }
+      me.yaw += (turn + wobble) * 1.15 * Math.min(1, Math.abs(me.sp) / 6) * Math.sign(me.sp || 1) * dt;
       me.x += Math.sin(me.yaw) * me.sp * dt;
       me.z += Math.cos(me.yaw) * me.sp * dt;
       me.x = Math.max(roadX(me.z) - 150, Math.min(roadX(me.z) + 150, me.x));
       me.z = Math.max(-60, me.z);
-      // hit something?
+      // hit something? ANYTHING (a tree, a cone, a parked car, a house...): the cop behind you pulls you over
       for (const o of this.buckets.get(Math.floor(me.z / 10)) || []) {
         const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), rr = o.r + 0.8;
-        if (d >= rr) continue;
-        if (Math.abs(me.sp) > CRASH_SPEED && !o.soft && !o.bush) { this._crash(me, true, (o.kind.startsWith('your') ? '' : 'a ') + o.kind); break; }
-        if (o.soft) {
-          // cones, fences, mailboxes...: you plough through them (once), never something you bounce off
-          if (!o.hit) this._smash(me, o, dx);
-          continue;
-        }
-        me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
-        if (o.bush && Math.abs(me.sp) > 3) { g.shake = Math.max(g.shake || 0, 0.3); g.app.audio.leaves?.(); }
-        me.sp *= -0.3;
+        if (d >= rr || o.hit) continue;
+        if (o.soft) this._smash(me, o, dx); // (the cone still goes flying)
+        else { me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr; g.shake = Math.max(g.shake || 0, 0.5); g.app.audio.wall?.(0.8); }
+        this._busted(`hit ${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`);
+        break;
       }
       // your buddies' carts: you bump and rub (it's a race), nobody dies from that
       for (const c of this.cars.values()) {
@@ -605,8 +471,8 @@ export class Race {
           g.app.audio.wall?.(0.6);
         }
       }
-      // other cars on the road are moving: any contact wrecks you
-      if (!me.crash) {
+      // other cars on the road: any contact and you're busted
+      if (!me.busted) {
         for (const c of this.traffic) {
           if (c.off || Math.abs(c.z - me.z) > 8) continue;
           const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -614,7 +480,8 @@ export class Race {
           if (hit) {
             // which end of that car did you meet?
             const ahead = (me.x - c.x) * fx + (me.z - c.z) * fz > 0;
-            this._crash(me, true, c.v < 0 ? 'an oncoming car' : ahead ? 'a car that rear-ended you (keep moving!)' : 'the back of a slow car');
+            g.shake = 0.8; g.app.audio.wall?.(1);
+            this._busted(c.v < 0 ? 'hit an oncoming car' : ahead ? 'got rear-ended (keep moving!)' : 'hit the back of a car');
             break;
           }
           // a near miss with an oncoming car at speed: a little reward for living dangerously
@@ -625,7 +492,7 @@ export class Race {
           }
         }
       }
-      if (!me.crash) this._cops(dt, t);
+      if (!me.busted) this._cops(dt, t);
       if (me.z >= LEN && !me.crash && !me.busted) {
         me.home = true;
         this.homeAt = performance.now();
@@ -704,98 +571,59 @@ export class Race {
     this._hud(t);
   }
 
-  /** Ran into something soft: knock it flying / squash it, lose a little speed. */
+  /** Ran into a cone: knock it flying (on your screen and, for a friend's cart, on everyone's). */
   _smash(me, o, dx) {
-    const g = this.game, mine = !me.remote; // (remote: a friend's cart on my screen, just the looks)
-    if (o.kind === 'trampoline') {
-      // the trampoline stays put: everyone gets a bounce (a short cooldown so it fires once per pass)
-      if (performance.now() < (o.cool || 0)) return;
-      o.cool = performance.now() + 1200;
-      if (mine) g.hl(45, `🤸 ${g.playerName(g.myId)} hit the trampoline`, { frames: 8, every: 180 });
-      o.mesh.scale.set(1, 0.6, 1);
-      setTimeout(() => o.mesh.scale.set(1, 1, 1), 250);
-      g.app.audio.boing?.();
-      if (!mine) return;
-      me.vy = 7; me.sp = Math.min(MAX_ROAD, me.sp * 1.1); this.bigAir = true;
-      g.flash?.('🤸 BOING! Big air!', 'good');
-      return;
-    }
     o.hit = true;
-    me.sp *= o.slow ?? 0.92;
-    const p = new THREE.Vector3(o.x, 0.6, o.z);
-    if (o.fly) { o.vx = Math.sin(me.yaw) * me.sp * 0.8 + (dx > 0 ? -2 : 2); o.vz = Math.cos(me.yaw) * me.sp * 0.8; o.vy = 4; }
-    else o.gone = true; // stays where it is
-    if (o.kind === 'fence' || o.kind === 'mailbox') {
-      g.particles.emit(p, 24, { speed: 4, up: 3, colors: o.kind === 'fence' ? ['#efe9dc', '#d8d0bd', '#bfb59e'] : ['#2b3a8c', '#ffffff', '#f4f1e0'], life: 1, gravity: 9, drag: 1, spread: 0.8 });
-      if (mine) g.shake = Math.max(g.shake || 0, 0.3);
-      g.app.audio.wood?.(mine ? 0.9 : 0.4);
-      if (mine && o.kind === 'fence') g.flash?.('🪵 Right through the fence!', '');
-    } else if (o.kind === 'kiddie pool') {
-      g.particles.emit(p, 60, { speed: 4, up: 4, colors: ['#9fe3ff', '#d9f6ff', '#5cc4ee'], life: 1, gravity: 10, drag: 0.8, spread: 1.2 });
-      o.mesh.scale.set(1.15, 0.35, 1.15);
-      if (mine) g.app.audio.splash?.();
-      if (mine) g.flash?.('💦 Straight through the kiddie pool', '');
-    }
+    if (!me.remote) me.sp *= o.slow ?? 0.92;
+    o.vx = Math.sin(me.yaw) * me.sp * 0.8 + (dx > 0 ? -2 : 2); o.vz = Math.cos(me.yaw) * me.sp * 0.8; o.vy = 4;
   }
 
-  // ---------------------------------------------------------------- cops (each player's own, seeded)
+  // ---------------------------------------------------------------- cops (each player's own)
+  /** The cop rides your tail from the start: it follows you down the road. Hit anything, or go slower than
+   *  SLOW_SP for SLOW_S seconds (after a short grace at the start, and after Unstuck), and you're busted. */
   _cops(dt, t) {
-    const g = this.game, me = this.me;
-    if (this.copDone) return;
-    if (this.copAt === undefined) {
-      const R = rng((this.seed ^ Math.floor(hashId(this.myId) * 4294967296)) >>> 0);
-      const chance = g.snap?.mode === 'race' ? 1 : COP_CHANCE;
-      this.copAt = R() < chance ? (this.hold[this.myId] || 0) + 10 + R() * 14 : null;
-      if (this.copAt != null && t > this.copAt) this.copAt = null; // (rejoined mid-race, after it would have come: don't conjure a new one)
-    }
-    if (this.copAt == null) { this.copDone = true; return; }
+    const g = this.game, me = this.me, go = this.hold[this.myId] || 0;
     if (!this.cop) {
-      if (t < this.copAt || me.z < 50) return;
-      if (me.z > LEN - 170) { this.copDone = true; return; } // too close to home to bother
-      const z = Math.max(-40, me.z - 32), p = side(z, -LANE);
+      const z = Math.max(-60, Math.min(me.z - 16, -this.racers.length * 6.5 - 6)), p = side(z, -LANE); // (behind the whole grid)
       const mesh = buildCop();
       this.group.add(mesh);
-      this.cop = { x: p.x, z: p.z, yaw: roadYaw(z), sp: Math.max(14, me.sp), mesh, bust: 0, state: 'chase' };
-      g.flash?.('🚨 Uh oh… COPS! Lose them!', 'bad');
+      this.cop = { x: p.x, z: p.z, s: z, lat: -LANE, yaw: roadYaw(z), sp: 0, mesh, state: 'chase' };
+      this.slowT = 0;
     }
     const c = this.cop;
     if (c.state !== 'chase') return;
-    const dx = me.x - c.x, dz = me.z - c.z, dist = Math.hypot(dx, dz);
-    // where it's headed: along the road toward you while you're on it, straight at you when you're not
-    const copOnRoad = Math.abs(c.x - roadX(c.z)) < HALF + 2.3;
-    const meOnRoad = Math.abs(me.x - roadX(me.z)) < HALF + 2.3;
-    let tx = me.x, tz = me.z;
-    if (meOnRoad && dist > 10) { const ahead = Math.min(me.z, c.z + 12), lat = Math.max(-HALF + 1, Math.min(HALF - 1, me.x - roadX(me.z))); const q = side(ahead, lat); tx = q.x; tz = q.z; }
-    const want = Math.atan2(tx - c.x, tz - c.z);
-    c.yaw += Math.max(-2.4 * dt, Math.min(2.4 * dt, wrap(want - c.yaw)));
-    // quick on the straights, slow through the bends and on the grass
-    const bend = Math.abs(roadX(c.z + 1) - 2 * roadX(c.z) + roadX(c.z - 1));
-    let top = copOnRoad ? Math.max(15, 28 - bend * 1100) + (dist > 35 ? 2 : 0) : onShortcut(c.x, c.z) ? 11 : 7.5;
-    if (dist < 8) top = Math.min(top, Math.max(0, Math.abs(me.sp) + (dist - 3) * 0.8)); // tail you, don't ram you
-    c.sp += Math.max(-12 * dt, Math.min(8 * dt, top - c.sp));
-    c.x += Math.sin(c.yaw) * c.sp * dt; c.z += Math.cos(c.yaw) * c.sp * dt;
-    // right on your bumper for long enough: pulled over
-    c.bust = dist < COP_BUST_M ? c.bust + dt : Math.max(0, c.bust - dt * 0.5);
-    c.dist = dist;
-    if (c.bust >= COP_BUST_S) { this._busted(); return; }
-    // lose them: get far enough ahead, or duck down a shortcut they didn't see you take
-    const ducked = me.dirt && !onShortcut(c.x, c.z) && dist > 14;
-    if (dist > COP_RANGE || ducked) {
-      c.state = 'lost';
-      g.flash?.(ducked ? '😎 Ducked down a shortcut — lost the cops!' : '😎 Lost the cops!', 'good');
-      g.app.audio.cheer?.(0.2);
+    if (t >= go && !this.copSaid) { this.copSaid = true; g.flash?.("🚨 Cops on your tail! Don't hit ANYTHING and don't slow down", 'bad'); }
+    // follow along the road, a few car lengths back, in your lane (it can't be shaken off — just don't give it a reason)
+    if (t >= go) {
+      const want = Math.max(0, (me.z - COP_GAP - c.s) * 1.6 + Math.max(0, me.sp));
+      c.sp += Math.max(-14 * dt, Math.min(10 * dt, Math.min(26, want) - c.sp));
+      c.s += c.sp * dt;
+      const lat = Math.max(-HALF + 1, Math.min(HALF - 1, me.x - roadX(me.z)));
+      c.lat += (lat - c.lat) * damp(1.5, dt);
     }
+    const p = side(c.s, c.lat);
+    c.x = p.x; c.z = p.z; c.yaw = roadYaw(c.s);
+    c.dist = Math.hypot(me.x - c.x, me.z - c.z);
+    // too slow for too long: pulled over
+    const grace = t < go + GRACE_S || performance.now() < (this.graceUntil || 0);
+    if (grace || me.sp >= SLOW_SP) this.slowT = Math.max(0, (this.slowT || 0) - dt * 2);
+    else this.slowT = (this.slowT || 0) + dt;
+    if (this.slowT >= SLOW_S) this._busted('slowed down');
   }
 
-  _busted() {
+  _busted(why) {
     const g = this.game, me = this.me;
-    me.busted = true;
+    if (me.busted || me.home || me.crash) return;
+    if (!this.cop) this._cops(0, (g.net.serverNow() - this.at) / 1000); // (pulls up behind you)
+    me.busted = true; me.sp = 0;
     this.bustAt = performance.now();
-    g.hl(70, `🚔 ${g.playerName(g.myId)} got busted by the cops`, { frames: 10 });
+    this.slowT = 0;
+    g.hl(70, `🚔 ${g.playerName(g.myId)} got busted (${why})`, { frames: 10 });
     this.cop.state = 'busted';
     g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: 0, crash: false });
-    g.net.send({ t: 'race', busted: true });
-    g.bigText('BUSTED 🚔', 'bad', 'Pulled over. Your night ends in the back of a squad car.');
+    g.net.send({ t: 'race', busted: true, why });
+    g.bigText('🚔 BUSTED', 'bad', `You ${why}. Your night ends in the back of a squad car.`);
+    g.flash?.(`🚔 BUSTED — you ${why}`, 'bad');
   }
 
   /** The cop car: drive (or roll to a stop), flash the lights, wail the siren by distance. */
@@ -828,6 +656,7 @@ export class Race {
     if (!me || me.crash || me.home || me.dnf || me.busted) return false;
     const p = side(Math.max(-40, me.z), -LANE);
     me.x = p.x; me.z = p.z; me.yaw = p.yaw; me.sp = 0; me.vy = 0; me.hy = 0;
+    this.graceUntil = performance.now() + 3500; this.slowT = 0; // (a moment to get going again before the cop cares)
     return true;
   }
 
@@ -928,7 +757,7 @@ export class Race {
       const head = drunkMode
         ? (place === 1 ? '🥇 Pole position, you go first!' : `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader`)
         : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
-      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — watch the traffic. Crash and you die.</div>`;
+      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 🚔 a cop is right behind you: hit ANYTHING or slow down and you're busted.</div>`;
     } else {
       const list = [...this.cars.values()].sort((a, b) => b.rz - a.rz);
       const place = me ? list.indexOf(me) + 1 : 0;
@@ -940,7 +769,9 @@ export class Race {
       const dots = list.map((c) => `<i style="left:${Math.max(0, Math.min(100, (c.rz / LEN) * 100))}%;background:${g.playerColor(c.pid)}" class="${c.crash ? 'dead' : ''}"></i>`).join('');
       const cop = this.cop;
       const copRow = cop && cop.state === 'chase' && me && !me.home
-        ? `<div class="row cops"><span class="warn">🚔 COPS! Lose them!</span> <span>${Math.round(cop.dist || 0)} m</span></div><div class="track copbar"><div class="fill" style="width:${Math.max(0, Math.min(100, ((cop.dist || 0) / COP_RANGE) * 100))}%;background:${cop.bust > 0.3 ? '#e8323c' : '#3d7bff'}"></div></div>`
+        ? (this.slowT || 0) > 0.05
+          ? `<div class="row cops"><span class="warn">🚨 SPEED UP or you're busted!</span></div><div class="track copbar"><div class="fill" style="width:${Math.min(100, ((this.slowT || 0) / SLOW_S) * 100)}%;background:#e8323c"></div></div>`
+          : `<div class="row cops"><span class="warn">🚔 Cop on your tail</span> <span>don't hit anything • keep it over ${Math.round(SLOW_SP * 3.6)} km/h</span></div>`
         : '';
       html = copRow + `<div class="row"><b>${me && me.time != null ? me.time.toFixed(1) + ' s 🏁' : t < myHold + 1 ? 'GO!' : t.toFixed(1) + ' s'}</b> <span>${status}</span></div><div class="track"><div class="fill" style="width:${prog * 100}%"></div>${dots}<em>🏠</em></div>`;
     }
