@@ -1425,7 +1425,6 @@ export class Game {
       const lv = b.wasted() || 0; // a touch at 20 beers: short, rare spells; near the blackout it hardly stops
       gs.until = now + (gs.on ? 2500 + 5000 * lv + Math.random() * 2500 : Math.max(1500, 12000 - 10000 * lv) + Math.random() * 5000);
       gs.t0 = now;
-      if (gs.on && !this._gogTold && (b.wasted() || 0) > 0.3) { this._gogTold = true; this.flash('👓 Beer goggles — you\'re seeing double', 'bad'); }
     }
     const left = gs.until - now, since = now - gs.t0;
     const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
