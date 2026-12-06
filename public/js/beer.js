@@ -311,7 +311,7 @@ export class Beer {
         if (this.pukeSick) {
           this.pukeSick = false;
           this.hangover = HANGOVER_HOLES;
-          g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'ur a pussy!');
+          g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'Out of nowhere it all came up. Shaky hands, weak swing, slow legs for 2 holes — slam a beer to cure it', 'ur a pussy!');
         } else g.flash('🤮 Your body has rejected the beer', 'bad');
       }
     }

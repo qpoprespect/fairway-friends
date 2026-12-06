@@ -1220,9 +1220,9 @@ export class Game {
     setTimeout(() => d.remove(), 3200);
   }
 
-  bigText(text, cls, who = '') {
+  bigText(text, cls, who = '', top = '') {
     const el = $('hud-big');
-    el.innerHTML = `<div class="who">${escapeHtml(who.replace(/: $/, ''))}</div><div class="txt">${escapeHtml(text)}</div>`;
+    el.innerHTML = (top ? `<div class="who top">${escapeHtml(top)}</div>` : '') + `<div class="who">${escapeHtml(who.replace(/: $/, ''))}</div><div class="txt">${escapeHtml(text)}</div>`;
     el.className = 'hud-big show ' + cls;
     clearTimeout(this._bigT);
     this._bigT = setTimeout(() => (el.className = 'hud-big'), 2600);
