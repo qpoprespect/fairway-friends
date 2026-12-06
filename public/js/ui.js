@@ -491,11 +491,11 @@ export class UI {
     $('res-title').textContent = me && me.rank === 1 && standings.length > 1 ? 'Victory!' : standings.length > 1 ? 'Match Complete' : 'Round Complete';
     const race = snap.mode === 'race';
     if (me?.died && !race) $('res-title').textContent = 'You Died ☠️';
-    if (race) $('res-title').textContent = me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
+    if (race) $('res-title').textContent = me?.busted ? 'Busted 🚔' : me?.crash ? 'Wrecked 💀' : me?.rank === 1 && standings.length > 1 ? 'First One Home!' : me?.time != null ? 'Made It Home 🏠' : "Didn't Make It";
     $('res-sub').textContent = race ? '🚗 Driving' : `${[...new Set(snap.schedule.map((e) => COURSE_MAP[e.courseId].name))].join(' • ')} • ${snap.schedule.length} holes`;
     $('res-table').innerHTML = standings.map((r, i) => `<div class="res-row ${r.id === myId ? 'me' : ''}" style="animation-delay:${0.15 * i + 0.4}s">
-      <span class="rk">${race && r.time == null ? (r.crash ? '💀' : '🚧') : medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
-      <span class="nm"><span class="rank-badge">${badgeOf(r.cosmetics)}</span>${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
+      <span class="rk">${race && r.time == null ? (r.busted ? '🚔' : r.crash ? '💀' : '🚧') : medals[r.rank - 1] || r.rank}</span><span class="dot" style="background:${PLAYER_COLORS[snap.players.findIndex((p) => p.id === r.id) % 8] || '#888'}"></span>
+      <span class="nm"><span class="rank-badge">${badgeOf(r.cosmetics)}</span>${escapeHtml(r.name)}${r.beers ? ` <small class="res-beers">🍺${r.beers}${r.mulligans ? ` (−${r.mulligans})` : ''}</small>` : ''}</span>${race ? `<span class="tot">${r.time != null ? r.time.toFixed(1) + 's' : r.busted ? '🚔' : r.crash ? '💀' : 'DNF'}</span><span class="tp">${r.time != null ? '🏠' : r.busted ? 'busted' : r.crash ? 'crashed' : ''}</span>` : `<span class="tot">${r.total}</span><span class="tp ${r.toPar < 0 ? 'neg' : r.toPar > 0 ? 'pos' : ''}">${fmtToPar(r.toPar)}</span>`}</div>`).join('');
     const p = this.app.profile;
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>${v < 0 ? '−' + -v : '+' + v}</b></div>`).join('')}</div>

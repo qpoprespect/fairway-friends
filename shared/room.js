@@ -574,11 +574,13 @@ export class Room {
   _onRace(id, msg) {
     const m = this.match;
     if (!m || this.state !== 'race' || !m.race.racers.includes(id) || m.race.results[id]) return;
-    const crash = !!msg.crash;
+    // pulled over by the cops counts like a wreck (no time, no place), just flagged so it can say so
+    const busted = !msg.crash && !!msg.busted, crash = !!msg.crash || busted;
     const time = crash ? null : Math.max(1, Math.min(RACE_MAX_MS / 1000, +msg.time || 0));
-    m.race.results[id] = { time, crash };
+    m.race.results[id] = busted ? { time, crash, busted } : { time, crash };
     const name = this.players.get(id)?.name || 'Someone';
-    if (crash) this.broadcast({ t: 'chat', system: true, text: `💥 ${name} crashed the cart on the way home. RIP 💀` });
+    if (busted) this.broadcast({ t: 'chat', system: true, text: `🚔 ${name} got pulled over by the cops. BUSTED 🚨` });
+    else if (crash) this.broadcast({ t: 'chat', system: true, text: `💥 ${name} crashed the cart on the way home. RIP 💀` });
     else {
       const place = Object.values(m.race.results).filter((r) => !r.crash).length;
       this.broadcast({ t: 'chat', system: true, text: `🏠 ${name} made it home ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][place - 1] || place + 'th'} (${time.toFixed(1)} s)` });
@@ -630,7 +632,7 @@ export class Room {
       const rows = m.order.map((pid) => {
         const p = this.players.get(pid) || m.names[pid];
         const r = res[pid] || { time: null, crash: false, dnf: true };
-        return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total: r.time, time: r.time, crash: !!r.crash, dnf: !!r.dnf, toPar: 0, played: 0, scores: m.scores[pid], beers: 0, mulligans: 0 };
+        return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total: r.time, time: r.time, crash: !!r.crash, busted: !!r.busted, dnf: !!r.dnf, toPar: 0, played: 0, scores: m.scores[pid], beers: 0, mulligans: 0 };
       });
       rows.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9));
       // only the ones who made it home get a place; wrecks and no-shows share last (nobody wins if nobody made it)

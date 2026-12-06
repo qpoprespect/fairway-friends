@@ -19,7 +19,6 @@ export class MenuDrive {
     world.scene.add(grp);
     const seed = (Math.random() * 1e9) | 0;
     buildScenery(this, grp, rng(seed), seed, { trees: 110 });
-    if (this.homeSign) this.homeSign.visible = false; // (it would float over the menu buttons)
     // the cart, with fake headlights (sprites, no real light = cheap)
     this.cart = buildCart('#f4f4ee', color);
     const hl = glowSprite('#fff2c4', 1.2, 0.9); hl.position.set(0, 0.7, 1.2); this.cart.add(hl);
