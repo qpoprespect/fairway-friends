@@ -42,6 +42,15 @@ export class UI {
     if (id === 'scr-lobby' && this.app.lobby) this.renderLobby(this.app.lobby); // catch up on anything that changed while away
   }
   back() {
+    // Settings opened from the in-game menu: back goes to that menu (it used to drop you on the main menu, mid-match)
+    if (this.current === 'scr-settings' && this.settingsInGame && this.app.game) {
+      this.settingsInGame = false;
+      $('scr-settings').classList.remove('active');
+      this.current = null;
+      this.app.audio.back();
+      this.openPause();
+      return;
+    }
     const prev = this.stack.pop() || 'scr-title';
     this.app.audio.back();
     this.show(prev, false);
@@ -147,7 +156,14 @@ export class UI {
     $('pause-resume').onclick = () => this.closePause();
     $('pause-unstuck').onclick = () => { this.closePause(); app.game?.unstuck(); };
     $('pause-score').onclick = () => { if (app.game) { $('pause-scorecard').innerHTML = renderScorecard(app.game.snap, app.game.myId, (p) => app.game.playerColor(p)); $('pause-scorecard').classList.toggle('hidden'); } };
-    $('pause-settings').onclick = () => { this.closePause(); this.openSettings(true); };
+    // Esc in Settings opened mid-match: back to the in-game menu (even with a slider or dropdown focused)
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape' || !(this.settingsInGame && this.current === 'scr-settings' && this.app.game)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      document.activeElement?.blur?.();
+      this.back();
+    }, true);
+    $('pause-settings').onclick = () => { $('scr-pause').classList.remove('active'); this.openSettings(true); }; // (game stays paused underneath)
     $('pause-help').onclick = () => app.tutorial?.open();
     $('menu-howto').onclick = () => app.tutorial?.open();
     $('pause-leave').onclick = () => this.modal('Leave match?', '<p>You will leave the match. Your friends can keep playing.</p>', [['Leave', () => { this.closePause(); app.leaveMatch(); }, 'danger'], ['Stay', null, 'ghost']]);
@@ -502,6 +518,7 @@ export class UI {
   }
   closePause() {
     $('scr-pause').classList.remove('active');
+    if (this.settingsInGame && this.current === 'scr-settings') { $('scr-settings').classList.remove('active'); this.current = null; this.settingsInGame = false; }
     if (this.app.game) this.app.game.paused = false;
   }
 

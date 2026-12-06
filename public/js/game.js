@@ -176,7 +176,7 @@ export class Game {
         return;
       }
       if (e.code === 'Tab') { e.preventDefault(); this.showScorecard(true); return; }
-      if (this.paused) { if (e.code === 'Escape') this.app.ui.closePause(); return; }
+      if (this.paused) { if (e.code === 'Escape') { const ui = this.app.ui; if (ui.settingsInGame && ui.current === 'scr-settings') ui.back(); else ui.closePause(); } return; }
       if (e.code === 'Escape') {
         if (this._swinging()) { this._cancelSwing(); return; }
         this.app.ui.openPause(); return;
