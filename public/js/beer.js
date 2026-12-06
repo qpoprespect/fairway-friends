@@ -226,7 +226,7 @@ export class Beer {
    *  so reloading the page isn't a free sober-up / restock. Kept per tab, per match. */
   _matchKey() {
     const s = this.game.snap;
-    return s && s.order && s.schedule ? s.order.join(',') + '|' + s.schedule.map((e) => e.courseId + e.hole).join(',') : null;
+    return s && s.order && s.schedule ? s.order.slice().sort().join(',') + '|' + s.schedule.map((e) => e.courseId + e.hole).join(',') : null;
   }
   _persist() {
     const k = this._matchKey();
