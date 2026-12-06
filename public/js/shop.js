@@ -5,7 +5,7 @@ import { saveProfile, weightAdjust } from './cosmetics.js';
 
 export const START_MONEY = 100;
 
-// cat: 'beer' | 'zyn' | 'cart'
+// cat: 'beer' | 'zyn' | 'recovery' | 'cart' | 'party'
 // kind: 'equip' (buy once, then pick one per category) | 'consumable' (buy packs, used up in-game) | 'tool' (buy once, always yours)
 export const SHOP_ITEMS = [
   // ---- beer: which beer your beer button shotguns
@@ -13,6 +13,8 @@ export const SHOP_ITEMS = [
   { id: 'beer-ultra', cat: 'beer', kind: 'equip', name: 'Ultra Light', icon: '🥛', price: 150, desc: 'Half as drowsy per beer — sway less, still counts for Beer Mulligans.' },
   { id: 'beer-ipa', cat: 'beer', kind: 'equip', name: 'Hazy IPA', icon: '🍻', price: 300, desc: 'Liquid Courage kicks in twice as fast: max bonus distance after fewer beers.' },
   { id: 'beer-champ', cat: 'beer', kind: 'equip', name: 'Champagne', icon: '🍾', price: 650, desc: 'Classy. Never makes you puke, and the cart girl gives you 15 instead of 10.' },
+  // ---- recovery: press P during a round
+  { id: 'pedialite', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialite (3)', icon: '🧃', price: 120, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
   // ---- zyns: press Z during a round to pop one
   { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Wintergreen (5)', icon: '🟢', price: 80, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
   { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Cool Mint 15mg (5)', icon: '🧊', price: 200, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },

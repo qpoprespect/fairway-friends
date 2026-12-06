@@ -179,6 +179,7 @@ export class Game {
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
       if (e.code === 'KeyH' && !e.repeat) { this.beer.bong(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
+      if (e.code === 'KeyP' && !e.repeat) { this.beer.pedialite(); return; }
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
