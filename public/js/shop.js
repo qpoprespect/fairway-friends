@@ -16,8 +16,8 @@ export const SHOP_ITEMS = [
   // ---- recovery: press P during a round
   { id: 'pedialyte', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialyte (3)', icon: '🧃', price: 300, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
   // ---- zyns: press Z during a round to pop one
-  { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Wintergreen (5)', icon: '🟢', price: 200, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
-  { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Zyn Cool Mint 15mg (5)', icon: '🧊', price: 500, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },
+  { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Pillow Pouches Wintergreen (5)', icon: '🟢', price: 200, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
+  { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Pillow Pouches Cool Mint 15mg (5)', icon: '🧊', price: 500, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },
   // ---- carts: your golf cart
   { id: 'cart-basic', cat: 'cart', kind: 'equip', name: 'Club Cart', icon: '🛺', price: 0, desc: 'Standard issue.' },
   { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 1000, desc: '+40% top speed and quicker off the line.' },

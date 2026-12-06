@@ -287,12 +287,12 @@ export class Beer {
     if (!g.snap || g.snap.state !== 'playing' || g.finished || this.dead) return;
     if (this.zynFactor < 1) { g.flash('Already got one in 😮‍💨', ''); return; }
     const id = count(p, 'zyn-max') > 0 ? 'zyn-max' : count(p, 'zyn') > 0 ? 'zyn' : null;
-    if (!id) { g.flash('No zyns 😩 — buy some in the Pro Shop', 'bad'); return; }
+    if (!id) { g.flash('No pillow pouches 😩 — buy some in the Pro Shop', 'bad'); return; }
     consume(p, id);
     this.zynFactor = id === 'zyn-max' ? 0 : 0.5;
     g.showEmote(this.myId, '🟢');
     g.net.send({ t: 'act', act: 'zyn' });
-    g.flash(id === 'zyn-max' ? '🧊 Cool Mint 15mg: dead calm for the rest of the hole' : '🟢 Zyn in: steady hands for the rest of the hole', 'good');
+    g.flash(id === 'zyn-max' ? '🧊 Cool Mint 15mg: dead calm for the rest of the hole' : '🟢 Pillow pouch in: steady hands for the rest of the hole', 'good');
     this.hud();
   }
 
@@ -400,7 +400,7 @@ export class Beer {
     if (!z && btn.parentElement) { z = document.createElement('div'); z.id = 'hud-zyn'; z.className = 'hud-puke'; z.style.background = 'rgba(40, 170, 120, 0.92)'; btn.parentElement.appendChild(z); }
     if (z) {
       const p = this.game.app.profile, n = count(p, 'zyn') + count(p, 'zyn-max');
-      const zt = !show ? '' : this.zynFactor < 1 ? '🟢 zyn in — steady' : n > 0 ? `🟢 Z zyn ×${n}` : '';
+      const zt = !show ? '' : this.zynFactor < 1 ? '🟢 pouch in — steady' : n > 0 ? `🟢 Z pillow pouch ×${n}` : '';
       if (z.textContent !== zt) z.textContent = zt;
       z.classList.toggle('hidden', !zt);
     }
