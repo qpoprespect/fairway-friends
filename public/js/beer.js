@@ -78,7 +78,7 @@ export class Beer {
   /** Lost a drinking game: one on the house (doesn't come out of your cooler). */
   penaltyDrink() { this.drink(1, true); }
 
-  drink(n = 1, free = false) {
+  drink(n = 1, free = false, dare = false) {
     const g = this.game;
     const ch = g.chars.get(this.myId);
     if (!ch || !g.snap || g.finished) return;
@@ -100,7 +100,7 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
-    if (n > 1) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.bigText(`🎺 BEER BONG!`, 'great', `${n} beers in one go`); g.shake = Math.max(g.shake || 0, 0.35); }
+    if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.bigText(`🎺 BEER BONG!`, 'great', `${n} beers in one go`); g.shake = Math.max(g.shake || 0, 0.35); }
     // why you'd do this to yourself: the perks
     const slammed = g.snap?.beers?.[this.myId] || 0;
     this._later(() => {

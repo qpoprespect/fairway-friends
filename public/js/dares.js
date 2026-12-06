@@ -112,12 +112,13 @@ export class Dares {
     }
     if (d.ev === 'accepted' && d.from === me) g.flash(`😈 ${g.playerName(d.to)} took your dare`, '');
     if (d.ev === 'done') {
-      if (d.to === me) { addMoney(g.app.profile, d.amt); g.flash(`😈 Dare done: +$${d.amt} from ${g.playerName(d.from)}!`, 'good'); g.app.audio.cheer?.(0.3); }
+      if (d.to === me) { g.hl?.(50, `😈 ${g.playerName(me)} took the dare: ${BY[d.kind]?.label || 'dare'}`, { frames: 10 }); addMoney(g.app.profile, d.amt); g.flash(`😈 Dare done: +$${d.amt} from ${g.playerName(d.from)}!`, 'good'); g.app.audio.cheer?.(0.3); }
       if (d.from === me) { addMoney(g.app.profile, -d.amt); g.flash(`😈 ${g.playerName(d.to)} did it — you paid $${d.amt}`, 'bad'); }
     }
     if (d.ev === 'chicken') {
       g.showEmote?.(d.to, '🐔');
       if (d.to === me) g.flash('🐔 Chickened out: +1 stroke', 'bad');
+      if (d.from === me || d.to === me) g.hl?.(35, `🐔 ${g.playerName(d.to)} chickened out of a dare`, { frames: 8 });
       if (d.from === me) g.flash(`🐔 ${g.playerName(d.to)} chickened out — you keep your $${d.amt}`, 'good');
     }
     if (d.ev === 'new' && d.to === me) this.deadline = performance.now() + (d.left || 15000);
@@ -191,7 +192,7 @@ export class Dares {
         did.push(d.id); saveDid(did);
         const b = g.beer;
         if (d.kind === 'gag') { b._puke(this.me, false); g.net.send({ t: 'act', act: 'puke' }); g.flash('🤮 Gagged it up for the dare', ''); }
-        else { const n = d.kind === 'chug3' ? 3 : 1; b.stock += n; b.drink(n); g.bigText?.(n > 1 ? '😈 CHUG CHUG CHUG!' : '😈 SHOTGUN!', 'great', 'dare accepted'); }
+        else { const n = d.kind === 'chug3' ? 3 : 1; b.stock += n; b.drink(n, false, true); g.bigText?.(n > 1 ? '😈 CHUG CHUG CHUG!' : '😈 SHOTGUN!', 'great', 'dare accepted'); }
       }
       if (!this._doneSent || this._doneSent !== d.id) { this._doneSent = d.id; setTimeout(() => g.net.send({ t: 'dareDone' }), d.kind === 'gag' ? 1500 : 2500); }
     }

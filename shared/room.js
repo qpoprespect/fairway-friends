@@ -114,7 +114,7 @@ export class Room {
       this.match.order = this.match.order.filter((x) => x !== id);
       delete this.match.balls[id];
       // the last one still alive walked out: only the dead are left, so the round's over
-      if (this.match.order.length && this.match.order.every((pid) => this.match.dead?.[pid]) && (this.state === 'playing' || this.state === 'holeEnd')) { this._clearTimers(); this._endMatch(); }
+      if (this.match.order.length && this.match.order.every((pid) => this.match.dead?.[pid]) && ['playing', 'holeEnd', 'party'].includes(this.state)) { this._clearTimers(); this._endMatch(); }
       else if (this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (this.match.order.length === 0) this.state = 'lobby';
       // free roam with nobody up: the one who left may have been the last one still playing the hole
@@ -141,10 +141,14 @@ export class Room {
     }
     if (this.state === 'lobby') this._updateAutoStart();
     this.sendLobby();
-    if (this.match && (this.state === 'playing' || this.state === 'holeEnd')) {
+    if (this.match && (this.state === 'playing' || this.state === 'holeEnd' || this.state === 'party')) {
       this.broadcast({ t: 'chat', system: true, text: `${p.name} ${connected ? 'reconnected' : 'disconnected'}` });
       if (connected) this.send(id, { t: 'match', match: this.matchSnapshot(), event: { type: 'resync' } });
-      if (!connected && this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
+      if (this.state === 'party') {
+        // the drinking game: don't keep the table waiting on someone who's gone
+        const pa = this.match.party;
+        if (!connected && pa && !pa.result && pa.players.every((pid) => pa.scores[pid] != null || !this.players.get(pid)?.connected)) this._timeout(() => this._endParty(), 900);
+      } else if (!connected && this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (connected && !this.match.turn && !this.match.shotInProgress) this._nextTurn();
     } else if (this.match && (this.state === 'race' || this.state === 'raceEnd')) {
       // the drive home: a dropped racer doesn't hold everyone up, and a returning one is put back on the road
@@ -225,7 +229,7 @@ export class Room {
           this.broadcast(out); // everyone, including the rammer, so it plays the same everywhere
         } else this.broadcast(out, id);
         if (m && (msg.act === 'dead' || msg.act === 'wake')) (m.out ||= {})[id] = msg.act === 'dead';
-        if (msg.act === 'died' && m && !m.dead?.[id] && (this.state === 'playing' || this.state === 'holeEnd')) this._died(id);
+        if (msg.act === 'died' && m && !m.dead?.[id] && ['playing', 'holeEnd', 'party'].includes(this.state)) this._died(id);
         if (msg.act === 'dead' && m && this.state === 'playing') {
           const b = m.balls[id];
           this.broadcast({ t: 'chat', system: true, text: `💀 ${this.players.get(id)?.name || 'Someone'} drank too much and blacked out${b && !b.done ? ' (+2 strokes)' : ''}` });
@@ -613,7 +617,7 @@ export class Room {
     if (d.shot && m.balls[to]?.done) return; // no next shot to dare
     m.daresSent[id] = true;
     const dare = m.dares[to] = { id: Math.random().toString(36).slice(2, 9), from: id, to, kind, amt: d.amt, accepted: false, expiresAt: this.now() + DARE_MS };
-    dare.timer = setTimeout(() => { if (!this.destroyed && m.dares?.[to] === dare && !dare.accepted) this._chicken(to, 'chickened out (no answer)'); }, DARE_MS);
+    dare.timer = setTimeout(() => { if (!this.destroyed && this.match === m && this.state === 'playing' && m.dares?.[to] === dare && !dare.accepted) this._chicken(to, 'chickened out (no answer)'); }, DARE_MS);
     this.broadcast({ t: 'chat', system: true, text: `😈 ${this._nm(id)} dared ${this._nm(to)}: ${d.label} ($${d.amt})` });
     this.broadcast({ t: 'dare', ev: 'new', ...this._dareOut(dare) });
   }
