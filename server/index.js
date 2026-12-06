@@ -6,7 +6,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { Room, makeCode, sanitizeName, cleanSettings } from '../shared/room.js';
+import { Room, makeCode, sanitizeName, cleanSettings, cleanCosmetics } from '../shared/room.js';
 import { GOLF_COURSE_IDS } from '../shared/courses.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,8 @@ const STATIC = [
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
 const server = http.createServer((req, res) => {
-  const url = decodeURIComponent((req.url || '/').split('?')[0]);
+  let url;
+  try { url = decodeURIComponent((req.url || '/').split('?')[0]); } catch { res.writeHead(400); res.end('Bad request'); return; } // a malformed %-escape used to crash the server
   if (url === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: clients.size })); return; }
   for (const [prefix, dir] of STATIC) {
     if (!url.startsWith(prefix)) continue;
@@ -100,7 +101,7 @@ wss.on('connection', (ws) => {
         c.ws = ws;
         clearTimeout(c.dropTimer);
         c.name = sanitizeName(msg.name || c.name);
-        c.cosmetics = msg.cosmetics || c.cosmetics;
+        c.cosmetics = cleanCosmetics(msg.cosmetics) || c.cosmetics;
         // only 'resumed' when they're really still in their room (a refresh in the lobby drops you from it)
         const room = c.roomCode && rooms.get(c.roomCode);
         const inRoom = !!(room && room.players.has(pid));
@@ -114,7 +115,7 @@ wss.on('connection', (ws) => {
       }
       pid = 'p' + crypto.randomBytes(5).toString('hex');
       const token = crypto.randomBytes(16).toString('hex');
-      clients.set(pid, { ws, token, name: sanitizeName(msg.name), cosmetics: msg.cosmetics || {}, roomCode: null, dropTimer: null });
+      clients.set(pid, { ws, token, name: sanitizeName(msg.name), cosmetics: cleanCosmetics(msg.cosmetics) || {}, roomCode: null, dropTimer: null });
       tokens.set(token, pid);
       ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token, serverTime: Date.now() }));
       return;
@@ -149,8 +150,8 @@ wss.on('connection', (ws) => {
         break;
       case 'profile':
         c.name = sanitizeName(msg.name || c.name);
-        c.cosmetics = msg.cosmetics || c.cosmetics;
-        if (c.roomCode) rooms.get(c.roomCode)?.handle(pid, msg);
+        c.cosmetics = cleanCosmetics(msg.cosmetics) || c.cosmetics;
+        if (c.roomCode) try { rooms.get(c.roomCode)?.handle(pid, msg); } catch (e) { console.error('room error', e); }
         break;
       default: {
         const room = c.roomCode && rooms.get(c.roomCode);

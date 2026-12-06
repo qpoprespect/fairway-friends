@@ -49,7 +49,7 @@ export class Room {
 
   // ---------------------------------------------------------------- helpers
   _timeout(fn, ms) {
-    const h = setTimeout(() => { this.timers.delete(h); if (!this.destroyed) fn(); }, ms);
+    const h = setTimeout(() => { this.timers.delete(h); if (!this.destroyed) try { fn(); } catch (e) { console.error('room timer error', e); } }, ms); // one bad tick must not take the server down
     this.timers.add(h);
     return h;
   }
@@ -81,7 +81,7 @@ export class Room {
   addPlayer(id, name, cosmetics) {
     if (this.players.size >= MAX_PLAYERS) return 'Lobby is full (8 players max).';
     if (this.state !== 'lobby') return 'That match has already started.';
-    this.players.set(id, { id, name: sanitizeName(name), cosmetics: cosmetics || {}, connected: true, joinedAt: idCounter++ });
+    this.players.set(id, { id, name: sanitizeName(name), cosmetics: cleanCosmetics(cosmetics) || {}, connected: true, joinedAt: idCounter++ });
     if (!this.hostId) this.hostId = id;
     this._updateAutoStart();
     this.sendLobby();
@@ -100,7 +100,9 @@ export class Room {
     if (this.match) {
       this.match.order = this.match.order.filter((x) => x !== id);
       delete this.match.balls[id];
-      if (this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
+      // the last one still alive walked out: only the dead are left, so the round's over
+      if (this.match.order.length && this.match.order.every((pid) => this.match.dead?.[pid]) && (this.state === 'playing' || this.state === 'holeEnd')) { this._clearTimers(); this._endMatch(); }
+      else if (this.match.turn === id && !this.match.shotInProgress) this._nextTurn();
       else if (this.match.order.length === 0) this.state = 'lobby';
       // free roam with nobody up: the one who left may have been the last one still playing the hole
       else if (this.state === 'playing' && !this.match.turn && !this.match.shotInProgress) this._nextTurn();
@@ -162,7 +164,7 @@ export class Room {
         break;
       case 'profile':
         p.name = sanitizeName(msg.name || p.name);
-        p.cosmetics = msg.cosmetics || p.cosmetics;
+        p.cosmetics = cleanCosmetics(msg.cosmetics) || p.cosmetics;
         this.sendLobby();
         if (this.match) this._sendMatch({ type: 'profile' });
         break;
@@ -469,7 +471,7 @@ export class Room {
     this._timeout(() => {
       if (!this.match || m.shotId !== shotId) return;
       const b = m.balls[id];
-      if (!b) { this._nextTurn(); return; }
+      if (!b || b.done) { this._nextTurn(); return; } // left, died or blacked out past the max mid-shot: the shot doesn't count
       b.strokes += 1;
       const f = shot.final;
       let penalty = null;
@@ -702,6 +704,21 @@ export class Room {
 export function sanitizeName(n) {
   const s = String(n || '').replace(/[<>&"'`]/g, '').trim().slice(0, 16);
   return s || 'Golfer';
+}
+
+/** Cosmetics are just a small bag of strings; anything else (or anything huge) is ignored. */
+export function cleanCosmetics(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const flat = (o, depth) => {
+    const out = {};
+    for (const [k, v] of Object.entries(o).slice(0, 24)) {
+      if (typeof v === 'string') { if (/^[#\w\-. ]{0,32}$/.test(v)) out[String(k).slice(0, 24)] = v; } // ids and #colors only (these end up in HTML/CSS)
+      else if (typeof v === 'number' || typeof v === 'boolean') out[String(k).slice(0, 24)] = v;
+      else if (depth && v && typeof v === 'object' && !Array.isArray(v)) out[String(k).slice(0, 24)] = flat(v, depth - 1); // e.g. gear: { beer, cart }
+    }
+    return out;
+  };
+  return flat(c, 1);
 }
 
 export const mulligansFor = (beers) => Math.min(3, Math.floor((beers || 0) / 5));
