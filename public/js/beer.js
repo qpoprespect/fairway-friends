@@ -29,6 +29,7 @@ const REPLIES_OK = ['Okay that was smooth 😏 Here, take a case.', 'Haha fine, 
 const REPLIES_NO = ['Ew. No. 💀', "I'm calling the marshal.", 'Did you just... no.', 'Try again when you can stand up straight.', 'Left on read 🙄'];
 
 const HANGOVER_HOLES = 2;
+const SICK_CHANCE = 0.1; // once a round, 1 in 10: out of nowhere you throw up and you're hungover
 
 export class Beer {
   constructor(game) {
@@ -267,17 +268,36 @@ export class Beer {
         const d = JSON.parse(sessionStorage.getItem('ff.beer') || 'null');
         if (d && d.k === k && !this.total && !this.units) {
           Object.assign(this, { total: d.total, units: d.units, stock: d.stock, hangover: d.hang || 0 });
+          if (d.sick !== undefined) this.sick = d.sick;
           this.personal[this.myId] = d.lvl;
         }
       } catch {}
     }
-    const d = JSON.stringify({ k, total: this.total, units: this.units, stock: this.stock, hang: this.hangover, lvl: this.personal[this.myId] || 0 });
+    const d = JSON.stringify({ k, total: this.total, units: this.units, stock: this.stock, hang: this.hangover, sick: this.sick, lvl: this.personal[this.myId] || 0 });
     if (d !== this._saved) { this._saved = d; try { sessionStorage.setItem('ff.beer', d); } catch {} }
+  }
+
+  /** The random sick spell: rolled once a round (10%), lands on a random hole, a random while into it. */
+  _sickCheck() {
+    const g = this.game, s = g.snap;
+    if (!s || !s.beer || !s.schedule || (g.net.online && !this._restored)) return;
+    if (this.sick === undefined) {
+      this.sick = Math.random() < SICK_CHANCE ? { hole: Math.floor(Math.random() * s.schedule.length), after: 15 + Math.random() * 75 } : null;
+    }
+    const sk = this.sick;
+    if (!sk || sk.done || s.state !== 'playing' || this.dead || this.died) return;
+    if (s.holeNum !== this._sickHole) { this._sickHole = s.holeNum; this._sickHoleAt = performance.now(); }
+    // a hole that's already gone by (joined late / refreshed): it'll get you on this one instead
+    if (s.holeNum < sk.hole || (performance.now() - this._sickHoleAt) / 1000 < sk.after) return;
+    sk.done = true;
+    this.pukeAt = performance.now();
+    this.pukeSick = true; // (it goes off as soon as you're not mid-swing - see update)
   }
 
   update() {
     const g = this.game;
     this._persist();
+    this._sickCheck();
     // the steady shot is used up once you've hit it (or the turn's gone)
     if (this.steady && ((g.playback && g.playback.pid === this.myId) || (g.turn !== this.myId && !this.gagging()))) { this.steady = false; this.hud(); }
     if (this.pukeAt != null && performance.now() >= this.pukeAt && !this.dead) {
@@ -288,7 +308,11 @@ export class Beer {
         g.roam?.leaveCart();
         this._puke(this.myId);
         g.net.send({ t: 'act', act: 'puke' });
-        g.flash('🤮 Your body has rejected the beer', 'bad');
+        if (this.pukeSick) {
+          this.pukeSick = false;
+          this.hangover = HANGOVER_HOLES;
+          g.bigText('🤮 SICK! → HUNGOVER 🤕', 'bad', 'Out of nowhere it all came up. Shaky hands, weak swing, slow legs for 2 holes — slam a beer to cure it');
+        } else g.flash('🤮 Your body has rejected the beer', 'bad');
       }
     }
     // a dead golfer can't stand up just because it's their turn
