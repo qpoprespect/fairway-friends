@@ -271,6 +271,14 @@ export class Room {
         else this._sendMatch({ type: 'ready', playerId: id });
         break;
       }
+      case 'resync': {
+        // the Unstuck button: send this player a fresh copy of the match, and nudge the turn order if nobody's up
+        const m = this.match;
+        if (!m) { this.send(id, { t: 'room', room: this.lobbySnapshot() }); break; }
+        this.send(id, { t: 'match', match: this.matchSnapshot(), event: { type: 'resync' } });
+        if (this.state === 'playing' && !m.turn && !m.shotInProgress) this._nextTurn();
+        break;
+      }
       case 'skipHole':
         // practice convenience: only allowed when solo
         if (this.settings.mode === 'practice' && this.match && this.state === 'playing') this._endHole();

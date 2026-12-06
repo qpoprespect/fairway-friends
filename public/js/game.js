@@ -179,6 +179,7 @@ export class Game {
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
+      if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }
       if (e.code === 'KeyF' && !e.repeat) { this.roam.interact(); return; }
       if (e.code === 'KeyT' && !e.repeat && (this.snap?.mode === 'practice' || this.snap?.order.length === 1)) this.roam.teleport();
       this.keys[e.code] = true;
@@ -515,6 +516,26 @@ export class Game {
   }
 
   _swinging() { return this.aim.charging || this.aim.stage === 'accuracy'; }
+
+  /** 🆘 Unstuck (Menu, or U): clears whatever got jammed and puts you back by your ball / on the road,
+   *  then asks the server for a fresh copy of the match. Safe to press any time. */
+  unstuck() {
+    const now = performance.now();
+    if (now - (this._unstuckAt || 0) < 3000) { this.flash('Hang on, still sorting you out…', ''); return; }
+    this._unstuckAt = now;
+    this.app.ui.closePause?.();
+    for (const k of Object.keys(this.keys)) this.keys[k] = false;
+    if (this._swinging()) this._cancelSwing();
+    this.holdUntil = 0;
+    // a ball that never finished rolling on this screen
+    if (this.playback && (this.playback.t || 0) > 60) this._finishPlayback();
+    if (!this.beer?.dead) document.getElementById('blackout')?.classList.remove('on');
+    let moved = false;
+    if (this.race) moved = this.race.unstuck();
+    else if (this.roam?.enabled()) moved = this.roam.unstuck();
+    this.net.send({ t: 'resync' });
+    this.flash(moved ? (this.race ? '🆘 Unstuck — back on the road' : '🆘 Unstuck — back by your ball') : '🆘 Unstuck — reloaded the match', 'good');
+  }
 
   _cancelSwing() {
     this.aim.charging = false;

@@ -816,6 +816,15 @@ export class Race {
     else g.app.audio.sirenStop?.();
   }
 
+  /** Unstuck button: put my cart back on the road (wrecked / home / busted stays that way). */
+  unstuck() {
+    const me = this.me;
+    if (!me || me.crash || me.home || me.dnf || me.busted) return false;
+    const p = side(Math.max(-40, me.z), -LANE);
+    me.x = p.x; me.z = p.z; me.yaw = p.yaw; me.sp = 0; me.vy = 0; me.hy = 0;
+    return true;
+  }
+
   _crashState(c) {
     const h = hashId(c.pid + ':' + this.seed);
     c.crash = { t: 0, vy: 6, spin: (h < 0.5 ? -1 : 1) * (5 + (h * 8 % 4)), y: 0, vx: Math.sin(c.yaw) * c.sp * 0.35, vz: Math.cos(c.yaw) * c.sp * 0.35 };

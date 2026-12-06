@@ -538,6 +538,23 @@ export class Roam {
     me.x = me.rx = sb.pos[0] - 1.2; me.z = me.rz = sb.pos[2] - 1.2;
   }
 
+  /** Unstuck button: out of any cart, back on your feet next to your ball (or the tee). */
+  unstuck() {
+    const me = this.pos[this.myId], f = this.field;
+    if (!me || !f) return false;
+    this.leaveCart();
+    delete this.knocked[this.myId];
+    this.spinUntil = 0;
+    const sb = this.snap?.balls?.[this.myId];
+    const spot = sb?.pos && !sb.done ? { x: sb.pos[0] - 1.2, z: sb.pos[2] - 1.2 } : { x: f.tee.x - 1.5, z: f.tee.z - 1.5 };
+    me.x = me.rx = spot.x; me.z = me.rz = spot.z; me.sp = me.rsp = 0;
+    const ch = this.game.chars.get(this.myId);
+    if (ch && !['dead', 'puke'].includes(ch.state)) ch.setState?.('idle');
+    this._atBallSent = 0; this.readySent = null;
+    this._sendMove(true);
+    return true;
+  }
+
   _sendMove(force = false) {
     const me = this.pos[this.myId];
     const now = performance.now();

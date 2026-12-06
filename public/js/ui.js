@@ -143,6 +143,7 @@ export class UI {
     });
     // pause
     $('pause-resume').onclick = () => this.closePause();
+    $('pause-unstuck').onclick = () => { this.closePause(); app.game?.unstuck(); };
     $('pause-score').onclick = () => { if (app.game) { $('pause-scorecard').innerHTML = renderScorecard(app.game.snap, app.game.myId, (p) => app.game.playerColor(p)); $('pause-scorecard').classList.toggle('hidden'); } };
     $('pause-settings').onclick = () => { this.closePause(); this.openSettings(true); };
     $('pause-help').onclick = () => $('pause-controls').classList.toggle('hidden');
