@@ -167,5 +167,5 @@ The browser tests (`tools/*.cjs`) drive real Chromium windows with Playwright. T
 The `desktop/` folder wraps the game as a stand-alone PC app (Electron) for Steam. Solo games run on the player's PC; online games use the shared server.
 
 - Try it locally: `cd desktop && npm install && npm start` (add `-- --windowed` for a window instead of full screen; F11 or Alt+Enter toggles full screen).
-- Windows build: on GitHub, open Actions → **Desktop build** → **Run workflow**, then download `BogeysAndBrews-Windows` from the finished run. That folder is what gets uploaded to Steam (launch file: `BogeysAndBrews.exe`).
+- Windows build: on GitHub, open Actions → **Desktop build** → **Run workflow**, then download `BogeysAndBrews-Windows.zip` from the **Releases** page (`desktop-latest`). That folder is what gets uploaded to Steam (launch file: `BogeysAndBrews.exe`).
 - Online server address: `GAME_SERVER` in `desktop/main.cjs`.

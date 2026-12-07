@@ -1,10 +1,14 @@
 # Builds the Windows desktop (Steam) version of Bogeys & Brews.
-# Run it from GitHub: Actions tab → "Desktop build" → Run workflow. The finished game is under "Artifacts" as a zip.
+# Run it from GitHub: Actions tab → "Desktop build" → Run workflow.
+# The finished game appears on the Releases page as BogeysAndBrews-Windows.zip:
+#   https://github.com/<owner>/<repo>/releases/tag/desktop-latest
 name: Desktop build
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+permissions:
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
@@ -21,7 +25,14 @@ jobs:
       - name: Build Windows app
         working-directory: desktop
         run: npm run dist:win
-      - uses: actions/upload-artifact@v4
-        with:
-          name: BogeysAndBrews-Windows
-          path: desktop/dist/win-unpacked/
+      - name: Zip it
+        shell: pwsh
+        run: Compress-Archive -Path desktop/dist/win-unpacked/* -DestinationPath BogeysAndBrews-Windows.zip
+      - name: Put it on the Releases page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Windows version of Bogeys & Brews. Download BogeysAndBrews-Windows.zip below, unzip it, and double-click BogeysAndBrews.exe. If Windows says it protected your PC, click More info, then Run anyway. Built $(date -u +'%Y-%m-%d %H:%M') UTC from ${GITHUB_SHA::7}."
+          gh release delete desktop-latest --yes --cleanup-tag || true
+          gh release create desktop-latest BogeysAndBrews-Windows.zip --title "Bogeys & Brews for Windows (latest)" --notes "$NOTES" --target "$GITHUB_SHA"
