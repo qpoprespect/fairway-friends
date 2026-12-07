@@ -551,6 +551,74 @@ function mowStripes(mat, bunkers = [], sandCol = null) {
   };
 }
 
+
+// ------------------------------------------------------------------ mini-golf obstacle paint
+function canvasTex(w, h, draw, repeat = false) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+/** Windmill walls: red brick up to the knee, whitewashed plaster above (optionally with a pair of small windows). */
+function windmillWallTexture({ brick = true, windows = false } = {}) {
+  return canvasTex(256, 256, (g, W, H) => {
+    let seed = brick ? 11 : 23;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    g.fillStyle = '#f2e8d2'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${150 + rnd() * 40},${130 + rnd() * 30},${100 + rnd() * 30},${0.04 + rnd() * 0.07})`; g.fillRect(rnd() * W, rnd() * H, 6 + rnd() * 26, 2 + rnd() * 5); } // plaster mottling
+    if (brick) {
+      const top = H * 0.52, rows = 9, rh = (H - top) / rows;
+      g.fillStyle = '#d9ccb0'; g.fillRect(0, top, W, H - top); // mortar
+      for (let r = 0; r < rows; r++) {
+        const bw = 36, off = r % 2 ? bw / 2 : 0;
+        for (let x = -bw; x < W + bw; x += bw) {
+          g.fillStyle = `hsl(${8 + rnd() * 8},${48 + rnd() * 12}%,${34 + rnd() * 10}%)`;
+          g.fillRect(x + off + 1.5, top + r * rh + 1.5, bw - 3, rh - 3);
+        }
+      }
+      g.fillStyle = '#7d3a28'; g.fillRect(0, top - 4, W, 5); // plinth line
+      g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(0, top - 5, W, 1.5);
+    }
+    if (windows) {
+      for (const cx of [0.2, 0.8]) {
+        const x = W * cx - 17, y = H * 0.3, ww = 34, hh = 54;
+        g.fillStyle = '#5a3d24'; g.fillRect(x - 5, y - 5, ww + 10, hh + 10);
+        g.fillStyle = '#1b2a3a'; g.fillRect(x, y, ww, hh);
+        g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 3, y + 3, ww / 2 - 4, hh - 6);
+        g.fillStyle = '#5a3d24'; g.fillRect(x + ww / 2 - 1.5, y, 3, hh); g.fillRect(x, y + hh / 2 - 1.5, ww, 3);
+      }
+    }
+  });
+}
+/** Diagonal warning stripes (spinner arm). */
+function hazardTexture(a = '#ffd23f', b = '#23201c') {
+  return canvasTex(128, 32, (g, W, H) => {
+    g.fillStyle = a; g.fillRect(0, 0, W, H);
+    g.fillStyle = b;
+    for (let x = -H; x < W + H; x += 32) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + 14, H); g.lineTo(x + 14 + H, 0); g.lineTo(x + H, 0); g.closePath(); g.fill(); }
+    g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(0, 0, W, 3);
+  }, true);
+}
+/** Sliding block: blue top with a double arrow showing which way it slides, striped sides with reflectors. */
+function moverTextures() {
+  const top = canvasTex(128, 64, (g, W, H) => {
+    g.fillStyle = '#3a95ee'; g.fillRect(0, 0, W, H);
+    g.fillStyle = 'rgba(255,255,255,0.9)';
+    g.beginPath(); g.moveTo(12, H / 2); g.lineTo(34, H / 2 - 16); g.lineTo(34, H / 2 - 5); g.lineTo(W - 34, H / 2 - 5); g.lineTo(W - 34, H / 2 - 16); g.lineTo(W - 12, H / 2); g.lineTo(W - 34, H / 2 + 16); g.lineTo(W - 34, H / 2 + 5); g.lineTo(34, H / 2 + 5); g.lineTo(34, H / 2 + 16); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(10,40,90,0.5)'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, W - 3, H - 3);
+  });
+  const side = canvasTex(128, 32, (g, W, H) => {
+    g.fillStyle = '#2878d4'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#f4f7fb'; g.fillRect(0, H * 0.38, W, H * 0.24);
+    g.fillStyle = '#ffb020';
+    for (const x of [18, W / 2, W - 18]) { g.beginPath(); g.arc(x, H * 0.2, 3.2, 0, 6.3); g.fill(); g.beginPath(); g.arc(x, H * 0.82, 3.2, 0, 6.3); g.fill(); }
+  });
+  return { top, side };
+}
+
 // ------------------------------------------------------------------ World
 export class World {
   constructor(quality = 'high') {
@@ -1342,7 +1410,11 @@ export class World {
           body.position.y = 0.16;
           const ring = new THREE.Mesh(new THREE.TorusGeometry(o.r * 0.8, 0.05, 8, 24), new THREE.MeshStandardMaterial({ color: '#fff', emissive: '#ffd23f', emissiveIntensity: 1 }));
           ring.rotation.x = Math.PI / 2; ring.position.y = 0.33;
-          obj.add(body, ring);
+          const skirt = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 1.12, o.r * 1.14, 0.07, 24), new THREE.MeshStandardMaterial({ color: '#8c1a3c', roughness: 0.5 }));
+          skirt.position.y = 0.035;
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(o.r * 0.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#f2f3f8', roughness: 0.25, metalness: 0.15 }));
+          dome.position.y = 0.32;
+          obj.add(body, ring, skirt, dome);
           obj.position.set(o.x, field.height(o.x, o.z), o.z);
           obj.userData = { o, pulse: 0, ring };
           this.bumperMeshes.push(obj);
@@ -1350,7 +1422,8 @@ export class World {
         }
         case 'spinner': {
           obj = new THREE.Group();
-          const bar = new THREE.Mesh(new THREE.BoxGeometry(o.len, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: '#ffd23f', roughness: 0.4 }));
+          const hz = hazardTexture(); hz.repeat.set(Math.max(1, o.len / 0.9), 1);
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(o.len, 0.22, 0.18), new THREE.MeshStandardMaterial({ map: hz, roughness: 0.4 }));
           bar.position.y = 0.15;
           const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.45, 16), new THREE.MeshStandardMaterial({ color: '#333a4a', metalness: 0.5 }));
           hub.position.y = 0.22;
@@ -1364,30 +1437,51 @@ export class World {
           break;
         }
         case 'mover': {
-          obj = new THREE.Mesh(new THREE.BoxGeometry(o.w, 0.35, o.d), new THREE.MeshStandardMaterial({ color: '#3fa9ff', roughness: 0.35 }));
+          const mt = moverTextures();
+          const rubber = new THREE.MeshStandardMaterial({ color: '#23262d', roughness: 0.9 });
+          const sideM = new THREE.MeshStandardMaterial({ map: mt.side, roughness: 0.35 }), topM = new THREE.MeshStandardMaterial({ map: mt.top, roughness: 0.35 });
+          // (the long axis is x, so the x faces are the rubber bumper ends)
+          obj = new THREE.Mesh(new THREE.BoxGeometry(o.w, 0.35, o.d), [rubber, rubber, topM, rubber, sideM, sideM]);
           const by = field.height(o.x, o.z) + 0.175;
           obj.userData = { o, update: (t) => { const off = Math.sin(o.speed * t + (o.phase || 0)) * o.amp; obj.position.set(o.x + o.axis[0] * off, by, o.z + o.axis[1] * off); } };
           break;
         }
         case 'windmill': {
           obj = new THREE.Group();
-          const wm = new THREE.MeshStandardMaterial({ color: '#f6e7c8', roughness: 0.8 });
-          const trim = new THREE.MeshStandardMaterial({ color: wallCol });
+          const wall = new THREE.MeshStandardMaterial({ map: windmillWallTexture({ brick: true }), roughness: 0.88 });
+          const plaster = new THREE.MeshStandardMaterial({ map: windmillWallTexture({ brick: false, windows: true }), roughness: 0.88 });
+          const plain = new THREE.MeshStandardMaterial({ map: windmillWallTexture({ brick: false }), roughness: 0.88 });
+          const roofM = new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.55 });
+          const red = new THREE.MeshStandardMaterial({ color: '#b8332b', roughness: 0.6 });
+          const wood = new THREE.MeshStandardMaterial({ color: '#6b4a2c', roughness: 0.8 });
           for (const s of [-1, 1]) {
-            const blk = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.4, 1.6), wm);
+            const blk = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.4, 1.6), wall);
             blk.position.set(s * 1.3, 0.7, 0); obj.add(blk);
           }
-          const top = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.4, 1.6), wm); top.position.y = 2.1; obj.add(top);
-          const roof = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.8, 4), trim); roof.rotation.y = Math.PI / 4; roof.scale.z = 0.5; roof.position.y = 3.7; obj.add(roof);
-          const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.4, 1.62), new THREE.MeshStandardMaterial({ color: '#1b1410' })); door.position.y = 2.1; door.scale.set(0.5, 0.5, 1); obj.add(door);
-          const hub = new THREE.Group(); hub.position.set(0, 2.0, -0.9);
-          const hubM = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.2, 12).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#5a3d24' }));
-          hub.add(hubM);
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.4, 1.6), plaster); lintel.position.y = 2.1; obj.add(lintel);
+          // painted trim round the tunnel mouth, front and back
+          for (const zz of [-0.83, 0.83]) {
+            for (const sx of [-0.49, 0.49]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.4, 0.07), red); p.position.set(sx, 0.7, zz); obj.add(p); }
+            const lt = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.09, 0.07), red); lt.position.set(0, 1.38, zz); obj.add(lt);
+          }
+          const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.08, 16), wood); gallery.position.y = 2.84; obj.add(gallery);
+          const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 1.2, 16), plain); tower.position.y = 3.46; obj.add(tower);
+          const eave = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.08, 16), roofM); eave.position.y = 4.1; obj.add(eave);
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(1.45, 1.25, 16), roofM); roof.position.y = 4.78; obj.add(roof);
+          const fin = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), red); fin.position.y = 5.45; obj.add(fin);
+          // sails: a wooden spar and lattice, with cloth between the rails (the arm that's down is the gate)
+          const hub = new THREE.Group(); hub.position.set(0, 2.0, -0.92);
+          hub.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.22, 14).rotateX(Math.PI / 2), wood));
+          const nose = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.3, 12).rotateX(-Math.PI / 2), red); nose.position.z = -0.22; hub.add(nose);
           for (let i = 0; i < 4; i++) {
             const arm = new THREE.Group(); arm.rotation.z = (i * Math.PI) / 2;
-            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.8, 0.05), new THREE.MeshStandardMaterial({ color: i % 2 ? '#ffffff' : '#e94b4b' }));
-            blade.position.y = -0.95; blade.castShadow = true;
-            arm.add(blade); hub.add(arm);
+            const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.34, 1.62, 0.02), new THREE.MeshStandardMaterial({ color: i % 2 ? '#fbfbf6' : '#e94b4b', roughness: 0.9 }));
+            cloth.position.set(0, -1.02, 0.015);
+            const spar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.9, 0.05), wood); spar.position.y = -1.0;
+            arm.add(cloth, spar);
+            for (const sx of [-0.2, 0.2]) { const rl = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.8, 0.045), wood); rl.position.set(sx, -1.0, 0); arm.add(rl); }
+            for (let k = 0; k < 7; k++) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.03, 0.045), wood); sl.position.set(0, -0.25 - k * 0.25, 0.01); arm.add(sl); }
+            hub.add(arm);
           }
           obj.add(hub);
           obj.position.set(o.x, field.height(o.x, o.z), o.z);

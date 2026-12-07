@@ -14,7 +14,8 @@ export class MenuDrive {
     this.world = world;
     world.clearHole();
     world.field = null;
-    world.applyTheme({ ...(world.course || {}), sky: { ...NIGHT_SKY, sunI: 0.9, hemiI: 0.45, fogD: 0.004 } });
+    // a moonlit night you can actually see into (the road and yards used to sink into pure black)
+    world.applyTheme({ ...(world.course || {}), sky: { ...NIGHT_SKY, sunI: 1.7, hemiSky: '#6f88cf', hemiGround: '#34443c', hemiI: 1.0, fogD: 0.0032 } });
     const grp = (this.group = new THREE.Group());
     world.scene.add(grp);
     const seed = (Math.random() * 1e9) | 0;
@@ -23,6 +24,8 @@ export class MenuDrive {
     this.cart = buildCart('#f4f4ee', color);
     const hl = glowSprite('#fff2c4', 1.2, 0.9); hl.position.set(0, 0.7, 1.2); this.cart.add(hl);
     this.cart.add(beamMesh(2.6, 6, 6.5, 0.3));
+    // one real warm light on the road in front of the cart, so the tarmac, kerbs and nearby houses pick up its glow
+    const lamp = new THREE.PointLight('#ffd9a0', 22, 20, 1.6); lamp.position.set(0, 1.1, 3.2); this.cart.add(lamp);
     grp.add(this.cart);
     this.ch = new Character(cosmetics);
     this.ch.setDrunk(0.75, true);
