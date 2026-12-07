@@ -2,6 +2,7 @@
 // flag & cup, mini golf walls and obstacles. Everything is procedural (no external assets).
 import * as THREE from 'three';
 import { mulberry32, Noise2D, smoothstep, clamp } from '/shared/noise.js';
+import { setMetalEnvTheme } from './envmap.js';
 import { windmillGateClosed } from '/shared/field.js';
 import { CUP_R } from '/shared/physics.js';
 
@@ -592,19 +593,42 @@ vec3 bunkerSand(vec3 grass, vec2 p) {
 
 // Terrain: pick between the two mowing-stripe colours per pixel (anti-aliased), so fairway/green
 // stripes are clean straight bands. Also a little ambient darkening in hollows is baked into vertex colours.
-function mowStripes(mat, bunkers = [], sandCol = null) {
+// Ground variation painted per pixel, at three scales, so big fairways and roughs aren't flat green:
+// broad lush/dry patches, medium mottling and fine grain close up. Fades out with distance (no shimmer) and is
+// toned down on greens, which should stay smooth.
+const GROUND_GLSL = `
+uniform vec3 uDry; uniform float uGround;
+float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gh(i), gh(i + vec2(1.0, 0.0)), f.x), mix(gh(i + vec2(0.0, 1.0)), gh(i + vec2(1.0, 1.0)), f.x), f.y); }
+vec3 groundDetail(vec3 col, vec2 p, float dist, float green){
+  float big = gn(p / 23.0) * 0.65 + gn(p / 9.0 + 5.0) * 0.35 - 0.5;
+  float mid = gn(p / 3.6 + 9.0) - 0.5;
+  float fine = gn(p / 0.42 + 31.0) - 0.5;
+  float k = (1.0 - 0.8 * green) * uGround;
+  float fadeMid = 1.0 - smoothstep(90.0, 280.0, dist);
+  float fadeFine = 1.0 - smoothstep(14.0, 60.0, dist);
+  col = mix(col, col * uDry, smoothstep(0.02, 0.26, big) * k);
+  return col * (1.0 + k * (big * 0.18 + mid * 0.1 * fadeMid + fine * 0.13 * fadeFine));
+}
+`;
+const GROUND = { country: { dry: [1.06, 1.0, 0.84], amount: 1 }, island: { dry: [1.07, 1.02, 0.88], amount: 0.9 }, desert: { dry: [1.14, 0.96, 0.74], amount: 1.3 }, mountain: { dry: [1.0, 1.0, 0.92], amount: 1.1 }, night: { dry: [0.95, 1.0, 1.1], amount: 0.8 } };
+function mowStripes(mat, bunkers = [], sandCol = null, ground = {}) {
   const bk = bunkers.slice(0, 6);
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDry = { value: new THREE.Vector3(...(ground.dry || [1.06, 1.0, 0.86])) };
+    sh.uniforms.uGround = { value: ground.amount ?? 1 };
     sh.uniforms.uBkN = { value: bk.length };
     sh.uniforms.uBk = { value: Array.from({ length: 6 }, (_, i) => new THREE.Vector4(bk[i]?.[0] ?? 0, bk[i]?.[1] ?? 0, bk[i]?.[2] ?? 1, bk[i]?.[3] ?? 1)) };
     sh.uniforms.uBkR = { value: Array.from({ length: 6 }, (_, i) => { const r = (bk[i]?.[4] || 0) * Math.PI / 180; return new THREE.Vector2(Math.cos(r), Math.sin(r)); }) };
     sh.uniforms.uSand = { value: sandCol || new THREE.Color('#d8c690') };
     sh.vertexShader = 'attribute vec3 colorB;\nattribute vec2 mow;\nvarying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\n' + sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
   vColorB = colorB; vMow = mow; vWXZ = (modelMatrix * vec4(position, 1.0)).xz;`);
-    sh.fragmentShader = BUNKER_GLSL + 'varying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\nfloat stripe(float u){ float q = abs(fract(u - 0.75) - 0.5); return clamp((q - 0.25) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+    sh.fragmentShader = BUNKER_GLSL + GROUND_GLSL + 'varying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\nfloat stripe(float u){ float q = abs(fract(u - 0.75) - 0.5); return clamp((q - 0.25) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `
   float stF = stripe(vMow.x * 0.5);
   float stG = stripe((vWXZ.x * 0.7 + vWXZ.y * 0.7) / 4.4);
   diffuseColor.rgb *= mix(vColor, vColorB, mix(stF, stG, clamp(vMow.y, 0.0, 1.0)));
+  diffuseColor.rgb = groundDetail(diffuseColor.rgb, vWXZ, length(vViewPosition), clamp(vMow.y, 0.0, 1.0));
   diffuseColor.rgb = bunkerSand(diffuseColor.rgb, vWXZ);`);
   };
 }
@@ -729,6 +753,7 @@ export class World {
     this.skyMat.uniforms.uSunSize.value = s.stars ? 3000 : 900;
     this.scene.fog = new THREE.FogExp2(C(s.fog), s.fogD);
     this.hemi.color = C(s.hemiSky); this.hemi.groundColor = C(s.hemiGround); this.hemi.intensity = s.hemiI;
+    setMetalEnvTheme(s, s.sunDir);
     this.sun.color = C(s.sun); this.sun.intensity = s.sunI;
   }
 
@@ -932,7 +957,7 @@ export class World {
     const sandC = C(field.course.colors.sand);
     const sl = sandC.r * 0.3 + sandC.g * 0.59 + sandC.b * 0.11;
     sandC.lerp(new THREE.Color(sl, sl, sl), 0.1).lerp(new THREE.Color("#d2ad66"), 0.22).multiplyScalar(0.72); // pale cream washes out under the sun
-    mowStripes(mat, field.bunkers, sandC);
+    mowStripes(mat, field.bunkers, sandC, GROUND[field.style]);
     const terrain = new THREE.Mesh(geo, mat);
     terrain.receiveShadow = true;
     g.add(terrain);

@@ -64,9 +64,13 @@ export const clubArt = (id) => {
     `<path d="M36 5L18 35" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><path d="M36 5L18 35" stroke="${a}" stroke-width="2.4" stroke-linecap="round"/>` +
     (id === 'candy' ? '<path d="M31 13.6l2.6 1.6M27 20.3l2.6 1.6M23 27l2.6 1.6" stroke="#e0583f" stroke-width="2.4"/>' : '') +
     `<path d="M36 5L31.4 12.7" stroke="${INK}" stroke-width="6.6" stroke-linecap="round"/><path d="M36 5L31.4 12.7" stroke="${grip}" stroke-width="4.2" stroke-linecap="round"/>` +
-    `<ellipse cx="20" cy="41" rx="10" ry="5" transform="rotate(-10 20 41)" fill="${b}" ${st}/>` +
-    `<path d="M13.5 39.4c3.2-1.7 8.2-2.2 12.4-1.2" stroke="${a}" stroke-width="1.5" opacity=".85" fill="none" stroke-linecap="round"/>` +
-    `<path d="M12 42.3h15.5" stroke="${INK}" stroke-width="1" opacity=".35"/>`
+    // a wood: boxy head, flat sole, grooved face plate, black ferrule where the shaft goes in
+    `<path d="M18.4 33.6c-5.6.2-10.7 2.8-11.1 7.4-.2 2.4 1.7 4.2 4.4 4.2h15.2c3.8 0 6.4-2.3 6.5-5.3.2-4.2-5-6.5-15-6.3z" fill="${b}" ${st}/>` +
+    `<path d="M10.6 40c2.6-2.6 7.6-3.9 13.6-3.4" stroke="${a}" stroke-width="1.7" opacity=".9" fill="none" stroke-linecap="round"/>` +
+    `<path d="M26.6 38.2l4.8 1.2c.4 1.8 0 3.3-1.2 4.2h-3.4z" fill="${a}" opacity=".95"/>` +
+    `<path d="M27.4 40.4h3.4M27.2 42.2h3.1" stroke="${INK}" stroke-width=".7" opacity=".55"/>` +
+    `<path d="M10.6 44.6h18.6" stroke="${INK}" stroke-width="1" opacity=".3"/>` +
+    `<path d="M17.2 31.4l2.6 2.2" stroke="${INK}" stroke-width="4.6" stroke-linecap="round"/>`
   );
 };
 
