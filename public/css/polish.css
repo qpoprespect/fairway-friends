@@ -17,7 +17,7 @@
 
 /* beer board empty state: the board rows are a 3-column grid, so a plain message got squeezed into the 26px rank column */
 .beer-board li.empty { display: block; grid-column: 1 / -1; font: 500 15px Barlow; line-height: 1.35; padding: 8px 4px; }
-.beer-board li:nth-child(-n+3) .rk .ic, .results .rk .ic { width: 22px; height: 22px; vertical-align: middle; }
+.beer-board li:nth-child(-n+3) .rk .ic, .res-row .rk .ic { width: 24px; height: 24px; vertical-align: middle; }
 /* ---- bottom-left beer HUD: ticket/label look instead of glossy gradients and neon pills ---- */
 .hud-beerbtn { display: block; text-align: left; background: var(--mustard); color: var(--ink); border: 2px solid var(--ink); border-radius: 2px;
   padding: 7px 12px 6px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5); font: 700 17px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; text-transform: uppercase; }
@@ -49,3 +49,18 @@ input[type='checkbox']::after { content: ''; width: 11px; height: 6px; border-le
 input[type='checkbox']:checked { background: var(--mustard, #e9a92a); border-color: var(--mustard, #e9a92a); }
 input[type='checkbox']:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
 input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+/* in-game flash messages ("Perfect strike!", "215 yd • Deep Rough"): same square ticket look as the HUD, coloured edge by mood */
+.flash { background: rgba(21, 19, 15, 0.92); border: 0; border-left: 5px solid var(--mustard); border-radius: 2px; color: var(--paper); font: 700 21px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; padding: 7px 16px 6px 14px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45); }
+.flash.bad { border-left-color: var(--brick, #c4432f); color: #ffd9d2; }
+.flash.good { border-left-color: #6fcf7f; color: var(--paper); }
+
+/* big in-game callouts (BIRDIE, EAGLE...): sign-painter lettering, a heavy ink outline and a hard drop shadow, in the house colours
+   (they were glowing neon green/blue/pink, which is the generic "game template" look) */
+.hud-big .txt { color: var(--paper); -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 rgba(0, 0, 0, 0.45); }
+.hud-big .who { color: var(--paper); text-shadow: 0 2px 0 var(--ink), 0 0 10px rgba(0, 0, 0, 0.7); }
+.hud-big.great .txt { color: var(--mustard); -webkit-text-stroke: 9px var(--ink); text-shadow: 0 7px 0 rgba(0, 0, 0, 0.45); }
+.hud-big.good .txt { color: var(--paper); -webkit-text-stroke: 8px var(--ink); }
+.hud-big.meh .txt { color: #f0b3a4; -webkit-text-stroke: 7px var(--ink); }
+.hud-big.epic .txt { background: linear-gradient(180deg, #ffe493, #eaa92b 58%, #c47612); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 0;
+  filter: drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink)) drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)) drop-shadow(0 9px 0 rgba(0, 0, 0, 0.45)); }
+.hud-big .who.top { color: var(--paper); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
