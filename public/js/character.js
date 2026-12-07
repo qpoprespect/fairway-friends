@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { getHumanParts, BONES, BONE_PARENT, bonePositions, BODY_TYPES } from './human.js';
 import { weightOf } from './cosmetics.js';
+import { metalEnv } from './envmap.js';
 
 const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
 let QUALITY = 'high';
@@ -178,7 +179,9 @@ function bodyMaterial(map) {
 }
 
 function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0, ...opts });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0, ...opts });
+  if (m.metalness > 0.3) { m.envMap = metalEnv(); m.envMapIntensity = 0.85; } // (metal with nothing to reflect renders black)
+  return m;
 }
 
 function clubMaterials(id) {
