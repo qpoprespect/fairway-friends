@@ -497,16 +497,57 @@ void main(){
   #include <fog_fragment>
 }`;
 
+// Bunkers are drawn per pixel from the same ellipses the physics uses, so the edge is a crisp, slightly wobbly lip
+// (not a blur of vertex colours) and the sand gets grain, mottling and rake lines instead of a flat cream fill.
+const BUNKER_GLSL = `
+uniform int uBkN; uniform vec4 uBk[6]; uniform vec2 uBkR[6]; uniform vec3 uSand;
+float bkHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float bkNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(bkHash(i), bkHash(i + vec2(1, 0)), f.x), mix(bkHash(i + vec2(0, 1)), bkHash(i + vec2(1, 1)), f.x), f.y); }
+vec3 bunkerSand(vec3 grass, vec2 p) {
+  if (uBkN == 0) return grass;
+  float ev = 1e3;
+  for (int i = 0; i < 6; i++) {
+    if (i >= uBkN) break;
+    vec2 d = p - uBk[i].xy; vec2 r = uBkR[i];
+    float lx = d.x * r.x - d.y * r.y, lz = d.x * r.y + d.y * r.x;
+    ev = min(ev, lx * lx / (uBk[i].z * uBk[i].z) + lz * lz / (uBk[i].w * uBk[i].w));
+  }
+  if (ev > 2.0) return grass;
+  ev *= 1.0 + 0.16 * (bkNoise(p * 0.55) - 0.5) + 0.08 * (bkNoise(p * 1.7 + 9.0) - 0.5); // organic outline
+  float w = fwidth(ev) * 0.8 + 0.012;
+  float m = 1.0 - smoothstep(1.0 - w, 1.0 + w, ev);
+  float aa = 1.0 - smoothstep(0.35, 1.0, fwidth(p.x) * 40.0);
+  float g1 = bkHash(floor(p * 40.0)), g2 = bkNoise(p * 3.2), g3 = bkNoise(p * 0.5 + 3.0);
+  float shade = 1.0 + (g3 - 0.5) * 0.16 + (g2 - 0.5) * 0.09 + (g1 - 0.5) * 0.12 * aa;
+  float ph = (p.x * 0.82 + p.y * 0.57) * 9.0 + 1.8 * sin(p.y * 0.33 + p.x * 0.19);
+  float rake = sin(ph) * 0.045 * (1.0 - smoothstep(0.6, 1.6, fwidth(ph))) * smoothstep(0.7, 0.3, ev);
+  shade += rake;
+  vec3 sand = uSand * shade;
+  float lip = smoothstep(0.55, 1.0, ev) * 0.16;                       // shadowed under the lip, on the sand side
+  sand *= 1.0 - lip;
+  float rim = (1.0 - smoothstep(0.0, 0.22, ev - 1.0)) * smoothstep(0.0, 0.03, ev - 1.0) * 0.12;
+  vec3 g = grass * (1.0 - rim);                                        // and a thin dark edge in the grass
+  return mix(g, sand, m);
+}
+`;
+
 // Terrain: pick between the two mowing-stripe colours per pixel (anti-aliased), so fairway/green
 // stripes are clean straight bands. Also a little ambient darkening in hollows is baked into vertex colours.
-function mowStripes(mat) {
+function mowStripes(mat, bunkers = [], sandCol = null) {
+  const bk = bunkers.slice(0, 6);
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uBkN = { value: bk.length };
+    sh.uniforms.uBk = { value: Array.from({ length: 6 }, (_, i) => new THREE.Vector4(bk[i]?.[0] ?? 0, bk[i]?.[1] ?? 0, bk[i]?.[2] ?? 1, bk[i]?.[3] ?? 1)) };
+    sh.uniforms.uBkR = { value: Array.from({ length: 6 }, (_, i) => { const r = (bk[i]?.[4] || 0) * Math.PI / 180; return new THREE.Vector2(Math.cos(r), Math.sin(r)); }) };
+    sh.uniforms.uSand = { value: sandCol || new THREE.Color('#d8c690') };
     sh.vertexShader = 'attribute vec3 colorB;\nattribute vec2 mow;\nvarying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\n' + sh.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
   vColorB = colorB; vMow = mow; vWXZ = (modelMatrix * vec4(position, 1.0)).xz;`);
-    sh.fragmentShader = 'varying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\nfloat stripe(float u){ float q = abs(fract(u - 0.75) - 0.5); return clamp((q - 0.25) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `
+    sh.fragmentShader = BUNKER_GLSL + 'varying vec3 vColorB;\nvarying vec2 vMow;\nvarying vec2 vWXZ;\nfloat stripe(float u){ float q = abs(fract(u - 0.75) - 0.5); return clamp((q - 0.25) / max(fwidth(u), 1e-4) + 0.5, 0.0, 1.0); }\n' + sh.fragmentShader.replace('#include <color_fragment>', `
   float stF = stripe(vMow.x * 0.5);
   float stG = stripe((vWXZ.x * 0.7 + vWXZ.y * 0.7) / 4.4);
-  diffuseColor.rgb *= mix(vColor, vColorB, mix(stF, stG, clamp(vMow.y, 0.0, 1.0)));`);
+  diffuseColor.rgb *= mix(vColor, vColorB, mix(stF, stG, clamp(vMow.y, 0.0, 1.0)));
+  diffuseColor.rgb = bunkerSand(diffuseColor.rgb, vWXZ);`);
   };
 }
 
@@ -602,7 +643,7 @@ export class World {
   // ---------------------------------------------------------------- golf terrain
   // `par` forces which mowing stripe (0/1) fairways & greens get; the shader blends the two per pixel so
   // stripes have crisp straight edges instead of following the 2 m terrain grid. Returns true on striped surfaces.
-  _terrainColor(field, x, z, h, ny, surf, out, par) {
+  _terrainColor(field, x, z, h, ny, surf, out, par, inBunker = false) {
     const c = field.course.colors;
     let striped = false;
     if (surf === 'ob') surf = h < field.waterLevel ? 'water' : field.style === 'desert' ? 'waste' : field.style === 'island' && h < field.waterLevel + 1.3 ? 'beach' : 'deep';
@@ -628,9 +669,10 @@ export class World {
       case 'waste': col = C(c.deep).lerp(C(c.rough), clamp(n * 0.6 + 0.1, 0, 0.5)); break;
       default: col = C(c.deep).lerp(C(c.rough), 0.3 + n * 0.3);
     }
-    if (surf !== 'green' && surf !== 'water' && surf !== 'sand') {
+    if (surf !== 'green' && surf !== 'water' && surf !== 'sand' && !inBunker) {
       const steep = smoothstep(0.85, 0.62, ny);
-      if (steep > 0) col.lerp(C(c.rock), steep);
+      // on a sandy island a steep bank is packed, darker sand, not grey rock
+      if (steep > 0) col.lerp(field.style === 'island' ? C(c.beach).multiplyScalar(0.78).lerp(C('#b98f5a'), 0.25) : C(c.rock), steep);
       if (field.style === 'mountain') {
         const snow = smoothstep(105, 140, h + n * 25);
         if (snow > 0) col.lerp(C(c.snow), snow * (1 - steep * 0.4));
@@ -736,16 +778,21 @@ export class World {
     // along-the-hole distance + "is green" that the shader turns into mowing stripes
     const colB = [], mow = [], tmpB = new THREE.Color();
     const geo = this._gridMeshXZ(field, axis(b.minX, b.maxX), axis(b.minZ, b.maxZ), (x, z, h, ny, out) => {
-      const surf = field.surface(x, z);
-      const striped = this._terrainColor(field, x, z, h, ny, surf, out, 0);
-      if (striped) this._terrainColor(field, x, z, h, ny, surf, tmpB, 1); else tmpB.copy(out);
+      let surf = field.surface(x, z);
+      const inBunker = surf === 'sand';
+      if (inBunker) surf = 'rough'; // bunkers are painted per pixel by the terrain shader
+      const striped = this._terrainColor(field, x, z, h, ny, surf, out, 0, inBunker);
+      if (striped) this._terrainColor(field, x, z, h, ny, surf, tmpB, 1, inBunker); else tmpB.copy(out);
       colB.push(tmpB.r, tmpB.g, tmpB.b);
       mow.push(field.pathInfo(x, z).s / 9, surf === 'green' ? 1 : 0);
     });
     geo.setAttribute('colorB', new THREE.Float32BufferAttribute(colB, 3));
     geo.setAttribute('mow', new THREE.Float32BufferAttribute(mow, 2));
     this._darkenUnderTrees(geo, field.trees);
-    mowStripes(mat);
+    const sandC = C(field.course.colors.sand);
+    const sl = sandC.r * 0.3 + sandC.g * 0.59 + sandC.b * 0.11;
+    sandC.lerp(new THREE.Color(sl, sl, sl), 0.1).lerp(new THREE.Color("#d2ad66"), 0.22).multiplyScalar(0.72); // pale cream washes out under the sun
+    mowStripes(mat, field.bunkers, sandC);
     const terrain = new THREE.Mesh(geo, mat);
     terrain.receiveShadow = true;
     g.add(terrain);

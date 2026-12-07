@@ -138,7 +138,7 @@ export class Pickups {
     it.until = now + (m.ms || 25000);
     if (this.field) {
       const c = KINDS[it.kind];
-      g.particles.emit(new THREE.Vector3(it.x, this.field.height(it.x, it.z) + 1, it.z), 18, { speed: 2.5, up: 3, colors: [c.color, c.glow, '#ffffff'], life: 0.8 });
+      g.particles.emit(new THREE.Vector3(it.x, this.field.height(it.x, it.z) + 1, it.z), 18, { speed: 2.5, up: 3, colors: [c.color, c.glow, '#ffffff'], life: 0.8, shape: 'glow', size: 1.6 });
     }
     if (m.playerId !== g.myId) return;
     const audio = g.app.audio;
@@ -197,8 +197,8 @@ export class Pickups {
     const p = new THREE.Vector3(x, y, z);
     // fireball: a few big glowing blobs (the fireworks system) + sparks + dark smoke
     g.fireworks.emit(p, Math.round(22 * big), { speed: 5 * big, up: 3, colors: ['#ffef8a', '#ffb030', '#ff5a1f'], life: 0.55, gravity: 1, drag: 3, spread: 3 });
-    g.particles.emit(p, Math.round(40 * big), { speed: 9 * big, up: 6, colors: ['#ffef8a', '#ffb030', '#ff5a1f', '#ff2a00'], life: 0.8, gravity: 6, spread: 3 });
-    g.particles.emit(p, Math.round(30 * big), { speed: 3, up: 3, colors: ['#444444', '#666666', '#2e2e2e'], life: 1.6, gravity: -1.2, drag: 1.5, spread: 5 });
+    g.particles.emit(p, Math.round(40 * big), { speed: 9 * big, up: 6, colors: ['#ffef8a', '#ffb030', '#ff5a1f', '#ff2a00'], life: 0.8, gravity: 6, spread: 3, shape: 'glow', size: 1.1 });
+    g.particles.emit(p, Math.round(30 * big), { speed: 3, up: 3, colors: ['#444444', '#666666', '#2e2e2e'], life: 1.6, gravity: -1.2, drag: 1.5, spread: 5, shape: 'dust', size: 4, alpha: 0.9 });
     const me = g.roam.myPos();
     const d = me ? Math.hypot(me.x - x, me.z - z) : 99;
     if (d < 35) g.shake = Math.max(g.shake || 0, 0.6 * big * (1 - d / 35));
