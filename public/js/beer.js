@@ -241,12 +241,12 @@ export class Beer {
   goggled() { return !this.died && this.units >= DOUBLE_AT; } // (double vision from 30, more with every beer)
 
   /** What being drunk looks like, by beers (your weight's): one ladder from the first beer to the blackout at 50.
-   *  1-10 slight wobble · 10-20 more wobble, slight tunnel vision, yellow tint · 20-30 all stronger ·
+   *  1-10 a growing wobble (you feel every beer) · 10-20 more wobble, slight tunnel vision, yellow tint · 20-30 all stronger ·
    *  30-40 double vision too, and a little blur · 40-50 worse with every beer until the blackout. */
   stage() {
     const u = this.died ? 0 : this.units;
     return {
-      wobble: ramp(u, [[0, 0], [1, 0.08], [10, 0.3], [20, 0.6], [30, 0.85], [40, 1.15], [50, 1.8]]),
+      wobble: ramp(u, [[0, 0], [1, 0.14], [5, 0.3], [10, 0.45], [20, 0.68], [30, 0.88], [40, 1.15], [50, 1.8]]),
       tunnel: ramp(u, [[10, 0], [20, 0.3], [30, 0.45], [40, 0.65], [50, 0.95]]),
       tint: ramp(u, [[10, 0], [20, 0.45], [30, 0.55], [50, 0.75]]),
       double: u >= DOUBLE_AT ? ramp(u, [[DOUBLE_AT, 0], [BLACKOUT_AT, 1]]) : -1, // -1: none yet; 0..1 how bad
