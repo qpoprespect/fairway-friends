@@ -7,6 +7,7 @@ import { simulateShot } from './physics.js';
 export const BOT_NAMES = ['Bogey Bot', 'Caddy 3000', 'Shanky', 'Sir Slice', 'Tin Tiger', 'Chip', 'Mulligan', 'Robo Rory', 'Birdie Bot', 'Duffy'];
 const CHARS = ['ace', 'bree', 'cole', 'maya', 'kenji', 'rosa', 'gus'];
 const HATS = ['none', 'cap', 'visor', 'bucket', 'beanie', 'cowboy', 'party', 'tophat'];
+const PANTS = ['#c9b28a', '#2a2f3a', '#3d4b6b', '#7a6248', '#5b6e3a', '#9c2f3a', '#ece6d6'];
 const SHIRTS = ['#e94b4b', '#3ccf6e', '#3a7bff', '#f2a93b', '#9b59ff', '#16b3b3', '#ff6fb0', '#d9d9d9'];
 const WINDUP = 0.38;
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -27,7 +28,7 @@ export function installBots(Room) {
     const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot ' + (this.players.size + 1);
     const id = 'bot-' + Math.random().toString(36).slice(2, 9);
     const skill = 0.25 + Math.random() * 0.55; // (from hacker to decent)
-    this.players.set(id, { id, name, bot: true, skill, connected: true, joinedAt: this._nextJoin(), cosmetics: { character: pick(CHARS), hat: pick(HATS), shirt: pick(SHIRTS), bot: true } });
+    this.players.set(id, { id, name, bot: true, skill, connected: true, joinedAt: this._nextJoin(), cosmetics: { character: pick(CHARS), hat: pick(HATS), shirt: pick(SHIRTS), pants: pick(PANTS), bot: true } });
     this.sendLobby();
     this.broadcast({ t: 'chat', system: true, text: `🤖 ${name} joined the lobby` });
     return null;

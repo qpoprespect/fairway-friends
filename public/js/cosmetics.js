@@ -62,12 +62,12 @@ export const CATALOG = {
 };
 
 export const SHIRT_COLORS = ['#e94b4b', '#ff8c2b', '#ffd23f', '#3ccf6e', '#2bb3c0', '#3a7bff', '#7b5cff', '#ff5fa2', '#ffffff', '#2a2f3a', '#8c5a3c', '#a4e04b'];
-export const PANTS_COLORS = ['#f4f1e8', '#2a2f3a', '#3d4b6b', '#7a6248', '#c9b28a', '#5b6e3a', '#9c2f3a', '#4a90d9'];
+export const PANTS_COLORS = ['#34405e', '#c9b28a', '#ece6d6', '#2a2f3a', '#7a6248', '#5b6e3a', '#9c2f3a', '#4a90d9'];
 export const HAT_COLORS = ['#ffffff', '#e94b4b', '#3a7bff', '#2a2f3a', '#3ccf6e', '#ffd23f', '#ff5fa2', '#7b5cff'];
 export const PLAYER_COLORS = ['#ff5a5f', '#3aa0ff', '#ffc93c', '#4cd964', '#b36bff', '#ff8a3d', '#34e0d1', '#ff6fb5'];
 
 export const DEFAULT_COSMETICS = {
-  character: 'ace', hat: 'cap', hatColor: '#ffffff', pattern: 'solid', shirt: '#3a7bff', pants: '#f4f1e8', club: 'classic', ball: 'white', victory: 'jump', weight: 'middle',
+  character: 'ace', hat: 'cap', hatColor: '#ffffff', pattern: 'solid', shirt: '#3a7bff', pants: '#34405e', club: 'classic', ball: 'white', victory: 'jump', weight: 'middle',
 };
 
 // Weight class (Customize): how hard the beers hit you, and how much cash & XP you get for putting up with it.
@@ -111,6 +111,7 @@ export function loadProfile() {
   // characters from before the realistic golfers
   const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
   if (LEGACY[p.cosmetics.character]) p.cosmetics.character = LEGACY[p.cosmetics.character];
+  if (p.cosmetics.pants === '#f4f1e8') p.cosmetics.pants = '#34405e'; // the old default (off-white pants) is now navy
   p.stats = { matches: 0, wins: 0, holes: 0, holeInOnes: 0, eagles: 0, birdies: 0, bestToPar: null, ...p.stats };
   return p;
 }

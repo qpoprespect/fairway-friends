@@ -1,4 +1,4 @@
-// Realistic golfers: skinned procedural humans (see human.js) posed with IK arms, golf swing and victory animations.
+// Cartoon golfers (toon shading + ink outlines): skinned procedural humans (see human.js) posed with IK arms, golf swing and victory animations.
 import * as THREE from 'three';
 import { getHumanParts, BONES, BONE_PARENT, bonePositions, BODY_TYPES } from './human.js';
 import { weightOf } from './cosmetics.js';
@@ -16,12 +16,12 @@ function eyeTexture(color) {
   c.width = 128; c.height = 64;
   const g = c.getContext('2d');
   g.fillStyle = '#f4efe9'; g.fillRect(0, 0, 128, 64);
-  const grd = g.createRadialGradient(32, 32, 2, 32, 32, 11);
+  const grd = g.createRadialGradient(32, 32, 2, 32, 32, 13);
   grd.addColorStop(0, new THREE.Color(color).multiplyScalar(1.3).getStyle());
   grd.addColorStop(1, new THREE.Color(color).multiplyScalar(0.55).getStyle());
-  g.fillStyle = grd; g.beginPath(); g.ellipse(32, 32, 11, 11, 0, 0, 7); g.fill();
-  g.fillStyle = '#080808'; g.beginPath(); g.arc(32, 32, 4.6, 0, 7); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(29, 28.5, 1.8, 0, 7); g.fill();
+  g.fillStyle = grd; g.beginPath(); g.ellipse(32, 32, 13, 13, 0, 0, 7); g.fill();
+  g.fillStyle = '#080808'; g.beginPath(); g.arc(32, 32, 6.5, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.9)'; g.beginPath(); g.arc(28, 27.5, 2.6, 0, 7); g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   eyeCache.set(color, tex);
@@ -29,6 +29,40 @@ function eyeTexture(color) {
 }
 const EYE_GEO = new THREE.SphereGeometry(0.0125, 18, 12);
 const LID_GEO = new THREE.SphereGeometry(0.0134, 16, 6, 0, Math.PI * 2, 0, 1.05);
+
+// ---- the hand-drawn look: flat cartoon shading in three tones, plus an ink outline (an "inverted hull":
+// a slightly fattened copy drawn inside-out in dark ink, so only its rim shows around the figure)
+const HEAD_K = 1.2; // cartoon proportions: bigger heads...
+const HAND_K = 1.18; // ...and bigger hands
+let TOON_RAMP = null;
+function toonRamp() {
+  if (TOON_RAMP) return TOON_RAMP;
+  const d = new Uint8Array([150, 150, 150, 255, 208, 208, 208, 255, 255, 255, 255, 255]);
+  TOON_RAMP = new THREE.DataTexture(d, 3, 1, THREE.RGBAFormat);
+  TOON_RAMP.minFilter = TOON_RAMP.magFilter = THREE.NearestFilter;
+  TOON_RAMP.generateMipmaps = false;
+  TOON_RAMP.needsUpdate = true;
+  return TOON_RAMP;
+}
+function toon(color, opts = {}) { return new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(), ...opts }); }
+const INK = '#1b1510';
+const inkMats = new Map();
+function inkMat(w) {
+  if (inkMats.has(w)) return inkMats.get(w);
+  const m = new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide });
+  // push each vertex out along its normal before skinning, so it also works on the skinned body
+  m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed += normalize( normal ) * ${w.toFixed(4)};`); };
+  m.customProgramCacheKey = () => 'ink' + w;
+  inkMats.set(w, m);
+  return m;
+}
+/** Give a rigid mesh its ink outline (w = thickness in the mesh's own units). */
+function inked(mesh, w) {
+  const o = new THREE.Mesh(mesh.geometry, inkMat(w));
+  o.userData.ink = true;
+  mesh.add(o);
+  return mesh;
+}
 
 // beer bottle, lying along +y (rotated into the fist when held)
 let BEER = null;
@@ -60,7 +94,7 @@ const tmpV2 = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
 const m4 = new THREE.Matrix4();
-const GRIP_LOCAL = new THREE.Vector3(0, -0.078, 0.03); // where the shaft runs through a closed hand
+const GRIP_LOCAL = new THREE.Vector3(0, -0.078, 0.03).multiplyScalar(HAND_K); // where the shaft runs through a closed hand
 
 const patternCache = new Map();
 function patternTexture(pattern, color) {
@@ -131,7 +165,7 @@ function patternTexture(pattern, color) {
 
 // Body material: vertex colours for skin/trousers/belt/shoes, shirt pattern only where shirtW is set.
 function bodyMaterial(map) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.74 });
+  const m = new THREE.MeshToonMaterial({ vertexColors: true, map, gradientMap: toonRamp() });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float shirtW;\nvarying float vShirtW;')
@@ -161,8 +195,8 @@ function clubMaterials(id) {
 
 function buildHat(id, color) {
   const g = new THREE.Group();
-  const m = mat(color);
-  const dark = mat(new THREE.Color(color).multiplyScalar(0.6));
+  const m = toon(color);
+  const dark = toon(new THREE.Color(color).multiplyScalar(0.6));
   switch (id) {
     case 'cap': {
       const crown = new THREE.Mesh(new THREE.SphereGeometry(0.182, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), m);
@@ -341,11 +375,11 @@ export class Character {
     // materials
     const M = (this.mats = {
       body: bodyMaterial(patternTexture(c.pattern || 'solid', c.shirt || '#3a7bff')),
-      skin: mat(t.skin, { roughness: 0.55 }),
-      head: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }),
-      hair: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
-      glove: mat('#f6f5ef', { roughness: 0.65 }),
-      eye: new THREE.MeshStandardMaterial({ map: eyeTexture(t.eyes), roughness: 0.12 }),
+      skin: toon(t.skin),
+      head: toon('#ffffff', { vertexColors: true }),
+      hair: toon('#ffffff', { vertexColors: true }),
+      glove: toon('#f6f5ef'),
+      eye: new THREE.MeshBasicMaterial({ map: eyeTexture(t.eyes) }),
     });
     // per-golfer colours on top of the shared body shape: skin, trousers, belt, shoes (shirt comes from the pattern map)
     const geo = new THREE.BufferGeometry();
@@ -355,10 +389,15 @@ export class Character {
     const cw = parts.body.userData.cloth;
     const nv = cw.length / 4;
     const col = new Float32Array(nv * 3);
-    const cSkin = new THREE.Color(t.skin), cPants = new THREE.Color(c.pants || '#f4f1e8'), cBelt = new THREE.Color('#2b1e15'), cShoe = new THREE.Color('#f2f2ee'), white = new THREE.Color(1, 1, 1);
-    const tmpC = new THREE.Color();
+    const cSkin = new THREE.Color(t.skin), cPants = new THREE.Color(c.pants || '#34405e'), cBelt = new THREE.Color('#2b1e15'), white = new THREE.Color(1, 1, 1);
+    // two-tone saddle shoes: white toe and heel, brown saddle across the middle, dark sole
+    const cShoe = new THREE.Color('#f3efe4'), cSaddle = new THREE.Color('#6b3f22'), cSole = new THREE.Color('#2a221d');
+    const P = parts.body.attributes.position.array;
+    const tmpC = new THREE.Color(), shoeC = new THREE.Color();
     for (let i = 0; i < nv; i++) {
-      tmpC.copy(cSkin).lerp(cPants, cw[i * 4 + 1]).lerp(cBelt, cw[i * 4 + 2]).lerp(cShoe, cw[i * 4 + 3]).lerp(white, cw[i * 4]);
+      const y = P[i * 3 + 1], z = P[i * 3 + 2];
+      shoeC.copy(y < 0.024 ? cSole : z > -0.03 && z < 0.075 && y > 0.03 ? cSaddle : cShoe);
+      tmpC.copy(cSkin).lerp(cPants, cw[i * 4 + 1]).lerp(cBelt, cw[i * 4 + 2]).lerp(shoeC, cw[i * 4 + 3]).lerp(white, cw[i * 4]);
       col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -371,18 +410,30 @@ export class Character {
     this.root.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(BONES.map((n) => this.bones[n])));
     this.mesh = mesh;
+    // ink outline around the body: the same skinned shape, fattened and drawn inside-out
+    const ink = new THREE.SkinnedMesh(geo, inkMat(0.011));
+    ink.frustumCulled = false;
+    ink.userData.ink = true;
+    this.body.add(ink);
+    ink.bind(mesh.skeleton, mesh.bindMatrix);
+    this.inkMesh = ink;
 
     // head, hair, eyes ride on the head bone
-    const hb = this.bones.head;
-    hb.add(new THREE.Mesh(parts.head, M.head));
-    if (parts.hair) hb.add(new THREE.Mesh(parts.hair, M.hair));
+    // (inside a group scaled up for cartoon proportions; bones themselves carry no scale)
+    const hb = new THREE.Group();
+    hb.scale.setScalar(HEAD_K);
+    this.bones.head.add(hb);
+    hb.add(inked(new THREE.Mesh(parts.head, M.head), 0.0055));
+    if (parts.hair) hb.add(inked(new THREE.Mesh(parts.hair, M.hair), 0.0055));
     for (const s of [1, -1]) {
       const eye = new THREE.Mesh(EYE_GEO, M.eye);
-      eye.position.set(s * 0.031, 0.104, 0.0735);
+      eye.position.set(s * 0.033, 0.106, 0.079);
       eye.rotation.y = -s * 0.06;
+      eye.scale.setScalar(1.5);
       const lid = new THREE.Mesh(LID_GEO, M.skin);
       lid.position.copy(eye.position);
-      lid.rotation.x = 0.55;
+      lid.scale.setScalar(1.52);
+      lid.rotation.x = 0.3;
       hb.add(eye, lid);
       (this.lids ||= []).push(lid);
     }
@@ -390,13 +441,13 @@ export class Character {
     // hands (the generated hand is a left hand; the right one is mirrored) — golf glove on the left
     this.hands = {};
     for (const side of ['L', 'R']) {
-      const h = new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin);
-      if (side === 'R') h.scale.x = -1;
+      const h = inked(new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin), 0.005);
+      h.scale.set(side === 'R' ? -HAND_K : HAND_K, HAND_K, HAND_K);
       this.bones['hand.' + side].add(h);
       this.hands[side] = h;
     }
     this.beer = beerBottle();
-    this.beer.position.set(0.0, -0.078, 0.03); // in the fist
+    this.beer.position.copy(GRIP_LOCAL); // in the fist
     this.beer.rotation.z = -Math.PI / 2; // along the hand's thumb axis, cap toward the thumb
     this.beer.visible = false;
     this.bones['hand.L'].add(this.beer);
@@ -426,7 +477,8 @@ export class Character {
     this.hat.position.set(0, 0.127, -0.006);
     hb.add(this.hat);
 
-    this.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    for (const m of this.hat.children) if (m.isMesh) inked(m, 0.012);
+    this.root.traverse((o) => { if (o.isMesh) o.castShadow = !o.userData.ink; });
     this.setDrunk(this.drunk, this.hasBeer);
     this.updatePose(0);
   }
@@ -436,6 +488,7 @@ export class Character {
     if (this.club) { this.club.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); this.club.parent?.remove(this.club); }
     if (this.hat) this.hat.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     if (this.mesh) { this.mesh.parent?.remove(this.mesh); this.mesh.skeleton?.dispose(); }
+    if (this.inkMesh) { this.inkMesh.parent?.remove(this.inkMesh); this.inkMesh = null; }
     if (this.bodyGeo) { this.bodyGeo.deleteAttribute('color'); this.bodyGeo = null; }
     if (this.mats) for (const m of Object.values(this.mats)) m.dispose();
     this.mesh = null;
@@ -475,7 +528,7 @@ export class Character {
   /** Black out and lie on the ground until set to another state. */
   blackout() { this.setState('dead'); }
   /** World position of the mouth (for drink spray / puke). */
-  mouthWorld(out = new THREE.Vector3()) { this.root.updateMatrixWorld(true); return this.bones.head.localToWorld(out.set(0, 0.035, 0.1)); }
+  mouthWorld(out = new THREE.Vector3()) { this.root.updateMatrixWorld(true); return this.bones.head.localToWorld(out.set(0, 0.035, 0.1).multiplyScalar(HEAD_K)); }
 
   /** The shotgun's upper body. 0-0.5 bottle up horizontal at chest, right hand punches it; 0.6-2.2 tip it
    *  right back and chug; 2.2-2.6 slam it down and crush it; 2.6-3.4 flex. Returns how far into the chug. */
@@ -774,7 +827,7 @@ export class Character {
     if (this.lids) {
       const blinkT = (t + this.sipPhase) % (4 - L * 1.5);
       const blink = blinkT < 0.12 ? Math.sin((blinkT / 0.12) * Math.PI) : 0;
-      for (const lid of this.lids) lid.rotation.x = 0.55 + 0.6 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L) + (this.state === 'dead' ? 1.2 : this.state === 'puke' ? 0.5 : 0);
+      for (const lid of this.lids) lid.rotation.x = 0.3 + 0.75 * L + Math.sin(t * 0.5) * 0.08 * L + blink * (1.1 - 0.6 * L) + (this.state === 'dead' ? 1.2 : this.state === 'puke' ? 0.5 : 0);
     }
     if (this.beer) this.beer.visible = this.hasBeer && (this.state === 'idle' || this.state === 'drink' || this.state === 'walk' || this.state === 'sad' || this.state === 'sit') || this.chugging;
     this._applyRig(clubDir || new THREE.Vector3(0, -1, 0), gripBoth);

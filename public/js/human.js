@@ -1,4 +1,4 @@
-// Procedural realistic human generator.
+// Procedural golfer generator (drawn cartoon-style by character.js: toon shading and ink outlines).
 // Bodies are modelled as smooth unions of anatomical shapes (signed distance functions), meshed with
 // surface nets, skinned to a simple skeleton by how close each vertex is to each bone's shapes, and
 // split into material groups (skin, shirt, trousers, belt, shoes). Heads, hair and hands are built the
@@ -326,8 +326,8 @@ function bodyPrims(t, J) {
   // shoes
   both((s, n) => {
     const an = J['an' + n];
-    const shoe = sdRoundCone([an[0], 0.055, an[2] - 0.045], [an[0] + s * 0.008, 0.042, an[2] + 0.165], 0.05, 0.042);
-    P.push(prim((x, y, z) => Math.max(shoe(x, y, z), -y), 'foot.' + n, 0, boxAround([[an[0], 0.05, an[2] - 0.1], [an[0], 0.05, an[2] + 0.22]], 0.07), { layer: 'shoes' }));
+    const shoe = sdRoundCone([an[0], 0.064, an[2] - 0.055], [an[0] + s * 0.012, 0.05, an[2] + 0.185], 0.062, 0.054); // chunky cartoon shoes
+    P.push(prim((x, y, z) => Math.max(shoe(x, y, z), -y), 'foot.' + n, 0, boxAround([[an[0], 0.06, an[2] - 0.12], [an[0], 0.06, an[2] + 0.24]], 0.08), { layer: 'shoes' }));
     P.push(prim(sdRoundCone([an[0], 0.1, an[2]], [an[0], 0.06, an[2] - 0.01], 0.04, 0.045), 'foot.' + n, 0.02, boxAround([[an[0], 0.08, an[2]]], 0.07), { layer: 'shoes' }));
   });
   return { prims: P, cloth, inflate };
@@ -349,8 +349,8 @@ function headPrims(t) {
     add(E([s * 0.014, 0.068, 0.097], [0.011, 0.009, 0.01], 'head', 0.008)); // nostril wings
   }
   add(C([-0.04, 0.124, 0.077], [0.04, 0.124, 0.077], 0.011, 0.011, 'head', 0.022)); // brow ridge
-  for (const s of [1, -1]) add(tag(C([s * 0.016, 0.132, 0.093], [s * 0.05, 0.13, 0.084], f ? 0.0035 : 0.0048, f ? 0.0025 : 0.0038, 'head', 0.003), 'hair')); // eyebrows
-  add(C([0, 0.118, 0.092], [0, 0.072, 0.11], 0.008, f ? 0.013 : 0.015, 'head', 0.012)); // nose
+  for (const s of [1, -1]) add(tag(C([s * 0.016, 0.132, 0.093], [s * 0.05, 0.13, 0.084], f ? 0.0058 : 0.0078, f ? 0.004 : 0.0062, 'head', 0.003), 'hair')); // eyebrows (bold, cartoon)
+  add(C([0, 0.118, 0.092], [0, 0.07, 0.116], 0.009, f ? 0.016 : 0.019, 'head', 0.012)); // nose (a bit of a schnoz)
   add(tag(E([0, 0.049, 0.091], [0.023, 0.008, 0.011], 'head', 0.008), 'lips')); // upper lip
   add(tag(E([0, 0.036, 0.089], [0.02, 0.009, 0.011], 'head', 0.008), 'lips')); // lower lip
   add(E([0, 0.008, 0.072], [0.02, 0.017, 0.017], 'head', 0.022)); // chin
