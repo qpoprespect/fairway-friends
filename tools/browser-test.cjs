@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
   require('fs').mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
+  await page.addInitScript(() => { if (!localStorage.getItem('fairwayFriends.profile.v1')) localStorage.setItem('fairwayFriends.profile.v1', JSON.stringify({ name: 'Tester' })); });
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.type() + ': ' + m.text()); });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));

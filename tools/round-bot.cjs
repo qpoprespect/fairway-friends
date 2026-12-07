@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
   const [mode, courseId, holes, quality] = (process.argv[2] || 'friends,country,short,low').split(',');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1100, height: 700 } });
-  await page.addInitScript((q) => localStorage.setItem('fairwayFriends.settings.v1', JSON.stringify({ quality: q, master: 0 })), quality);
+  await page.addInitScript((q) => { (localStorage.getItem('fairwayFriends.profile.v1') || localStorage.setItem('fairwayFriends.profile.v1', JSON.stringify({ name: 'Tester' + Math.floor(Math.random() * 1000) }))), localStorage.setItem('fairwayFriends.settings.v1', JSON.stringify({ quality: q, master: 0 })); }, quality);
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message + '\n' + e.stack.split('\n').slice(0, 4).join('\n')));
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning' && /three|THREE/.test(m.text())) errors.push(m.type() + ': ' + m.text()); });
