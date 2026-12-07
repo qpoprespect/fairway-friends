@@ -920,6 +920,12 @@ export class World {
       m.position.set(x, field.height(x, z) - 0.02, z);
       g.add(m);
     }
+    // the wooden tee the first ball sits on (the ball hovers 5cm above the grass for the tee shot: now there's something under it)
+    const teeProfile = [[0, -0.014], [0.0035, 0], [0.0055, 0.02], [0.0072, 0.04], [0.011, 0.0455], [0.0215, 0.0525], [0.019, 0.0527], [0.011, 0.0508], [0, 0.0488]].map(([r, y]) => new THREE.Vector2(r, y));
+    const peg = new THREE.Mesh(new THREE.LatheGeometry(teeProfile, 14), new THREE.MeshStandardMaterial({ color: night ? '#e9e2c8' : '#e3cf9c', roughness: 0.55 }));
+    peg.position.set(field.tee.x, field.tee.y, field.tee.z);
+    peg.castShadow = true;
+    g.add(peg);
     if (field.style === 'island') this._buildBoats(field);
   }
 
