@@ -184,6 +184,9 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--mustard); }
 /* ---------- toasts / modal ---------- */
 .toast { border-radius: 2px !important; background: var(--paper) !important; color: var(--ink) !important; border: 2px solid var(--ink) !important; box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5) !important; font-family: var(--cond); font-weight: 700; font-size: 17px; letter-spacing: 0.3px; }
 .toast.error { background: var(--brick) !important; color: var(--paper) !important; }
+/* messages pop up near the bottom, so they never cover a screen title */
+#toasts { top: auto; bottom: 120px; flex-direction: column-reverse; }
+.toast.out { transform: translateY(10px); }
 .modal-box { background: var(--felt) !important; border: 2px solid var(--ink) !important; border-radius: 4px !important; box-shadow: var(--shadow) !important; outline: 1px solid rgba(241, 230, 204, 0.25); outline-offset: -8px; }
 .modal-title { font-size: 28px; }
 

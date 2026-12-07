@@ -179,6 +179,8 @@ export class Game {
       if (this.paused) { if (e.code === 'Escape') { const ui = this.app.ui; if (ui.settingsInGame && ui.current === 'scr-settings') ui.back(); else ui.closePause(); } return; }
       if (e.code === 'Escape') {
         if (this._swinging()) { this._cancelSwing(); return; }
+        // Esc closes an open bet / dare popup first, instead of opening the menu on top of it
+        for (const pop of [this.bets, this.dares]) if (pop?.panel && !pop.panel.classList.contains('hidden')) { pop.toggle(false); return; }
         this.app.ui.openPause(); return;
       }
       if (e.code === 'Enter') { this._openChat(); e.preventDefault(); return; }
