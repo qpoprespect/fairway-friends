@@ -214,9 +214,9 @@ export class Room {
         if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip', 'slap'].includes(msg.act)) return;
         const m = this.match;
         if (msg.act === 'slap') {
-          // the cart girl slaps ONE person a round, and they're cut off for the rest of it
-          if (!m || m.slapped || !m.beer) return;
-          m.slapped = id;
+          // the cart girl slaps ONE person a round, and they're cut off for the rest of that hole
+          if (!m || m.slapUsed || !m.beer) return;
+          m.slapped = id; m.slapUsed = id;
           this.broadcast({ t: 'act', playerId: id, act: 'slap', v: 0 });
           return;
         }
@@ -377,6 +377,7 @@ export class Room {
   _startHole(n) {
     const m = this.match;
     m.party = null;
+    m.slapped = null; // a slap only cuts you off for the hole it happened on
     m.holeNum = n;
     const { courseId, hole } = m.schedule[n];
     const def = COURSE_MAP[courseId].holes[hole];
@@ -910,7 +911,8 @@ export class Room {
       balls: m.balls,
       scores: m.scores,
       beers: m.beers || {},
-      slapped: m.slapped || null,
+      slapped: m.slapped || null, // cut off from the cart girl this hole
+      slapUsed: m.slapUsed || null, // who got slapped this round (she only slaps once a round)
       dead: m.dead || {},
       turn: m.turn,
       turnEndsAt: m.turnEndsAt,

@@ -286,7 +286,7 @@ class App {
       seasonAdd(p, 'matches');
       if (won) seasonAdd(p, 'wins');
       seasonAdd(p, 'beers', me.beers || 0);
-      if (snap.slapped === me.id) seasonAdd(p, 'slaps');
+      if ((snap.slapUsed || snap.slapped) === me.id) seasonAdd(p, 'slaps');
       saveProfile(p);
       this.onProfileChanged();
     }

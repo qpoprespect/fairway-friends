@@ -475,8 +475,8 @@ export class Beer {
       const [line, chance] = picks[+b.dataset.i];
       this._closeRizz();
       g.net.send({ t: 'chat', text: `😏 ${line}` });
-      // 10% she's had it: gets out and slaps you (only one person a round gets slapped)
-      if (!g.snap?.slapped && Math.random() < 0.1) { this._later(() => g.net.send({ t: 'act', act: 'slap' }), 900); return; }
+      // 10% she's had it: gets out and slaps you (only one person a round gets slapped; they're cut off for that hole)
+      if (!g.snap?.slapUsed && !g.snap?.slapped && Math.random() < 0.1) { this._later(() => g.net.send({ t: 'act', act: 'slap' }), 900); return; }
       const ok = Math.random() < Math.min(0.95, chance + this.pity);
       this._later(() => {
         if (ok) {

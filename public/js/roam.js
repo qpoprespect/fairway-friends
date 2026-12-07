@@ -430,13 +430,13 @@ export class Roam {
   onBridge(x, z) { return (this.bridgeSpans || []).some((sp) => this._onSpan(sp, x, z)); }
 
   nearGirl(x, z) { return this.girl && !this.girl.slap && !this.cutOff() && Math.hypot(this.girl.x - x, this.girl.z - z) < 5.5; }
-  /** She slapped me this round: she won't serve me again till the next round. */
+  /** She slapped me this hole: she won't serve me again till the next hole. */
   cutOff() { return this.snap?.slapped === this.myId; }
 
   /** The cart girl had enough: she hops out, walks up, slaps them, and drives off. Played on every screen. */
   _startSlap(pid) {
     const g = this.game, gl = this.girl;
-    if (this.snap) this.snap.slapped = pid;
+    if (this.snap) { this.snap.slapped = pid; this.snap.slapUsed = pid; }
     if (pid === this.myId) { g.beer?._closeRizz(); g.flash('😳 Uh oh… she\'s getting out of the cart', 'bad'); }
     g.hl(95, `🖐️ The cart girl SLAPPED ${g.playerName(pid)}`, { frames: 14, every: 220, delay: 200 });
     if (!gl) return;
@@ -473,7 +473,7 @@ export class Roam {
         g.app.audio.splash?.();
         g.shake = Math.max(g.shake || 0, sl.pid === this.myId ? 0.45 : 0.15);
         g.showEmote?.(sl.pid, '🖐️');
-        if (sl.pid === this.myId) g.bigText('SLAPPED 🖐️😵', 'bad', 'The cart girl is done with you — no more beers from her this round');
+        if (sl.pid === this.myId) g.bigText('SLAPPED 🖐️😵', 'bad', 'The cart girl is done with you — no more beers from her this hole');
         else g.flash(`🖐️ The cart girl SLAPPED ${g.playerName(sl.pid)}! (she's still serving everyone else)`, '');
       }
     } else if (t < END) { const k = (t - OUT - SLAP - 0.9) / BACK; p = { x: stand.x + (seat.x - stand.x) * k, z: stand.z + (seat.z - stand.z) * k }; yaw = Math.atan2(seat.x - stand.x, seat.z - stand.z); ch.setState('walk'); }
@@ -992,7 +992,7 @@ export class Roam {
       prompt = atBall ? '<kbd>F</kbd> get out to hit your ball' : '<kbd>F</kbd> hop out';
     }
     else if (this.nearGirl(me.x, me.z)) prompt = '<kbd>F</kbd> rizz the cart girl 😏';
-    else if (this.girl && !this.girl.slap && this.cutOff() && Math.hypot(this.girl.x - me.x, this.girl.z - me.z) < 5.5) prompt = "🖐️ She's not talking to you this round";
+    else if (this.girl && !this.girl.slap && this.cutOff() && Math.hypot(this.girl.x - me.x, this.girl.z - me.z) < 5.5) prompt = "🖐️ She's not talking to you this hole";
     else {
       const near = this._pickCart(me);
       if (near) prompt = '<kbd>F</kbd> get in your cart';
