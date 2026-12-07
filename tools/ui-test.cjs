@@ -65,7 +65,15 @@ const { chromium } = require('playwright');
   if (!(await page.evaluate(() => document.getElementById('scr-results').classList.contains('active')))) { // a 1-hole round may already be over
     await page.keyboard.press('Escape'); await page.waitForTimeout(500);
     if (await page.evaluate(() => document.getElementById('scr-results').classList.contains('active'))) console.log('round ended while paused; pause menu open:', await page.evaluate(() => document.getElementById('scr-pause').classList.contains('active')));
-    else { await page.click('#pause-score'); await page.waitForTimeout(400); await page.screenshot({ path: out + '/pause.png' }); }
+    else {
+      try { await page.click('#pause-score', { timeout: 8000 }); }
+      catch (e) {
+        // the round can still end right after the check above (results then cover the pause menu)
+        if (!(await page.evaluate(() => document.getElementById('scr-results').classList.contains('active')))) throw e;
+        console.log('round ended while paused; pause menu open:', await page.evaluate(() => document.getElementById('scr-pause').classList.contains('active')));
+      }
+      await page.waitForTimeout(400); await page.screenshot({ path: out + '/pause.png' });
+    }
   }
   console.log('ERRORS:\n' + errors.join('\n'));
   await browser.close();

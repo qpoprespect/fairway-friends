@@ -1129,12 +1129,12 @@ export class World {
         const yy = y * 0.62 * d;
         pa.setXYZ(i, x * d, yy > 0.38 ? 0.38 + (yy - 0.38) * 0.4 : yy, z * d);
         const k = 0.55 + 0.45 * Math.max(0, Math.min(1, (y + 0.7) / 1.4)) - (d < 1 ? (1 - d) * 1.2 : 0);
-        rc[i * 3] = rc[i * 3 + 1] = rc[i * 3 + 2] = Math.max(0.35, k);
+        rc[i * 3] = rc[i * 3 + 1] = rc[i * 3 + 2] = Math.max(0.6, k); // (never pitch black, even in the crevices)
       }
       geo.setAttribute('color', new THREE.BufferAttribute(rc, 3));
       geo.computeVertexNormals();
       // (grey in full sun blows out to near-white under ACES, so the base is kept dark and each rock gets its own tint)
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: C(field.course.colors.rock).multiplyScalar(0.5), vertexColors: true, roughness: 0.95, flatShading: false }), N);
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: C(field.course.colors.rock).multiplyScalar(0.88), vertexColors: true, roughness: 0.95, flatShading: true }), N);
       const mossy = field.style !== 'desert' && field.style !== 'mountain';
       const m4 = new THREE.Matrix4(), col = new THREE.Color();
       let n = 0;
@@ -1150,7 +1150,7 @@ export class World {
         if (mossy && k < 0.3) col.setRGB(0.78, 0.95, 0.7);
         else if (k < 0.65) col.setRGB(1, 0.93, 0.84);
         else col.setRGB(0.88, 0.93, 1);
-        mesh.setColorAt(n, col.multiplyScalar(0.7 + rnd() * 0.35));
+        mesh.setColorAt(n, col.multiplyScalar(0.85 + rnd() * 0.25));
         n++;
       }
       mesh.count = n;
