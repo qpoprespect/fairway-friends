@@ -33,7 +33,7 @@ export function portrait(id, shirt = '#3a7bff') {
 const HAT = {
   none: () => icon('ban', 'big'),
   cap: (c) => svg(`<path d="M10 31c0-10 6-16 15-16s13 6 13 16z" fill="${c}" ${st}/><path d="M30 31c3-1 9-1 14 1 0 3-5 3-9 2z" fill="${c}" ${st}/><circle cx="24" cy="15" r="1.6" fill="${INK}"/>`),
-  visor: (c) => svg(`<path d="M9 30c1-8 8-12 15-12s14 4 15 12z" fill="none" ${st}/><path d="M9 30h30c0 4-8 6-15 6S9 34 9 30z" fill="${c}" ${st}/><path d="M9 30c1-3 6-4 15-4s14 1 15 4" fill="none" ${st}/>`),
+  visor: (c) => svg(`<path d="M8 20v10c0 3 5 5 12 5s12-2 12-5V20z" fill="${c}" ${st}/><ellipse cx="20" cy="20" rx="12" ry="4.5" fill="#1d2a22" ${st}/><path d="M8 29c4 2 8 2.6 12 2.6" fill="none" stroke="${INK}" stroke-width="1" opacity=".3"/><path d="M30 28c5-2.5 11-1.6 15 1.5-1 4-8 5.5-15 4z" fill="${c}" ${st}/>`),
   bucket: (c) => svg(`<path d="M13 32c0-9 3-15 11-15s11 6 11 15z" fill="${c}" ${st}/><path d="M6 33c2-3 10-3 18-3s16 0 18 3c-2 5-10 6-18 6S8 38 6 33z" fill="${c}" ${st}/>`),
   beanie: (c) => svg(`<path d="M11 34c0-10 5-16 13-16s13 6 13 16z" fill="${c}" ${st}/><path d="M24 18v-6M16 11h16" ${st} fill="none"/><path d="M24 11c-2-4 2-7 4-4" fill="none" ${st}/>`),
   cowboy: (c) => svg(`<path d="M16 28c-1-9 1-13 5-12 1 1 2 3 3 3s2-2 3-3c4-1 6 3 5 12z" fill="${c}" ${st}/><path d="M4 26c3 3 8 6 20 6s17-3 20-6c-1 7-9 11-20 11S5 33 4 26z" fill="${c}" ${st}/>`),
@@ -57,8 +57,17 @@ export const patternSwatch = (id, color = '#3a7bff') => svg(`<rect x="3" y="3" w
 
 const CLUB = { classic: ['#c9d0d6', '#8a939c'], black: ['#2b2e33', '#101114'], wood: ['#b07a46', '#6e4624'], candy: ['#ffffff', '#e0583f'], neon: ['#56ff9b', '#18b865'], lava: ['#ff7a2e', '#8f1d0a'], gold: ['#f6d263', '#b9861b'] };
 export const clubArt = (id) => {
+  // grip at the top right, shaft running down to the head sitting on the ground at the bottom left (a driver/wood)
   const [a, b] = CLUB[id] || CLUB.classic;
-  return svg(`<path d="M10 42L33 8" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><path d="M10 42L33 8" stroke="${a}" stroke-width="2.6" stroke-linecap="round"/>${id === 'candy' ? '<path d="M14 36l2-3M19 29l2-3M24 22l2-3M29 15l2-3" stroke="#e0583f" stroke-width="2.6"/>' : ''}<path d="M30 12c4-4 12-2 13 3 0 4-5 7-11 5z" fill="${b}" ${st}/>`);
+  const grip = id === 'candy' ? '#e0583f' : id === 'gold' ? '#6b4716' : '#26282d';
+  return svg(
+    `<path d="M36 5L18 35" stroke="${INK}" stroke-width="5" stroke-linecap="round"/><path d="M36 5L18 35" stroke="${a}" stroke-width="2.4" stroke-linecap="round"/>` +
+    (id === 'candy' ? '<path d="M31 13.6l2.6 1.6M27 20.3l2.6 1.6M23 27l2.6 1.6" stroke="#e0583f" stroke-width="2.4"/>' : '') +
+    `<path d="M36 5L31.4 12.7" stroke="${INK}" stroke-width="6.6" stroke-linecap="round"/><path d="M36 5L31.4 12.7" stroke="${grip}" stroke-width="4.2" stroke-linecap="round"/>` +
+    `<ellipse cx="20" cy="41" rx="10" ry="5" transform="rotate(-10 20 41)" fill="${b}" ${st}/>` +
+    `<path d="M13.5 39.4c3.2-1.7 8.2-2.2 12.4-1.2" stroke="${a}" stroke-width="1.5" opacity=".85" fill="none" stroke-linecap="round"/>` +
+    `<path d="M12 42.3h15.5" stroke="${INK}" stroke-width="1" opacity=".35"/>`
+  );
 };
 
 const VICTORY = { jump: 'party', dance: 'star', spin: 'ice', flex: 'bolt', twirl: 'wheel', backflip: 'flame' };
