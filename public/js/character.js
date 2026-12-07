@@ -152,11 +152,7 @@ function patternTexture(pattern, color) {
       g.fillStyle = '#ffffff'; g.fillRect(52, 0, 24, 128);
       g.fillStyle = color; g.beginPath(); g.moveTo(54, 10); g.lineTo(64, 18); g.lineTo(74, 10); g.lineTo(74, 26); g.lineTo(64, 18); g.lineTo(54, 26); g.fill();
       break;
-    default:
-      // plain shirt: just the cloth, with a faint woven grain (a single shape here would tile around the torso as stray patches)
-      g.globalAlpha = 0.05;
-      for (let y = 0; y < 128; y += 2) { g.fillStyle = y % 4 ? '#000' : '#fff'; g.fillRect(0, y, 128, 1); }
-      g.globalAlpha = 1;
+    default: // plain shirt: just the cloth colour
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -175,7 +171,8 @@ function bodyMaterial(map) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShirtW = shirtW;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vShirtW;')
-      .replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor.rgb *= mix( vec3( 1.0 ), sampledDiffuseColor.rgb, vShirtW );\n#endif');
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec3 shirtTex = texture2D( map, vMapUv ).rgb;\n  float shirtSharp = smoothstep( 0.35, 0.65, vShirtW );\n#endif')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n#ifdef USE_MAP\n  diffuseColor.rgb = mix( diffuseColor.rgb, shirtTex, shirtSharp );\n#endif');
   };
   return m;
 }
@@ -400,7 +397,7 @@ export class Character {
     for (let i = 0; i < nv; i++) {
       const y = P[i * 3 + 1], z = P[i * 3 + 2];
       shoeC.copy(y < 0.024 ? cSole : z > -0.03 && z < 0.075 && y > 0.03 ? cSaddle : cShoe);
-      tmpC.copy(cSkin).lerp(cPants, cw[i * 4 + 1]).lerp(cBelt, cw[i * 4 + 2]).lerp(shoeC, cw[i * 4 + 3]).lerp(white, cw[i * 4]);
+      tmpC.copy(cSkin).lerp(cPants, cw[i * 4 + 1]).lerp(cBelt, cw[i * 4 + 2]).lerp(shoeC, cw[i * 4 + 3]); // (the shirt itself is mixed in per pixel by the shader, with a crisp edge, instead of being blended toward white per vertex: that made pale fuzzy halos at hems and the neckline)
       col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
