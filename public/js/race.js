@@ -770,7 +770,7 @@ export class Race {
       const watch = this.camOn && this.camOn !== me ? ` • 👀 ${escapeHtml(g.playerName(this.camOn.pid))}` : '';
       const left = this.maxS - t;
       const clock = me && !me.crash && !me.home && !me.dnf && left < 15 && left > 0 ? ` <span class="warn">⏰ ${Math.ceil(left)} s left</span>` : '';
-      const status = (!me ? 'Spectating' : me.busted ? '🚔 Busted' : me.crash ? '💀 Wrecked' : me.home ? '🏠 Home safe' : me.dnf ? "🚧 Time's up" : `P${place}/${list.length} • ${Math.round(Math.abs(me.sp) * 3.6)} km/h`) + watch + clock;
+      const status = (!me ? 'Spectating' : me.busted ? '🚔 Busted' : me.crash ? '💀 Wrecked' : me.home ? '🏠 Home safe' : me.dnf ? "🚧 Time's up" : `P${place}/${list.length} • ${Math.round(Math.abs(me.sp) * 2.237)} mph`) + watch + clock;
       const dots = list.map((c) => `<i style="left:${Math.max(0, Math.min(100, (c.rz / LEN) * 100))}%;background:${g.playerColor(c.pid)}" class="${c.crash ? 'dead' : ''}"></i>`).join('');
       const cop = this.cop;
       const copRow = cop && cop.state === 'chase' && me && !me.home

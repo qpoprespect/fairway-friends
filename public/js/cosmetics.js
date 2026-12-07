@@ -96,13 +96,16 @@ export function xpForLevel(level) {
   return 220 + level * 110;
 }
 
+export const randomName = () => ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)];
+
 export function loadProfile() {
   let p = null;
   try { p = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch {}
   if (!p) {
     p = {
-      name: ADJ[Math.floor(Math.random() * ADJ.length)] + NOUN[Math.floor(Math.random() * NOUN.length)],
+      name: randomName(),
       level: 1, xp: 0,
+      named: false, // a brand-new player picks their own name before they start
       cosmetics: { ...DEFAULT_COSMETICS, shirt: SHIRT_COLORS[Math.floor(Math.random() * 8)] },
       stats: { matches: 0, wins: 0, holes: 0, holeInOnes: 0, eagles: 0, birdies: 0, bestToPar: null },
     };

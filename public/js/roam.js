@@ -983,7 +983,7 @@ export class Roam {
     else if (sb && sb.done) main = 'Holed out 🍺';
     else if (sb && !sb.pos) main = 'Waiting to tee off';
     else if ((s.ready || []).includes(this.myId)) main = "✅ You're up next";
-    else if (sb && sb.pos) main = `⛳ Your ball <b>${Math.round(Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z))} m</b>`;
+    else if (sb && sb.pos) main = `⛳ Your ball <b>${Math.round(Math.hypot(sb.pos[0] - me.x, sb.pos[2] - me.z) * 1.09361)} yd</b>`;
     else main = '';
     let prompt = '';
     if (cart) {

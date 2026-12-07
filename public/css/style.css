@@ -91,6 +91,21 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .server-status.online::before { background: var(--acc); box-shadow: 0 0 10px var(--acc); }
 .server-status.connecting::before { background: var(--gold); }
 .server-status.offline::before { background: var(--red); }
+.beer-board { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); width: 270px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px 12px; box-shadow: var(--shadow); }
+.beer-board h3 { margin: 0 0 8px; font: 700 22px "Barlow Condensed"; color: var(--gold); letter-spacing: 0.5px; }
+.beer-board h3 small { display: block; font: 700 11px Barlow; letter-spacing: 3px; text-transform: uppercase; color: var(--mut); }
+.beer-board ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.beer-board li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 9px; font: 600 16px "Barlow Condensed"; }
+.beer-board li:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
+.beer-board li.me { background: rgba(110, 226, 107, 0.16); outline: 1px solid rgba(110, 226, 107, 0.45); }
+.beer-board li .rk { color: var(--mut); text-align: center; }
+.beer-board li:nth-child(-n+3) .rk { font-size: 17px; }
+.beer-board li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beer-board li b { color: var(--gold); font: 700 18px "Barlow Condensed"; }
+.beer-board .empty { color: var(--mut); font-size: 14px; padding: 6px 2px; }
+.bb-me { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--mut); font-size: 13px; }
+.bb-me b { color: var(--txt); }
+@media (max-width: 980px), (max-height: 560px) { .beer-board { display: none; } }
 .title-foot { position: absolute; bottom: 18px; left: 7vw; color: #dbe6ff; font-size: 14px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.6); }
 
 /* ---------- mode cards ---------- */
@@ -619,3 +634,17 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 .pslot.addbot:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
 .pkick { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, 0.35); color: #fff; font-size: 12px; cursor: pointer; padding: 0; }
 .pkick:hover { background: #e94b4b; }
+
+/* first launch: pick your name */
+.name-gate { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(5, 10, 20, 0.72); backdrop-filter: blur(4px); }
+.name-gate.hidden { display: none; }
+.name-box { width: min(440px, 100%); background: var(--bg2); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 26px 26px 22px; display: flex; flex-direction: column; gap: 12px; animation: popIn 0.45s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+.name-box h2 { margin: 0; font: 700 38px/1 "Barlow Condensed"; }
+.name-box p { margin: 0; font-size: 18px; color: var(--mut); }
+.gate-top { font: 800 12px Barlow; letter-spacing: 4px; text-transform: uppercase; color: var(--gold); }
+.gate-row { display: flex; gap: 10px; }
+.gate-row input { flex: 1; min-width: 0; font: 600 24px "Barlow Condensed"; padding: 10px 14px; }
+.gate-row .btn { font-size: 22px; padding: 0 14px; }
+.name-box small { color: var(--mut); font-size: 13px; }
+.name-box .btn.big { text-align: center; margin-top: 4px; }
+.name-box .btn[disabled] { opacity: 0.45; cursor: default; }

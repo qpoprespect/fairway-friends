@@ -32,6 +32,9 @@ export const DARE_MS = 15000;
 // 🦯 the gimme stick: after this many beers, a ball that stops within 10 ft of the cup is picked up (one more stroke, holed)
 export const GIMME_BEERS = 25;
 export const GIMME_M = 3.05; // 10 ft
+export const GIMME_BIG_BEERS = 40;
+export const GIMME_BIG_M = 6.1; // 20 ft, the long stick
+export const gimmeReach = (beers) => (beers >= GIMME_BIG_BEERS ? GIMME_BIG_M : beers >= GIMME_BEERS ? GIMME_M : 0);
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
@@ -557,7 +560,7 @@ export class Room {
       let gimme = 0;
       if (!b.done && !penalty && m.beer && (m.beers?.[id] || 0) >= GIMME_BEERS && b.strokes + 1 <= m.maxStrokes) {
         const d = this._distToPin(id);
-        if (d <= GIMME_M) { gimme = d; b.strokes += 1; b.holed = true; b.done = true; b.surface = 'cup'; } // tapped in with the stick
+        if (d <= gimmeReach(m.beers[id])) { gimme = d; b.strokes += 1; b.holed = true; b.done = true; b.surface = 'cup'; } // tapped in with the stick
       }
       this._checkMax(id);
       m.ready = m.ready.filter((pid) => pid !== id);

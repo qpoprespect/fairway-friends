@@ -26,6 +26,9 @@ const ZONE_W = { driver: 0.045, iron: 0.055, wedge: 0.065, putter: 0.08 };
 const ZONE_C = 0.07;
 const LIE_ACC = { rough: 0.8, deep: 0.6, waste: 0.75, beach: 0.75, sand: 0.7 };
 const $ = (id) => document.getElementById(id);
+// distances live in meters under the hood but are shown in yards
+const YD = 1.09361;
+const yd = (m) => { const v = m * YD; return v < 10 ? v.toFixed(1) : String(Math.round(v)); };
 
 // How far a putt of a given power rolls on flat ground of a surface (real physics, cached).
 const puttCache = new Map();
@@ -394,7 +397,7 @@ export class Game {
     const len = Math.round(field.kind === 'mini' ? field.length : Math.hypot(field.pin.x - field.tee.x, field.pin.z - field.tee.z) * 0.4 + field.length * 0.6);
     $('hole-card-num').textContent = `Hole ${this.snap.holeNum + 1}`;
     $('hole-card-name').textContent = def.name;
-    $('hole-card-info').textContent = `Par ${def.par} • ${len} m • ${this.course.name}`;
+    $('hole-card-info').textContent = `Par ${def.par} • ${Math.round(len * YD)} yd • ${this.course.name}`;
     const card = $('hole-card');
     const driving = this.snap.mode === 'race';
     card.classList.remove('show');
@@ -643,19 +646,19 @@ export class Game {
     const pinKey = `${t.ver}|${Math.round(toPin * 2)}`;
     if (this._scaleVer !== pinKey) {
       this._scaleVer = pinKey;
-      const maxD = t.d[10];
+      const maxD = t.d[10] * YD; // the scale is labelled in yards
       const step = [1, 2, 5, 10, 25, 50, 100].find((s) => maxD / s <= 6) || 100;
       const pp = this._powerFor(t, toPin);
       const pinPct = pp == null ? 100 : pp * 100;
       let lbl = '', tk = '';
       for (let v = step; v < maxD - step * 0.3; v += step) {
-        const pct = this._powerFor(t, v) * 100;
+        const pct = this._powerFor(t, v / YD) * 100;
         tk += `<i style="left:${pct}%"></i>`;
         if (Math.abs(pct - pinPct) > 9) lbl += `<span style="left:${pct}%">${v}</span>`;
       }
-      const pinTxt = toPin < 10 ? toPin.toFixed(1) : Math.round(toPin);
+      const pinTxt = yd(toPin);
       lbl += pp == null
-        ? `<span class="pin-lbl" style="left:auto;right:0;transform:none">⚑ ${pinTxt} m ▶</span>`
+        ? `<span class="pin-lbl" style="left:auto;right:0;transform:none">⚑ ${pinTxt} yd ▶</span>`
         : `<span class="pin-lbl" style="left:${Math.min(94, Math.max(6, pinPct))}%">⚑ ${pinTxt}</span>`;
       scale.innerHTML = lbl;
       ticks.innerHTML = tk;
@@ -670,7 +673,7 @@ export class Game {
       this._clubMaxShown = this._clubMaxVer;
       document.querySelectorAll('#hud-clubs [data-dist]').forEach((el) => {
         const v = this._clubMax[el.dataset.dist];
-        el.textContent = v ? `${v < 10 ? v.toFixed(1) : Math.round(v)}m` : '';
+        el.textContent = v ? `${yd(v)}yd` : '';
       });
     }
   }
@@ -894,7 +897,7 @@ export class Game {
       let mx = 0;
       for (let i = 0; i < fr.length; i += 3) mx = Math.max(mx, (fr[i] - sx) * dx + (fr[i + 2] - sz) * dz);
       const back = mx - ((fin.pos[0] - sx) * dx + (fin.pos[2] - sz) * dz);
-      if (back > 1) this.flash(`⟲ Spun back ${back.toFixed(1)} m!`, 'good');
+      if (back > 1) this.flash(`⟲ Spun back ${(back * YD).toFixed(1)} yd!`, 'good');
     }
     const b = this.balls.get(pb.pid);
     if (b) {
@@ -906,8 +909,8 @@ export class Game {
       if (d < 1.2 && pb.shot.club !== 'putter') this.app.audio.ooh();
       else if (d < 0.8) this.app.audio.ooh();
       const dist = Math.hypot(fin.pos[0] - pb.start.x, fin.pos[2] - pb.start.z);
-      if (pb.shot.club === 'driver' && dist > 250) { this.flash(`Monster drive! ${Math.round(dist)} m`, 'good'); this.app.audio.cheer(0.35); }
-      else if (pb.pid === this.myId && this.field.kind !== 'mini') this.flash(`${Math.round(dist)} m • ${SURFACES[fin.surface]?.label || fin.surface}`, '');
+      if (pb.shot.club === 'driver' && dist > 250) { this.flash(`Monster drive! ${Math.round(dist * YD)} yd`, 'good'); this.app.audio.cheer(0.35); }
+      else if (pb.pid === this.myId && this.field.kind !== 'mini') this.flash(`${Math.round(dist * YD)} yd • ${SURFACES[fin.surface]?.label || fin.surface}`, '');
       if (fin.surface === 'sand' && pb.pid === this.myId) this.flash('In the bunker!', 'bad');
     }
     const ch = this.chars.get(pb.pid);
@@ -1217,7 +1220,7 @@ export class Game {
         arr[n++] = x; arr[n++] = f.height(x, z) + 0.06; arr[n++] = z;
       }
       this.landRing.visible = false;
-      this.estText = `≈ ${est.toFixed(1)} m roll`;
+      this.estText = `≈ ${(est * YD).toFixed(1)} yd roll`;
     } else {
       const res = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club, power, spin: this.aim.spin, preview: true });
       const a = res.arc;
@@ -1233,7 +1236,7 @@ export class Game {
       const s = Math.max(1.2, carry * 0.03) * (1 + Math.sin(performance.now() / 200) * 0.06);
       this.landRing.scale.setScalar(s);
       this.landRing.visible = true;
-      this.estText = `Carry ≈ ${Math.round(carry)} m`;
+      this.estText = `Carry ≈ ${Math.round(carry * YD)} yd`;
     }
     this.arcGeo.setDrawRange(0, n / 3);
     this.arcGeo.attributes.position.needsUpdate = true;
@@ -1348,7 +1351,7 @@ export class Game {
       pm.classList.toggle('mine', mine);
       this._updateMeterScale(mine);
       $('hud-power-pct').textContent = mine && this._dist
-        ? `${Math.round(this._distAt(this._dist, aim.power || 0))} m`
+        ? `${Math.round(this._distAt(this._dist, aim.power || 0) * YD)} yd`
         : `${Math.round((aim.power || 0) * 100)}%`;
     }
     $('hud-shot').classList.toggle('dim', !mine);
@@ -1357,7 +1360,7 @@ export class Game {
       const bp = this._ballPhysPos(pid);
       const d = Math.hypot(f.pin.x - bp.x, f.pin.z - bp.z);
       const elev = f.pin.y - bp.y;
-      $('hud-topin').textContent = `${d < 10 ? d.toFixed(1) : Math.round(d)} m to pin${Math.abs(elev) > 1.5 && f.kind !== 'mini' ? ` (${elev > 0 ? '▲' : '▼'}${Math.abs(Math.round(elev))} m)` : ''}`;
+      $('hud-topin').textContent = `${yd(d)} yd to pin${Math.abs(elev) > 1.5 && f.kind !== 'mini' ? ` (${elev > 0 ? '▲' : '▼'}${Math.abs(Math.round(elev * YD))} yd)` : ''}`;
       const surf = s.balls[pid]?.pos ? f.surface(bp.x, bp.z) : 'tee';
       const S = SURFACES[surf];
       const club = aim?.club || 'driver';
@@ -1771,9 +1774,9 @@ export class Game {
         g.fillStyle = 'rgba(255,225,77,0.25)'; g.strokeStyle = '#ffe14d'; g.lineWidth = 2 * dpr;
         g.beginPath(); g.arc(u1, v1, rad, 0, 7); g.fill(); g.stroke();
         g.beginPath(); g.moveTo(u1 - 4 * dpr, v1); g.lineTo(u1 + 4 * dpr, v1); g.moveTo(u1, v1 - 4 * dpr); g.lineTo(u1, v1 + 4 * dpr); g.stroke();
-        label(`${Math.round(len)} m`, u1 + (u1 > cv.width * 0.6 ? -1 : 1) * (rad + 26 * dpr), v1, '#ffe14d');
+        label(`${Math.round(len * YD)} yd`, u1 + (u1 > cv.width * 0.6 ? -1 : 1) * (rad + 26 * dpr), v1, '#ffe14d');
         const rest = Math.hypot(f.pin.x - lx, f.pin.z - lz);
-        if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 90 * dpr) label(`${Math.round(rest)} m`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
+        if (rest > 3 && Math.hypot(pu - u1, pv - v1) > 90 * dpr) label(`${Math.round(rest * YD)} yd`, (u1 + pu) / 2, (v1 + pv) / 2, '#fff');
       }
     }
     this.pickups.drawMinimap(g, this.mm.toMap, dpr);

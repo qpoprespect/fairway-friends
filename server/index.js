@@ -40,6 +40,30 @@ const server = http.createServer((req, res) => {
   res.writeHead(404); res.end('Not found');
 });
 
+// ------------------------------------------------------------------ 🍺 most beers in one round
+// Every player's best lives in their own profile and is re-sent each time they connect, so the board
+// fills back up even when the host wipes this file (free hosting restarts on a clean disk).
+const LEADERS_FILE = path.join(ROOT, 'data', 'leaders.json');
+const MAX_ROUND_BEERS = 99;
+const leaders = new Map(); // lower-cased name -> { name, n, at }
+try { for (const e of JSON.parse(fs.readFileSync(LEADERS_FILE, 'utf8'))) if (e?.name && e.n > 0) leaders.set(e.name.toLowerCase(), e); } catch {}
+const topLeaders = () => [...leaders.values()].sort((a, b) => b.n - a.n || a.at - b.at).slice(0, 10).map(({ name, n }) => ({ name, n }));
+let leadersSave = null;
+function recordBeers(name, n) {
+  n = Math.floor(Number(n));
+  if (!(n > 0) || n > MAX_ROUND_BEERS || name === 'Golfer') return;
+  const key = name.toLowerCase(), cur = leaders.get(key);
+  if (cur && cur.n >= n) return;
+  const before = JSON.stringify(topLeaders());
+  leaders.set(key, { name, n, at: Date.now() });
+  // keep the file small: only the best 200 are worth remembering
+  if (leaders.size > 200) for (const e of [...leaders.values()].sort((a, b) => a.n - b.n).slice(0, leaders.size - 200)) leaders.delete(e.name.toLowerCase());
+  clearTimeout(leadersSave);
+  leadersSave = setTimeout(() => fs.mkdir(path.dirname(LEADERS_FILE), { recursive: true }, () => fs.writeFile(LEADERS_FILE, JSON.stringify([...leaders.values()]), () => {})), 2000);
+  const list = topLeaders();
+  if (JSON.stringify(list) !== before) for (const pid of clients.keys()) send(pid, { t: 'leaders', list });
+}
+
 // ------------------------------------------------------------------ rooms & clients
 const rooms = new Map(); // code -> Room
 const clients = new Map(); // playerId -> { ws, token, name, cosmetics, roomCode, dropTimer }
@@ -107,6 +131,7 @@ wss.on('connection', (ws) => {
         const inRoom = !!(room && room.players.has(pid));
         if (!inRoom) c.roomCode = null;
         ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token: c.token, serverTime: Date.now(), resumed: inRoom }));
+        ws.send(JSON.stringify({ t: 'leaders', list: topLeaders() }));
         if (inRoom) {
           room.setConnected(pid, true);
           send(pid, { t: 'room', room: room.lobbySnapshot() });
@@ -118,6 +143,7 @@ wss.on('connection', (ws) => {
       clients.set(pid, { ws, token, name: sanitizeName(msg.name), cosmetics: cleanCosmetics(msg.cosmetics) || {}, roomCode: null, dropTimer: null });
       tokens.set(token, pid);
       ws.send(JSON.stringify({ t: 'welcome', playerId: pid, token, serverTime: Date.now() }));
+      ws.send(JSON.stringify({ t: 'leaders', list: topLeaders() }));
       return;
     }
     if (!pid) return;
@@ -144,6 +170,10 @@ wss.on('connection', (ws) => {
         joinRoom(pid, room);
         break;
       }
+      case 'beerBest':
+        recordBeers(c.name, msg.n);
+        send(pid, { t: 'leaders', list: topLeaders() });
+        break;
       case 'leave':
         leaveRoom(pid);
         send(pid, { t: 'left' });

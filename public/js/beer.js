@@ -2,7 +2,7 @@
 // you only carry 10 (rizz up the cart girl for more). Past 30 the world really starts to go (sway, tunnel
 // vision, muffled ears); put down more than 50 and it's a coin flip: black out, or die and sit the round out.
 import * as THREE from 'three';
-import { mulligansFor, GIMME_BEERS } from '/shared/room.js';
+import { mulligansFor, GIMME_BEERS, GIMME_BIG_BEERS } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById, owns } from './shop.js';
 import { weightOf } from './cosmetics.js';
 import { progress } from './progress.js';
@@ -105,6 +105,7 @@ export class Beer {
       const before = g.snap.beers?.[this.myId] || 0;
       (g.snap.beers ||= {})[this.myId] = before + n; g._refreshHud();
       if (g.snap.beer && before < GIMME_BEERS && before + n >= GIMME_BEERS) this._later(() => g.bigText('🦯 GIMME STICK', 'great', `${GIMME_BEERS} beers deep: anything that stops within 10 ft of the cup is a tap-in (+1 stroke)`), 1800);
+      if (g.snap.beer && before < GIMME_BIG_BEERS && before + n >= GIMME_BIG_BEERS) this._later(() => g.bigText('🦯 LONG GIMME STICK', 'great', `${GIMME_BIG_BEERS} beers deep: the stick now reaches 20 ft (+1 stroke)`), 1800);
     }
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
     this._shotgun(this.myId, v);

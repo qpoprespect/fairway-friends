@@ -1,6 +1,6 @@
 // Menu screens, lobby, customization, settings, pause & results UI.
 import { COURSES, COURSE_MAP } from '/shared/courses.js';
-import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar, WEIGHTS, weightOf } from './cosmetics.js';
+import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar, WEIGHTS, weightOf, randomName } from './cosmetics.js';
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
 import { spin, BETS, randomSymbol } from './slots.js';
@@ -286,6 +286,47 @@ export class UI {
     $('pc-xptext').textContent = `${p.xp} / ${xpForLevel(p.level)} XP`;
   }
   refreshProfile() { this._renderProfileChip(); }
+
+  /** 🍺 Main menu board: the most beers anyone has slammed in one round. */
+  renderLeaders() {
+    const app = this.app, mine = app.profile.bestBeers | 0, online = app.online.status === 'online';
+    const list = (online && app.leaders) || [];
+    const myName = app.profile.name.toLowerCase();
+    const medal = ['🥇', '🥈', '🥉'];
+    $('beer-board-list').innerHTML = list.length
+      ? list.map((e, i) => `<li class="${String(e.name).toLowerCase() === myName ? 'me' : ''}"><span class="rk">${medal[i] || i + 1}</span><span class="nm">${escapeHtml(String(e.name))}</span><b>${e.n | 0}</b></li>`).join('')
+      : `<li class="empty">${online ? 'Nobody yet. Go set the record!' : 'Connect online to see the board.'}</li>`;
+    const rank = list.findIndex((e) => String(e.name).toLowerCase() === myName);
+    $('beer-board-me').innerHTML = mine > 0
+      ? `Your best: <b>${mine} beers</b>${online && rank < 0 && list.length >= 10 ? ' · not top 10 yet' : ''}`
+      : 'Your best: none yet. Slam a few!';
+  }
+
+  /** First launch: the player names themselves before anything else. */
+  nameGate(done) {
+    const gate = $('name-gate'), input = $('gate-name'), go = $('gate-go'), p = this.app.profile;
+    const clean = (v) => v.replace(/[<>&"'`]/g, '').trim().slice(0, 16);
+    input.value = '';
+    input.placeholder = p.name;
+    const sync = () => { go.disabled = !clean(input.value); };
+    input.oninput = sync;
+    $('gate-dice').onclick = () => { input.value = randomName(); sync(); input.focus(); };
+    $('gate-form').onsubmit = (e) => {
+      e.preventDefault();
+      const n = clean(input.value);
+      if (!n) return;
+      p.name = n; p.named = true;
+      saveProfile(p);
+      this.app.onProfileChanged();
+      this._renderProfileChip();
+      gate.classList.add('hidden');
+      this.app.audio.click?.();
+      done?.();
+    };
+    sync();
+    gate.classList.remove('hidden');
+    setTimeout(() => input.focus(), 350);
+  }
 
   setServerStatus(s) {
     const el = $('server-status');

@@ -66,7 +66,11 @@ class App {
     this.online.connect(this.profile).catch(() => {});
     // invite link ?join=CODE
     const join = new URLSearchParams(location.search).get('join');
-    if (join) { history.replaceState(null, '', location.pathname); setTimeout(() => this.joinLobby(join.toUpperCase()), 300); }
+    if (join) history.replaceState(null, '', location.pathname);
+    const go = () => { if (join) setTimeout(() => this.joinLobby(join.toUpperCase()), 300); };
+    // first time here: pick a name before anything else (an invite link waits for it too)
+    if (this.profile.named === false) this.ui.nameGate(go);
+    else go();
     window.__app = this;
   }
 
@@ -152,7 +156,10 @@ class App {
   // ---------------------------------------------------------------- networking
   _wireOnline() {
     const n = this.online;
-    n.on('status', (s) => this.ui.setServerStatus(s));
+    n.on('status', (s) => { this.ui.setServerStatus(s); this.ui.renderLeaders(); });
+    // 🍺 most beers in one round: our own best rides along every time we connect
+    n.on('welcome', () => this._sendBeerBest());
+    n.on('leaders', (m) => { this.leaders = Array.isArray(m.list) ? m.list : []; this.ui.renderLeaders(); });
     // Refreshed the page mid-lobby / mid-match: the server recognised our token and put us back in our room.
     // Adopt the online connection so the lobby or match snapshot it sends next takes us straight back in.
     n.on('welcome', (m) => {
@@ -290,6 +297,15 @@ class App {
       saveProfile(p);
       this.onProfileChanged();
     }
+    // personal record for the most beers in one round (any golf round, bots or not)
+    if (!race && (me.beers | 0) > (p.bestBeers | 0)) {
+      const first = !(p.bestBeers > 0);
+      p.bestBeers = me.beers | 0;
+      saveProfile(p);
+      this._sendBeerBest();
+      this.ui.renderLeaders();
+      if (!first) setTimeout(() => this.ui.toast(`🍺 New personal record: ${p.bestBeers} beers in one round!`, 'ok'), 3400);
+    }
     rememberPlayers(snap.players, p.name);
     progress.set('wins', p.stats.wins);
     progress.set('matches', p.stats.matches);
@@ -334,7 +350,12 @@ class App {
     if (this.previewChar) {
       this.previewChar.setCosmetics(this.profile.cosmetics);
     }
-    if (this.online.status === 'online') this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics });
+    if (this.online.status === 'online') { this.online.send({ t: 'profile', name: this.profile.name, cosmetics: this.profile.cosmetics }); this._sendBeerBest(); }
+    this.ui.renderLeaders();
+  }
+  _sendBeerBest() {
+    const n = this.profile.bestBeers | 0;
+    if (n > 0 && this.online.status === 'online') this.online.send({ t: 'beerBest', n });
   }
 
   // ---------------------------------------------------------------- menu backdrop
