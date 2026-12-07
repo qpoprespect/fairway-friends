@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: 'Alfa'; src: url(file:///home/user/fairway-friends/public/fonts/alfa-slab-one-latin-400-normal.woff2); }
+@font-face { font-family: 'Cond'; font-weight: 800; src: url(file:///home/user/fairway-friends/public/fonts/barlow-condensed-latin-800-normal.woff2); }
+@font-face { font-family: 'Cond'; font-weight: 600; src: url(file:///home/user/fairway-friends/public/fonts/barlow-condensed-latin-600-normal.woff2); }
+:root { --ink: #15130f; --paper: #f1e6cc; --felt: #173b29; --mustard: #e9a92a; --brick: #c4432f; --brick-d: #7e2617; }
+html, body { margin: 0; background: transparent; }
+.cap { position: relative; overflow: hidden; }
+.bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.shade { position: absolute; inset: 0; }
+.badge-wrap { position: absolute; transform-origin: center; }
+.badge { position: relative; background: var(--paper); color: var(--ink); border: 4px solid var(--ink); padding: 16px 30px 18px; transform: rotate(-2.5deg); box-shadow: 10px 10px 0 var(--brick-d); text-align: center; width: max-content; }
+.badge::before { content: ''; position: absolute; inset: 6px; border: 2px solid var(--ink); }
+.top, .sub { font: 800 15px 'Cond'; text-transform: uppercase; letter-spacing: 4.5px; color: var(--brick); }
+.top { border-bottom: 2px solid var(--ink); padding-bottom: 7px; margin-bottom: 9px; }
+.sub { border-top: 2px solid var(--ink); padding-top: 8px; margin-top: 11px; color: var(--ink); }
+.main { font: 400 74px/0.92 'Alfa'; color: var(--felt); }
+.main i { display: block; font: 400 36px/1.1 'Alfa'; font-style: normal; color: var(--brick); }
+.main span { color: var(--ink); text-shadow: 4px 4px 0 var(--mustard); }
+/* one-line version for the small capsule */
+.wide .main { display: flex; align-items: baseline; gap: 14px; }
+.wide .main i { display: inline; }
+</style></head>
+<body>
+<div class="cap" id="cap">
+  <div class="bg" id="bg"></div>
+  <div class="shade" id="shade"></div>
+  <div class="badge-wrap" id="bw">
+    <div class="badge" id="badge">
+      <div class="top">Est. at the 19th hole</div>
+      <div class="main">Bogeys<i>&amp;</i><span>Brews</span></div>
+      <div class="sub">Golf with the boys</div>
+    </div>
+  </div>
+</div>
+<script>
+// layouts: w, h, background image, background position, badge centre (x,y as fractions), badge scale, shade
+const RAW = 'file:///tmp/claude-0/-home-user/6fce18aa-3a61-5ef0-91fa-e78cef7ad658/scratchpad/store/raw/';
+const L = {
+  header:   { w: 920,  h: 430,  img: "key-party-1920x1080.png", zoom: 1.45, gx: 0.5, gy: 0.5, tx: 0.7, ty: 0.42, bx: 0.25, by: 0.5,  s: 0.8, shade: "linear-gradient(90deg, rgba(10,14,10,.6), rgba(10,14,10,0) 55%)" },
+  main:     { w: 1232, h: 706,  img: "key-party-1920x1080.png", zoom: 1.45, gx: 0.5, gy: 0.5, tx: 0.7, ty: 0.42, bx: 0.24, by: 0.5,  s: 1.1, shade: "linear-gradient(90deg, rgba(10,14,10,.6), rgba(10,14,10,0) 55%)" },
+  small:    { w: 462,  h: 174,  img: 'key-party-1920x1080.png', pos: '50% 45%', bx: 0.5,  by: 0.5,  s: 0.52, shade: 'rgba(10,14,10,.35)', wide: true, noTop: true },
+  vertical: { w: 748,  h: 896,  img: 'key-party-1080x1350.png', pos: '50% 70%', bx: 0.5,  by: 0.8, s: 1.1, shade: "linear-gradient(0deg, rgba(10,14,10,.55), rgba(10,14,10,0) 45%)" },
+  library:  { w: 600,  h: 900,  img: 'key-party-1080x1350.png', pos: '50% 70%', bx: 0.5,  by: 0.8, s: 0.9, shade: "linear-gradient(0deg, rgba(10,14,10,.55), rgba(10,14,10,0) 45%)" },
+  logo:     { w: 1280, h: 720,  img: null, bx: 0.5, by: 0.5, s: 1.9 },
+};
+const k = new URLSearchParams(location.search).get('k');
+const c = L[k];
+const cap = document.getElementById('cap');
+cap.style.width = c.w + 'px'; cap.style.height = c.h + 'px';
+if (c.img) { const bg = document.getElementById('bg'); bg.style.backgroundImage = `url(${RAW + c.img})`; if (c.zoom) { const iw = c.w * c.zoom, ih = iw * 1080 / 1920; bg.style.backgroundSize = iw + 'px ' + ih + 'px'; bg.style.backgroundPosition = (c.tx * c.w - c.gx * iw) + 'px ' + (c.ty * c.h - c.gy * ih) + 'px'; } else bg.style.backgroundPosition = c.pos; }
+if (c.shade) document.getElementById('shade').style.background = c.shade;
+if (c.wide) document.getElementById('badge').parentElement.classList.add('wide');
+if (c.noTop) { document.querySelector('.top').remove(); document.querySelector('.sub').remove(); }
+document.fonts.ready.then(() => {
+  const bw = document.getElementById('bw'), b = document.getElementById('badge');
+  const bwid = b.offsetWidth, bh = b.offsetHeight;
+  bw.style.left = (c.bx * c.w - bwid / 2) + 'px'; bw.style.top = (c.by * c.h - bh / 2) + 'px';
+  bw.style.transform = `scale(${c.s})`;
+  document.title = 'ready';
+});
+</script>
+</body></html>
