@@ -3,9 +3,11 @@
 .ic { width: 1.12em; height: 1.12em; vertical-align: -0.2em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
 .ic + .ic { margin-left: 0.06em; }
 .ic-amber { color: #efb03a; } .ic-red { color: #e0583f; } .ic-green { color: #7fcf8b; } .ic-blue { color: #6fa8e8; }
+.ic-gold { color: #f4bb2e; } .ic-silver { color: #d3dae4; } .ic-bronze { color: #d98b4c; }
 .ic-orange { color: #f08a32; } .ic-plum { color: #c58be0; } .ic-bone { color: #efe3c4; }
 /* on cream paper (cards, scorecards) the pale colours need to be deeper */
 .paper .ic-amber, .reel .ic-amber, .logo-card .ic-amber, .sc-card .ic-amber { color: #b97a0d; }
+.paper .ic-gold, .reel .ic-gold, .sc-card .ic-gold { color: #b97a0d; } .paper .ic-silver, .reel .ic-silver, .sc-card .ic-silver { color: #7b8794; } .paper .ic-bronze, .reel .ic-bronze, .sc-card .ic-bronze { color: #9a5a22; }
 .paper .ic-bone, .reel .ic-bone, .logo-card .ic-bone, .sc-card .ic-bone { color: #3a3226; }
 .paper .ic-green, .reel .ic-green, .logo-card .ic-green, .sc-card .ic-green { color: #2c7a45; }
 /* big icons (mode cards, shop rows, slot reels): thicker and larger */
