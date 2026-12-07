@@ -14,3 +14,21 @@
 .dare-pop button.primary { background: var(--mustard); color: var(--ink); border-color: var(--ink); }
 .dare-pop { background: var(--felt) !important; }
 .dare-panel .dare-list b, .bet-panel .dare-list b { color: var(--mustard); }
+
+/* ---- bottom-left beer HUD: ticket/label look instead of glossy gradients and neon pills ---- */
+.hud-beerbtn { display: block; text-align: left; background: var(--mustard); color: var(--ink); border: 2px solid var(--ink); border-radius: 2px;
+  padding: 7px 12px 6px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5); font: 700 17px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; text-transform: uppercase; }
+.hud-beerbtn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.5); }
+.hud-beerbtn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5); }
+.hud-beerbtn b { font: 800 12px "Barlow Condensed"; background: var(--ink); color: var(--mustard); border-radius: 2px; padding: 0 6px; margin-left: 6px; vertical-align: 1px; }
+.hud-beerbtn small { display: block; font: 600 12px Barlow, sans-serif; letter-spacing: 0; text-transform: none; opacity: 0.8; margin-top: 1px; }
+.hud-beerbtn .ic { width: 1.15em; height: 1.15em; vertical-align: -0.22em; margin-right: 3px; }
+.hud-beerbtn .ic-amber, .hud-beerbtn .ic-bone, .hud-beerbtn .ic-red { color: var(--ink); }
+.hud-beerbtn.empty { background: var(--paper-d, #d9c9a3); color: #5a5242; border-style: dashed; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.35); }
+.hud-beerbtn.empty b { background: #5a5242; color: var(--paper); }
+.hud-beerbtn.empty .ic { color: #5a5242; }
+/* status chips (Z pouch, hangover): paper tags with a coloured edge */
+.hud-puke { background: var(--paper); color: var(--ink); border-radius: 2px; border-left: 5px solid #5d8f2a; padding: 3px 10px 3px 8px; font: 700 15px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4); }
+#hud-zyn { border-left-color: #2f8a5b; }
+#hud-hang { border-left-color: #8b4a99; }
+.hud-puke .ic-green { color: #2c7a45; } .hud-puke .ic-bone { color: #3a3226; } .hud-puke .ic { vertical-align: -0.2em; margin-right: 2px; }
