@@ -235,7 +235,7 @@ export class Roam {
       }
       if (m.playerId === this.myId) g.flash('💥 Tipped them over!', 'good');
       g.hl(75, `💥 ${g.playerName(m.playerId)} tipped ${c.owner === m.playerId ? 'their own' : g.playerName(c.owner) + "'s"} cart`, { frames: 10 });
-      g.particles.emit(new THREE.Vector3(c.rx, f0(this.field, c.rx, c.rz) + 0.6, c.rz), 30, { speed: 3, up: 2, colors: ['#8a7a5a', '#6bbf4a', '#cccccc'], life: 1, spread: 2 });
+      g.particles.emit(new THREE.Vector3(c.rx, f0(this.field, c.rx, c.rz) + 0.6, c.rz), 30, { speed: 3, up: 2, colors: ['#8a7a5a', '#6bbf4a', '#cccccc'], life: 1, spread: 2, shape: 'dust', size: 3, alpha: 0.8 });
       g.app.audio.splash?.();
       g.shake = Math.max(g.shake, 0.3);
     } else if (m.act === 'slip') {

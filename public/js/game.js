@@ -48,29 +48,98 @@ function puttDistance(power, surface, mini) {
   puttCache.set(key, d);
   return d;
 }
+const TRAIL_N = 150, TRAIL_STEP = 0.32; // trail points, and the most gap (metres) left between two of them
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
+
+// Particle shapes. 'dot' is a crisp little round speck, 'fleck' a tumbling square-ish chip (dirt, sand, confetti),
+// 'glow' a soft additive blob (fireworks, sparks) and 'dust' a soft puff that grows and thins out (smoke, dust).
+const SHAPE = { dot: 0, fleck: 1, glow: 2, dust: 3 };
+const PARTICLE_VS = `
+  attribute vec4 aA;      // age (1 -> 0), size multiplier, shape, alpha multiplier
+  attribute float aSeed;
+  uniform float uSize; uniform float uScale;
+  varying vec3 vCol; varying vec4 vA; varying float vSeed;
+  #include <fog_pars_vertex>
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    float age = clamp(aA.x, 0.0, 1.0);
+    float grow = step(2.5, aA.z);
+    float k = mix(0.35 + 0.65 * sqrt(age), 0.8 + 1.7 * (1.0 - age), grow);
+    gl_PointSize = max(uSize * aA.y * k * uScale / -mvPosition.z, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    vCol = color; vA = aA; vSeed = aSeed;
+    #include <fog_vertex>
+  }`;
+const PARTICLE_FS = `
+  varying vec3 vCol; varying vec4 vA; varying float vSeed;
+  #include <fog_pars_fragment>
+  void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float shape = vA.z;
+    float a;
+    vec3 col = vCol;
+    if (shape < 0.5) {                       // dot: round, crisp edge, a touch of shading
+      float d = length(p);
+      a = 1.0 - smoothstep(0.78, 1.0, d);
+      col *= 1.0 - 0.18 * smoothstep(0.0, 1.0, p.y * 0.5 + 0.5);
+    } else if (shape < 1.5) {                // fleck: rotated chip with a squared-off corner or two
+      float r = vSeed * 6.2831 + (1.0 - vA.x) * (2.0 + vSeed * 6.0);
+      float c = cos(r), s = sin(r);
+      vec2 q = mat2(c, -s, s, c) * p;
+      q.x *= 0.65 + 0.5 * fract(vSeed * 7.0);
+      float d = max(abs(q.x), abs(q.y));
+      a = 1.0 - smoothstep(0.72, 0.92, d);
+      col *= 0.82 + 0.3 * fract(vSeed * 13.0) + 0.12 * q.y;
+    } else if (shape < 2.5) {                // glow: soft hot centre
+      float d = length(p);
+      a = pow(max(1.0 - d, 0.0), 1.6);
+    } else {                                 // dust: very soft, thin
+      float d = length(p);
+      a = smoothstep(1.0, 0.0, d); a *= a * 0.55;
+    }
+    a *= vA.w * smoothstep(0.0, 0.3, vA.x);
+    if (a < 0.01) discard;
+    gl_FragColor = vec4(col, a);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }`;
 
 export class Particles {
   constructor(scene, size, max = 1500, additive = false) {
     this.max = max;
+    this.shape = additive ? 'glow' : 'dot';
     this.pos = new Float32Array(max * 3);
     this.col = new Float32Array(max * 3);
     this.vel = new Float32Array(max * 3);
     this.life = new Float32Array(max);
+    this.life0 = new Float32Array(max);
+    this.aA = new Float32Array(max * 4);
+    this.seed = new Float32Array(max);
     this.grav = new Float32Array(max);
     this.drag = new Float32Array(max);
     this.n = 0;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    g.setAttribute('aA', new THREE.BufferAttribute(this.aA, 4));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(this.seed, 1));
     this.geo = g;
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size, vertexColors: true, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, alphaTest: 0.05 }));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uSize: { value: size }, uScale: { value: 400 } }]),
+      vertexShader: PARTICLE_VS, fragmentShader: PARTICLE_FS, vertexColors: true, fog: true,
+      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    this.points = new THREE.Points(g, mat);
     this.points.frustumCulled = false;
+    const sz = new THREE.Vector2();
+    this.points.onBeforeRender = (renderer) => { renderer.getDrawingBufferSize(sz); mat.uniforms.uScale.value = sz.y * 0.5; };
     scene.add(this.points);
   }
-  emit(p, count, { speed = 3, up = 3, colors = ['#ffffff'], life = 1.5, gravity = 9.8, drag = 0.5, spread = 1 } = {}) {
+  emit(p, count, { speed = 3, up = 3, colors = ['#ffffff'], life = 1.5, gravity = 9.8, drag = 0.5, spread = 1, shape = this.shape, size = 1, alpha = 1 } = {}) {
     const c = new THREE.Color();
+    const sh = SHAPE[shape] ?? 0;
     for (let k = 0; k < count; k++) {
       const i = this.n < this.max ? this.n++ : Math.floor(Math.random() * this.max);
       this.pos[i * 3] = p.x + (Math.random() - 0.5) * 0.2 * spread; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z + (Math.random() - 0.5) * 0.2 * spread;
@@ -78,8 +147,10 @@ export class Particles {
       this.vel[i * 3] = Math.cos(a) * r; this.vel[i * 3 + 1] = up * (0.5 + Math.random()); this.vel[i * 3 + 2] = Math.sin(a) * r;
       c.set(colors[Math.floor(Math.random() * colors.length)]);
       this.col[i * 3] = c.r; this.col[i * 3 + 1] = c.g; this.col[i * 3 + 2] = c.b;
-      this.life[i] = life * (0.6 + Math.random() * 0.6);
+      this.life[i] = this.life0[i] = life * (0.6 + Math.random() * 0.6);
       this.grav[i] = gravity; this.drag[i] = drag;
+      this.aA[i * 4] = 1; this.aA[i * 4 + 1] = size * (0.6 + Math.random() * 0.8); this.aA[i * 4 + 2] = sh; this.aA[i * 4 + 3] = alpha;
+      this.seed[i] = Math.random();
     }
   }
   update(dt) {
@@ -90,13 +161,17 @@ export class Particles {
       const k = Math.exp(-this.drag[i] * dt);
       this.vel[i * 3] *= k; this.vel[i * 3 + 2] *= k; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * k - this.grav[i] * dt;
       for (let a = 0; a < 3; a++) this.pos[w * 3 + a] = this.pos[i * 3 + a] + this.vel[i * 3 + a] * dt, this.vel[w * 3 + a] = this.vel[i * 3 + a], this.col[w * 3 + a] = this.col[i * 3 + a];
-      this.life[w] = this.life[i]; this.grav[w] = this.grav[i]; this.drag[w] = this.drag[i];
+      this.life[w] = this.life[i]; this.life0[w] = this.life0[i]; this.grav[w] = this.grav[i]; this.drag[w] = this.drag[i];
+      this.aA[w * 4] = this.life[i] / this.life0[i]; this.aA[w * 4 + 1] = this.aA[i * 4 + 1]; this.aA[w * 4 + 2] = this.aA[i * 4 + 2]; this.aA[w * 4 + 3] = this.aA[i * 4 + 3];
+      this.seed[w] = this.seed[i];
       w++;
     }
     this.n = w;
     this.geo.setDrawRange(0, w);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;
+    this.geo.attributes.aA.needsUpdate = true;
+    this.geo.attributes.aSeed.needsUpdate = true;
   }
   dispose() { this.points.parent?.remove(this.points); this.geo.dispose(); this.points.material.dispose(); }
 }
@@ -454,10 +529,29 @@ export class Game {
     const marker = makeTextSprite('●', { color: this.playerColor(pid), bg: 'rgba(0,0,0,0)', size: 40, scale: 0.03 });
     marker.position.y = 0.9;
     mesh.add(marker);
-    const N = 70;
+    const N = TRAIL_N;
     const tg = new THREE.BufferGeometry();
     tg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-    const trail = new THREE.Points(tg, new THREE.PointsMaterial({ color: skin.trail, size: 0.28, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }));
+    tg.setAttribute('aI', new THREE.BufferAttribute(Float32Array.from({ length: N }, (_, k) => k), 1));
+    // a comet tail: fat and bright at the ball, thinning to nothing behind it
+    const trailMat = new THREE.ShaderMaterial({
+      uniforms: { uN: { value: 1 }, uScale: { value: 400 }, uColor: { value: new THREE.Color(skin.trail) } },
+      vertexShader: 'attribute float aI; uniform float uN; uniform float uScale; varying float vT; void main(){ vT = aI / max(uN - 1.0, 1.0); vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(mix(0.03, 0.42, vT * vT) * uScale / -mv.z, 1.0); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: `uniform vec3 uColor; varying float vT;
+        void main() {
+          float d = length(gl_PointCoord * 2.0 - 1.0);
+          float a = pow(max(1.0 - d, 0.0), 1.4) * smoothstep(0.0, 0.5, vT) * 0.55;
+          if (a < 0.01) discard;
+          vec3 c = mix(uColor, vec3(1.0), 0.35 * vT * (1.0 - d));
+          gl_FragColor = vec4(c, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    const tsz = new THREE.Vector2();
+    const trail = new THREE.Points(tg, trailMat);
+    trail.onBeforeRender = (renderer) => { renderer.getDrawingBufferSize(tsz); trailMat.uniforms.uScale.value = tsz.y * 0.5; };
     trail.frustumCulled = false;
     trail.visible = false;
     this.scene.add(mesh, trail);
@@ -775,8 +869,10 @@ export class Game {
       this.app.audio.hit(sh.club, sh.power);
       const surf = field.surface(pb.start.x, pb.start.z);
       if (sh.club !== 'putter') {
-        const cols = surf === 'sand' || surf === 'beach' || surf === 'waste' ? ['#e9d7a5', '#d8c08a'] : ['#5a3d24', '#6bbf4a', '#4a8f34'];
-        this.particles.emit(pb.start, surf === 'sand' ? 40 : 14, { speed: 2, up: surf === 'sand' ? 4 : 3, colors: cols, life: 1 });
+        const dry = surf === 'sand' || surf === 'beach' || surf === 'waste';
+        const cols = dry ? ['#ecdcae', '#d8c08a', '#c9ad73'] : ['#5a3d24', '#6e4a2c', '#6bbf4a', '#4a8f34'];
+        this.particles.emit(pb.start, dry ? 34 : 16, { speed: 2, up: dry ? 4 : 3.2, colors: cols, life: 1, shape: 'fleck', gravity: 11, size: dry ? 0.7 : 1 });
+        this.particles.emit(pb.start, dry ? 8 : 5, { speed: 1.2, up: 0.7, colors: dry ? ['#e4d3a3'] : ['#a99b7a'], life: 1.1, gravity: -0.2, drag: 1.6, shape: 'dust', size: 3.2, alpha: 0.7 });
         if (sh.power > 0.92 && this.app.settings.cameraShake) this.shake = 0.25;
       }
     }
@@ -794,11 +890,18 @@ export class Game {
       pb.pos = pos;
       if (b && !pb.hidden) {
         b.mesh.position.set(x, y + BALL_VIS_R, z);
-        b.trailPts.push(x, y + BALL_VIS_R, z);
-        if (b.trailPts.length > 70 * 3) b.trailPts.splice(0, 3);
+        const tp = b.trailPts, ty = y + BALL_VIS_R;
+        if (tp.length >= 3) { // fill the gap since the last point so a fast ball leaves a smooth tail, not a row of dots
+          const px = tp[tp.length - 3], py = tp[tp.length - 2], pz = tp[tp.length - 1];
+          const steps = Math.min(12, Math.ceil(Math.hypot(x - px, ty - py, z - pz) / TRAIL_STEP));
+          for (let s = 1; s < steps; s++) { const u = s / steps; tp.push(px + (x - px) * u, py + (ty - py) * u, pz + (z - pz) * u); }
+        }
+        tp.push(x, ty, z);
+        if (tp.length > TRAIL_N * 3) tp.splice(0, tp.length - TRAIL_N * 3);
         const arr = b.trail.geometry.attributes.position.array;
         arr.set(b.trailPts);
         b.trail.geometry.setDrawRange(0, b.trailPts.length / 3);
+        b.trail.material.uniforms.uN.value = b.trailPts.length / 3;
         b.trail.geometry.attributes.position.needsUpdate = true;
       }
       const gh = field.height(x, z);
@@ -818,23 +921,53 @@ export class Game {
     const a = this.app.audio;
     switch (type) {
       case 'bounce': a.bounce(val, 'grass'); break;
-      case 'sand': a.bounce(val, 'sand'); this.particles.emit(pos, 25, { colors: ['#eedfb3', '#d8c08a'], speed: 1.5, up: 2.5, life: 0.9 }); break;
+      case 'sand': a.bounce(val, 'sand'); this.particles.emit(pos, 20, { colors: ['#eedfb3', '#d8c08a', '#c9ad73'], speed: 1.5, up: 2.5, life: 0.9, shape: 'fleck', size: 0.7, gravity: 11 }); this.particles.emit(pos, 5, { colors: ['#e4d3a3'], speed: 0.8, up: 0.5, life: 1, gravity: -0.2, drag: 1.6, shape: 'dust', size: 3, alpha: 0.7 }); break;
       case 'splash':
         a.splash();
-        this.particles.emit(new THREE.Vector3(pos.x, this.field.waterLevelAt(pos.x, pos.z) + 0.05, pos.z), 60, { colors: ['#ffffff', '#bfefff', '#7fd3ff'], speed: 2.5, up: 6, life: 1.2 });
+        this.particles.emit(new THREE.Vector3(pos.x, this.field.waterLevelAt(pos.x, pos.z) + 0.05, pos.z), 60, { colors: ['#ffffff', '#d6f3ff', '#9fdcff'], speed: 2.5, up: 6, life: 1.2, size: 0.8 });
+        this._ripple(pos.x, this.field.waterLevelAt(pos.x, pos.z), pos.z);
         pb.hidden = true;
         this.balls.get(pb.pid).mesh.visible = false;
         setTimeout(() => a.groan(), 300);
         break;
       case 'wood': a.wood(val); break;
-      case 'leaves': a.leaves(); this.particles.emit(pos, 18, { colors: ['#3f8a2e', '#5aa83c', '#8cc04a'], speed: 2, up: 1, life: 1.6, gravity: 2 }); break;
+      case 'leaves': a.leaves(); this.particles.emit(pos, 18, { colors: ['#3f8a2e', '#5aa83c', '#8cc04a', '#b9a23c'], speed: 2, up: 1, life: 1.6, gravity: 2, shape: 'fleck', size: 1.2 }); break;
       case 'pole': a.pole(); this.flash('Off the pin!', ''); break;
       case 'lip': a.lip(); setTimeout(() => a.ooh(), 150); this.flash('Lipped out!', 'bad'); break;
       case 'wall': a.wall(val); break;
       case 'bumper': a.bumper(); this.world.pulseBumperNear(pos.x, pos.z); break;
-      case 'portal': a.portal(); this.particles.emit(pos, 40, { colors: ['#ff8a1f', '#3fa9ff', '#ffffff'], speed: 2, up: 2, life: 0.8, gravity: 0 }); break;
+      case 'portal': a.portal(); this.particles.emit(pos, 40, { colors: ['#ff8a1f', '#3fa9ff', '#ffffff'], speed: 2, up: 2, life: 0.8, gravity: 0, shape: 'glow', size: 1.4 }); break;
       case 'cup': this._celebrateHole(pb); break;
       default: break;
+    }
+  }
+
+  // rings that spread out across the water where the ball went in
+  _ripple(x, y, z) {
+    this.ripples = this.ripples || [];
+    if (!this._rippleGeo) this._rippleGeo = new THREE.RingGeometry(0.9, 1, 48);
+    for (let k = 0; k < 3; k++) {
+      const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, fog: true });
+      const mesh = new THREE.Mesh(this._rippleGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, y + 0.04, z);
+      mesh.scale.setScalar(0.01);
+      mesh.renderOrder = 3;
+      this.scene.add(mesh);
+      this.ripples.push({ mesh, t: -k * 0.28, life: 1.7 });
+    }
+  }
+
+  _updateRipples(dt) {
+    if (!this.ripples?.length) return;
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      const r = this.ripples[i];
+      r.t += dt;
+      if (r.t < 0) continue;
+      const u = r.t / r.life;
+      if (u >= 1) { r.mesh.parent?.remove(r.mesh); r.mesh.material.dispose(); this.ripples.splice(i, 1); continue; }
+      r.mesh.scale.setScalar(0.25 + 3.4 * (1 - (1 - u) * (1 - u)));
+      r.mesh.material.opacity = 0.55 * (1 - u) * Math.min(1, u * 12);
     }
   }
 
@@ -866,17 +999,17 @@ export class Game {
     if (strokes === 1) {
       this.bigText('HOLE IN ONE!', 'epic', who);
       a.fanfare(true); setTimeout(() => a.cheer(1), 200);
-      this.particles.emit(pin, 300, { colors: confetti, speed: 5, up: 9, life: 3, gravity: 4, drag: 1.2 });
+      this.particles.emit(pin, 300, { colors: confetti, speed: 5, up: 9, life: 3, gravity: 4, drag: 1.2, shape: 'fleck', size: 1.2 });
       for (let k = 0; k < 8; k++) setTimeout(() => this._firework(), 300 + k * 350);
     } else if (rel <= -1) {
       this.bigText(name, rel <= -2 ? 'epic' : 'great', who);
       a.fanfare(rel <= -2); setTimeout(() => a.cheer(rel <= -2 ? 1 : 0.7), 150);
-      this.particles.emit(pin, 160, { colors: confetti, speed: 4, up: 7, life: 2.5, gravity: 4, drag: 1.2 });
+      this.particles.emit(pin, 160, { colors: confetti, speed: 4, up: 7, life: 2.5, gravity: 4, drag: 1.2, shape: 'fleck', size: 1.2 });
       if (rel <= -2) for (let k = 0; k < 4; k++) setTimeout(() => this._firework(), 300 + k * 400);
     } else {
       this.bigText(name, rel === 0 ? 'good' : 'meh', who);
       a.cheer(rel === 0 ? 0.45 : 0.2);
-      this.particles.emit(pin, 50, { colors: confetti, speed: 2.5, up: 5, life: 2, gravity: 5, drag: 1 });
+      this.particles.emit(pin, 50, { colors: confetti, speed: 2.5, up: 5, life: 2, gravity: 5, drag: 1, shape: 'fleck', size: 1.2 });
     }
     this.camMode = 'celebrate';
     this.celebT = 0;
@@ -1184,6 +1317,7 @@ export class Game {
     } else if (this.snap?.state === 'party' && this.snap.party && !this.party) this.party = new Party(this); // (refreshed mid-party)
     this.particles.update(dt);
     this.fireworks.update(dt);
+    this._updateRipples(dt);
     // emotes
     const now = performance.now();
     this.emotes = this.emotes.filter((e) => {
@@ -1873,6 +2007,8 @@ export class Game {
     this.race?.dispose();
     this.scene.remove(this.arc, this.landRing);
     this.particles.dispose();
+    for (const r of this.ripples || []) { r.mesh.parent?.remove(r.mesh); r.mesh.material.dispose(); }
+    this.ripples = [];
     this.fireworks.dispose();
     this.app.audio.setRoll(0);
     this._teardownHud();

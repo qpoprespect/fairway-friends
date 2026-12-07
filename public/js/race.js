@@ -676,8 +676,8 @@ export class Race {
     if (mine) { this.crashAt = performance.now(); progress.bump('crashes'); if (this.cop?.state === 'chase') this.cop.state = 'lost'; }
     const g = this.game;
     const p = new THREE.Vector3(c.rx, 1, c.rz);
-    g.particles.emit(p, 60, { speed: 6, up: 5, colors: ['#ffb02e', '#ff5a1f', '#ffe08a'], life: 0.9, gravity: 4, drag: 1.5, spread: 2 });
-    g.particles.emit(p, 50, { speed: 2, up: 2.5, colors: ['#555555', '#777777', '#3a3a3a'], life: 2.5, gravity: -0.6, drag: 0.8, spread: 2 });
+    g.particles.emit(p, 60, { speed: 6, up: 5, colors: ['#ffb02e', '#ff5a1f', '#ffe08a'], life: 0.9, gravity: 4, drag: 1.5, spread: 2, shape: 'glow', size: 1.4 });
+    g.particles.emit(p, 50, { speed: 2, up: 2.5, colors: ['#555555', '#777777', '#3a3a3a'], life: 2.5, gravity: -0.6, drag: 0.8, spread: 2, shape: 'dust', size: 4, alpha: 0.9 });
     g.shake = 0.8;
     g.app.audio.splash?.();
     const ch = g.chars.get(c.pid);
