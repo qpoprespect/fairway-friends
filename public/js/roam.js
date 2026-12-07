@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Character } from './character.js';
 import { makeTextSprite } from './world.js';
 import { cartFx } from './shop.js';
+import { metalEnv } from './envmap.js';
 import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +63,7 @@ export const SEAT_Y = 0.62;
 // ---------------------------------------------------------------- golf cart mesh
 export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   const g = new THREE.Group();
-  const M = (c, r = 0.5, m = 0) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+  const M = (c, r = 0.5, m = 0) => { const x = new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }); if (m > 0.3) { x.envMap = metalEnv(); x.envMapIntensity = 0.85; } return x; };
   const body = M(color, 0.35), dark = M('#262a2e', 0.7), seat = M(girl ? '#f7f2ea' : '#3b2c22', 0.6), stripe = M(trim, 0.4), chrome = M('#cfd5da', 0.25, 0.8);
   const box = (w, h, d, m, x, y, z) => { const me = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); me.position.set(x, y, z); me.castShadow = true; g.add(me); return me; };
   // chassis & body

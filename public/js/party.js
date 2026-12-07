@@ -7,6 +7,7 @@
 // the camera and the little game itself.
 import * as THREE from 'three';
 import { glowSprite } from './race.js';
+import { metalEnv } from './envmap.js';
 
 const TITLES = { chug: '🍺 Chug Race', flip: '🥤 Flip Cup', pong: '🏓 Beer Pong' };
 const HOWTO = {
@@ -47,7 +48,7 @@ export class Party {
     const grp = (this.grp = new THREE.Group());
     grp.position.copy(this.center);
     grp.rotation.y = this.yaw;
-    const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
+    const M = (color, o = {}) => { const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o }); if (m.metalness > 0.3) { m.envMap = metalEnv(); m.envMapIntensity = 0.85; } return m; };
     const top = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.06, 0.95), M('#f4f1ea'));
     top.position.y = 0.76; top.castShadow = top.receiveShadow = true;
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.062, 0.95), M('#d8262c'));
