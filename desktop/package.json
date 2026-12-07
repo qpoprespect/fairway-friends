@@ -1,0 +1,43 @@
+{
+  "name": "bogeys-and-brews",
+  "productName": "Bogeys & Brews",
+  "version": "1.0.0",
+  "description": "Bogeys & Brews desktop (Steam) build",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "prepare-app": "node prepare.cjs",
+    "start": "node prepare.cjs && electron .",
+    "dist:win": "node prepare.cjs && electron-builder --win dir --x64",
+    "dist:linux": "node prepare.cjs && electron-builder --linux dir --x64"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.bogeysandbrews.game",
+    "productName": "Bogeys & Brews",
+    "executableName": "BogeysAndBrews",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "www/**/*",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "dir",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": "dir",
+      "icon": "build/icon.png",
+      "executableName": "bogeys-and-brews"
+    },
+    "asar": true
+  }
+}

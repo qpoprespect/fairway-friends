@@ -39,6 +39,7 @@
         <button class="btn big" data-goto="scr-club"><em>05</em>Achievements</button>
         <button class="btn big" id="menu-howto"><em>06</em>How to play</button>
         <button class="btn big" data-goto="scr-settings"><em>07</em>Settings</button>
+        <button class="btn big hidden" id="menu-quit"><em>08</em>Quit</button>
       </nav>
     </div>
     <div class="profile-chip" id="profile-chip" title="Customize your golfer">
@@ -181,6 +182,7 @@
         <div class="field-row"><label>Sound effects</label><input type="range" id="set-sfx" min="0" max="1" step="0.05" /></div>
         <h3>Graphics</h3>
         <div class="field-row"><label>Quality</label><select id="set-quality"><option value="high">High (shadows, grass)</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select></div>
+        <div class="field-row hidden" id="set-fs-row"><label>Full screen</label><input type="checkbox" id="set-fs" /></div>
         <div class="field-row"><label>Show FPS</label><input type="checkbox" id="set-fps" /></div>
         <h3>Gameplay</h3>
         <div class="field-row"><label>Aim sensitivity</label><input type="range" id="set-sens" min="0.3" max="2" step="0.05" /></div>

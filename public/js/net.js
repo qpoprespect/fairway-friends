@@ -35,7 +35,7 @@ export class NetClient extends Emitter {
     this.ready = new Promise((resolve, reject) => {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
       let ws;
-      try { ws = new WebSocket(`${proto}//${location.host}`); } catch (e) { reject(e); return; }
+      try { ws = new WebSocket(window.bbDesktop?.server || `${proto}//${location.host}`); /* the desktop app plays online via the shared server */ } catch (e) { reject(e); return; }
       this.ws = ws;
       this._setStatus('connecting');
       let settled = false;

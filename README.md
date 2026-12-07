@@ -161,3 +161,11 @@ The browser tests (`tools/*.cjs`) drive real Chromium windows with Playwright. T
 - Balls pass through each other; there are no ball-to-ball collisions.
 - The player taking the shot computes it in their own browser, and the server trusts the result. That's fine among friends, but it isn't hardened against cheating.
 - Profiles are stored per browser, not in user accounts.
+
+## Desktop / Steam build
+
+The `desktop/` folder wraps the game as a stand-alone PC app (Electron) for Steam. Solo games run on the player's PC; online games use the shared server.
+
+- Try it locally: `cd desktop && npm install && npm start` (add `-- --windowed` for a window instead of full screen; F11 or Alt+Enter toggles full screen).
+- Windows build: on GitHub, open Actions → **Desktop build** → **Run workflow**, then download `BogeysAndBrews-Windows` from the finished run. That folder is what gets uploaded to Steam (launch file: `BogeysAndBrews.exe`).
+- Online server address: `GAME_SERVER` in `desktop/main.cjs`.

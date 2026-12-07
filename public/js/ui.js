@@ -130,9 +130,20 @@ export class UI {
       if (code.length < 4) { this.toast('Enter the 5-letter room code from your friend', 'error'); return; }
       app.joinLobby(code);
     };
+    // desktop (Steam) build only: Quit button and a full-screen toggle
+    const desk = window.bbDesktop;
+    if (desk) {
+      $('menu-quit').classList.remove('hidden');
+      $('menu-quit').onclick = () => desk.quit();
+      $('set-fs-row').classList.remove('hidden');
+      const fs = $('set-fs');
+      const sync = () => desk.isFullscreen().then((on) => { fs.checked = on; }).catch(() => {});
+      fs.onchange = () => desk.setFullscreen(fs.checked);
+      window.addEventListener('resize', sync); sync();
+    }
     // lobby
     $('lobby-copy').onclick = () => this._copy(app.lobby?.code || '');
-    $('lobby-link').onclick = () => this._copy(`${location.origin}/?join=${app.lobby?.code || ''}`);
+    $('lobby-link').onclick = () => this._copy(`${window.bbDesktop?.web || location.origin}/?join=${app.lobby?.code || ''}`);
     $('lobby-start').onclick = () => app.net?.send({ t: 'start' });
     $('lobby-leave').onclick = () => app.leaveLobby();
     $('lobby-course').onclick = () => {
