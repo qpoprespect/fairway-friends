@@ -599,7 +599,7 @@ export class Game {
       if (!b || !sb) continue;
       if (this.playback && this.playback.pid === pid) continue;
       const p = this._ballPhysPos(pid);
-      b.mesh.position.set(p.x, p.y + BALL_VIS_R + (sb.pos ? 0 : 0.05), p.z);
+      b.mesh.position.set(p.x, p.y + BALL_VIS_R + (sb.pos ? 0 : this.field.kind === 'mini' ? 0.02 : 0.05), p.z); // (on the tee peg; mini-golf balls sit on the mat)
       b.mesh.visible = !sb.holed && (!!sb.pos || this.snap.turn === pid) && !sb.done;
       b.trail.visible = false;
     }
@@ -1088,8 +1088,12 @@ export class Game {
   // ---------------------------------------------------------------- characters placement
   _placeCharAtBall(ch, ball, yaw) {
     const fx = -Math.cos(yaw), fz = Math.sin(yaw);
-    const off = ch.clubType === 'putter' ? 0.68 : ch.clubType === 'driver' ? 0.8 : 0.74;
-    const x = ball.x - fx * off, z = ball.z - fz * off;
+    // (stand so the head sits just behind the ball with its sole on the grass: the ball is oversized, so the face has to
+    // meet it ~8cm before its centre; the sideways offsets are tuned to each club's shaft length)
+    const t = ch.clubType;
+    const off = t === 'putter' ? 0.77 : t === 'driver' ? 0.785 : t === 'wedge' ? 0.765 : 0.76;
+    const back = t === 'putter' ? 0.085 : t === 'driver' ? 0.115 : t === 'wedge' ? 0.14 : 0.138;
+    const x = ball.x - fx * off - Math.sin(yaw) * back, z = ball.z - fz * off - Math.cos(yaw) * back;
     ch.root.position.set(x, this.field.height(x, z), z);
     ch.root.rotation.y = yaw - Math.PI / 2; ch.root.rotation.z = 0;
   }

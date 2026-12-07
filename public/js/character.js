@@ -184,6 +184,9 @@ function mat(color, opts = {}) {
   return m;
 }
 
+/** How far (metres) each head must come up from where the rig leaves it at address, so its sole touches the grass. */
+const CLUB_RISE = { driver: 0.106, iron: 0.029, wedge: 0.02, putter: -0.067 };
+
 function clubMaterials(id) {
   switch (id) {
     case 'black': return { shaft: mat('#2b2e35', { metalness: 0.6, roughness: 0.3 }), head: mat('#15171b', { metalness: 0.7, roughness: 0.25 }), grip: mat('#e94b4b') };
@@ -301,28 +304,151 @@ function buildHat(id, color) {
   return g;
 }
 
+// ------------------------------------------------------------------ club heads
+// Local frame of a head: origin where the shaft ends, +z = toe, +x = the face (what meets the ball), +y = up.
+let grooveTex = null;
+function grooveTexture() {
+  if (grooveTex) return grooveTex;
+  const c = document.createElement('canvas');
+  c.width = 8; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ececec'; g.fillRect(0, 0, 8, 32);
+  g.fillStyle = '#7d7d7d'; g.fillRect(0, 13, 8, 5);
+  grooveTex = new THREE.CanvasTexture(c);
+  grooveTex.wrapS = grooveTex.wrapT = THREE.RepeatWrapping;
+  grooveTex.repeat.set(1, 150); // the plate's UVs are in metres: one groove every ~7mm
+  grooveTex.colorSpace = THREE.SRGBColorSpace;
+  grooveTex.anisotropy = 4;
+  return grooveTex;
+}
+/** The striking face: the head's material, but with fine horizontal grooves milled into it. */
+function faceMaterial(mats) {
+  if (!mats.face) {
+    mats.face = mats.head.clone();
+    mats.face.map = grooveTexture();
+    mats.face.roughness = Math.min(0.6, mats.head.roughness + 0.18);
+    mats.face.polygonOffset = true; mats.face.polygonOffsetFactor = -2; mats.face.polygonOffsetUnits = -2;
+  }
+  return mats.face;
+}
+/** The crown of a wood is painted, not mirror-polished. */
+function crownMaterial(mats) {
+  if (!mats.crown) {
+    mats.crown = mats.head.clone();
+    if (mats.crown.metalness > 0.3) { mats.crown.roughness = Math.max(mats.head.roughness, 0.42); mats.crown.envMapIntensity = 0.55; }
+  }
+  return mats.crown;
+}
+/** Extrude a (z, y) outline into a blade whose thickness runs along x, centred on x = 0. */
+function bladeGeometry(shape, depth, bevel) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 10 });
+  geo.rotateY(-Math.PI / 2); // shape x -> head z, extrusion -> head -x
+  geo.translate(depth / 2, 0, 0);
+  return geo;
+}
+function plateGeometry(shape, frontX) {
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.0013, bevelEnabled: false, curveSegments: 10 });
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(frontX + 0.0013 - 0.0004, 0, 0);
+  return geo;
+}
+function insetShape(shape, k, cx, cy) { // the same outline, shrunk towards (cx, cy)
+  const pts = shape.getPoints(14).map((v) => new THREE.Vector2(cx + (v.x - cx) * k, cy + (v.y - cy) * k));
+  return new THREE.Shape(pts);
+}
+function roundedRect(shape, x0, y0, x1, y1, r) {
+  shape.moveTo(x0 + r, y0); shape.lineTo(x1 - r, y0); shape.quadraticCurveTo(x1, y0, x1, y0 + r);
+  shape.lineTo(x1, y1 - r); shape.quadraticCurveTo(x1, y1, x1 - r, y1); shape.lineTo(x0 + r, y1);
+  shape.quadraticCurveTo(x0, y1, x0, y1 - r); shape.lineTo(x0, y0 + r); shape.quadraticCurveTo(x0, y0, x0 + r, y0);
+  return shape;
+}
+function hosel(mats, z, y0, y1, r) {
+  const g = new THREE.Group();
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r, y1 - y0, 12).translate(0, (y0 + y1) / 2, 0), mats.head);
+  const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.98, 0.026, 12).translate(0, y1 + 0.006, 0), FERRULE);
+  g.add(neck, ferrule);
+  g.position.z = z;
+  return g;
+}
+const FERRULE = new THREE.MeshStandardMaterial({ color: '#16181c', roughness: 0.5 });
+
+function driverBody() {
+  // a superellipsoid: boxy like a real wood, flat face and sole, slimmer towards the back
+  const geo = new THREE.SphereGeometry(1, 36, 24), p = geo.attributes.position, K = 3.2;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const m = Math.pow(Math.pow(Math.abs(x), K) + Math.pow(Math.abs(y), K) + Math.pow(Math.abs(z), K), 1 / K);
+    x /= m; y /= m; z /= m;
+    const slim = 1 - 0.3 * Math.max(0, -x) - 0.08 * Math.max(0, -z);
+    p.setXYZ(i, Math.min(x, 0.8) * 0.062, y > 0 ? y * 0.037 : Math.max(y, -0.62) * 0.037, z * 0.072 * slim);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildClubHead(type, mats) {
   const g = new THREE.Group();
-  let head;
+  // lie angle: at address the shaft leans ~30 degrees, so the head is rolled to bring the sole level with the ground
+  const body = new THREE.Group();
+  body.rotation.x = type === 'putter' ? 0.38 : 0.5;
+  g.add(body);
+  const face = faceMaterial(mats);
+  const add = (geo, mat, parent = body) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; parent.add(m); return m; };
   switch (type) {
-    case 'driver':
-      head = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 8), mats.head);
-      head.scale.set(1.0, 0.65, 1.25); head.position.set(0, -0.01, 0.045);
+    case 'driver': {
+      const h = new THREE.Group();
+      h.position.set(0.004, -0.031, 0.068); h.rotation.z = 0.2; // loft
+      add(driverBody(), crownMaterial(mats), h);
+      const pl = new THREE.Shape(); roundedRect(pl, -0.043, -0.019, 0.043, 0.019, 0.011);
+      add(plateGeometry(pl, 0.0496), face, h);
+      // sole plate / weight screw, a dark pad you see when the club lifts
+      add(new THREE.CylinderGeometry(0.012, 0.012, 0.002, 10).translate(-0.01, -0.0232, 0.02), FERRULE, h);
+      body.add(h);
+      g.add(hosel(mats, 0.002, -0.012, 0.03, 0.0112));
       break;
-    case 'putter':
-      head = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.13), mats.head);
-      head.position.set(0, -0.005, 0.04);
+    }
+    case 'putter': {
+      const shape = new THREE.Shape();
+      shape.moveTo(0.008, -0.036); shape.lineTo(0.118, -0.036);
+      shape.quadraticCurveTo(0.128, -0.036, 0.128, -0.026); shape.lineTo(0.128, -0.006);
+      shape.quadraticCurveTo(0.128, 0.0, 0.12, 0.0); shape.lineTo(0.016, 0.0);
+      shape.quadraticCurveTo(0.008, 0.0, 0.008, -0.008); shape.closePath();
+      const blade = add(bladeGeometry(shape, 0.02, 0.003), mats.head);
+      blade.rotation.z = 0.06;
+      // heavier flange along the back of the sole, like a classic blade putter
+      const flange = add(new THREE.BoxGeometry(0.02, 0.016, 0.1).translate(-0.022, -0.028, 0.068), mats.head); flange.rotation.z = 0.06;
+      // face insert (milled) and a white sight line on top
+      const ins = new THREE.Shape(); roundedRect(ins, 0.016, -0.031, 0.12, -0.005, 0.005);
+      add(plateGeometry(ins, 0.0132), face).rotation.z = 0.06;
+      add(new THREE.BoxGeometry(0.03, 0.0012, 0.0035).translate(0.0, 0.0007, 0.068), new THREE.MeshStandardMaterial({ color: '#f2f2f2', roughness: 0.6 }));
+      // plumber's neck: bends from the shaft out over the heel
+      const neck = add(new THREE.CylinderGeometry(0.0088, 0.0088, 0.05, 10).translate(0, -0.016, 0), mats.head, g); neck.rotation.x = -0.45; neck.position.set(0, 0.0, 0.002);
+      add(new THREE.CylinderGeometry(0.0078, 0.0098, 0.026, 12).translate(0, 0.012, 0), FERRULE, g);
       break;
-    case 'wedge':
-      head = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.075, 0.08), mats.head);
-      head.position.set(0, 0, 0.035); head.rotation.x = 0.5;
+    }
+    case 'wedge': case 'iron': default: {
+      const wedge = type === 'wedge';
+      const hh = wedge ? 0.082 : 0.074; // blade height
+      const shape = new THREE.Shape();
+      shape.moveTo(0.004, -hh * 0.55);
+      shape.quadraticCurveTo(0.012, -hh, 0.05, -hh); // heel to the lowest point of the sole
+      shape.lineTo(0.086, -hh * 0.96);
+      shape.quadraticCurveTo(0.108, -hh * 0.9, 0.109, -hh * 0.55); // toe
+      shape.quadraticCurveTo(0.11, -0.014, 0.096, -0.01);
+      shape.lineTo(0.04, -0.016); // top line, dipping towards the hosel
+      shape.quadraticCurveTo(0.008, -0.02, 0.004, -hh * 0.55);
+      const blade = new THREE.Group();
+      blade.rotation.z = wedge ? 0.9 : 0.46; // loft
+      add(bladeGeometry(shape, 0.016, 0.003), mats.head, blade);
+      add(plateGeometry(insetShape(shape, 0.9, 0.056, -0.04), 0.011), face, blade);
+      // a rounded flange on the back of the sole, so it reads as a forged blade
+      const rib = add(new THREE.BoxGeometry(0.012, 0.015, 0.05).translate(-0.0125, -hh + 0.011, 0.068), mats.head, blade);
+      void rib;
+      body.add(blade);
+      g.add(hosel(mats, 0.01, -0.038, 0.018, 0.0098));
       break;
-    default:
-      head = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.055, 0.085), mats.head);
-      head.position.set(0, 0, 0.038); head.rotation.x = 0.25;
+    }
   }
-  head.castShadow = true;
-  g.add(head);
   return g;
 }
 
@@ -459,8 +585,9 @@ export class Character {
     this.club = new THREE.Group();
     const cm = clubMaterials(c.club);
     this.clubMats = cm;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.006, 0.95, 6).translate(0, -0.475, 0), cm.shaft);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.012, 0.24, 10).translate(0, -0.08, 0), cm.grip);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.006, 0.95, 10).translate(0, -0.475, 0), cm.shaft);
+    this.shaft = shaft;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0145, 0.012, 0.24, 14).translate(0, -0.08, 0), cm.grip);
     this.club.add(shaft, grip);
     if (cm.stripe) {
       for (let i = 0; i < 6; i++) {
@@ -500,10 +627,17 @@ export class Character {
   setClub(type, force) {
     if (!force && type === this.clubType) return;
     this.clubType = type;
+    this.clubHeadHolder.traverse((o) => { if (o.isMesh) o.geometry.dispose(); });
     this.clubHeadHolder.clear();
     this.clubHeadHolder.add(buildClubHead(type, this.clubMats));
     const len = type === 'putter' ? 0.85 : type === 'driver' ? 1.05 : 0.95;
     this.club.scale.setScalar(len / 0.95);
+    // trim (or extend) the shaft so each head's sole rests on the ground at address: the heads are real-sized now
+    // (the old tiny ones were half-buried), and the rig leans the shaft ~30 degrees, hence the /cos(30deg)
+    const rise = CLUB_RISE[type] ?? CLUB_RISE.iron;
+    const trim = rise / 0.866 / this.club.scale.y;
+    this.clubHeadHolder.position.y = -(0.95 - trim);
+    this.shaft.scale.y = (0.95 - trim) / 0.95;
   }
 
   /** States: idle, address, celebrate, sad, walk, victory */

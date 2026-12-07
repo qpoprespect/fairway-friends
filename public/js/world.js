@@ -455,6 +455,52 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// ------------------------------------------------------------------ distant horizon
+// Rings of far-off hills / islands / mesas drawn behind everything (like the sky, depth = 1) so the horizon is never a bare line.
+// Each ring is paler and hazier than the one in front of it (atmospheric perspective).
+const horizonVert = `attribute float aT; attribute float aLit; attribute float aA;
+varying float vT; varying float vLit; varying float vA;
+void main(){ vT = aT; vLit = aLit; vA = aA; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
+const horizonFrag = `uniform vec3 uBase; uniform vec3 uHaze; uniform vec3 uLit; uniform float uHazeAmt; uniform float uSnow; uniform float uBand; uniform float uRim;
+varying float vT; varying float vLit; varying float vA;
+void main(){
+  vec3 c = uBase;
+  c = mix(c * 0.7, c * 1.15, vLit);              // slopes facing the sun are lighter
+  c *= 1.0 + uBand * 0.09 * sin(vA * 70.0);                     // rock strata on mesas
+  c = mix(c, vec3(0.93, 0.96, 1.0) * (0.72 + 0.34 * vLit), uSnow * smoothstep(0.52, 0.72, vA));
+  c += uLit * uRim * pow(vT, 24.0);                             // moonlit crest at night
+  c = mix(c, uHaze, clamp(uHazeAmt + (1.0 - vT) * 0.6, 0.0, 1.0));
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+// elevation (degrees above the horizon) of the crest as a function of a 0..1 noise value; layers go far -> near
+const HORIZON = {
+  country: [
+    { R: 4200, freq: 3, base: '#7f9fc6', haze: 0.42, h: (n) => 2.4 + 5.4 * n * n },
+    { R: 4000, freq: 5, base: '#6f9cae', haze: 0.34, h: (n) => 1.6 + 3.8 * n },
+    { R: 3800, freq: 8, base: '#5d9068', haze: 0.24, h: (n) => 0.8 + 2.6 * n },
+  ],
+  island: [
+    { R: 4200, freq: 4, base: '#7fb4c2', haze: 0.42, h: (n) => (n > 0.5 ? 0.4 + 5.2 * Math.pow((n - 0.5) / 0.5, 0.75) : 0) },
+    { R: 3900, freq: 6, base: '#3f8f78', haze: 0.28, h: (n) => (n > 0.58 ? 0.3 + 3.6 * Math.pow((n - 0.58) / 0.42, 0.8) : 0) },
+  ],
+  desert: [
+    { R: 4200, freq: 4, base: '#c98c66', haze: 0.45, band: 1, h: (n) => 0.9 + 4.6 * sstep(0.5, 0.55, n) + 2.2 * sstep(0.66, 0.7, n) },
+    { R: 3900, freq: 6, base: '#bb6c42', haze: 0.3, band: 1, h: (n) => 0.5 + 3.2 * sstep(0.52, 0.57, n) + 1.4 * sstep(0.68, 0.72, n) },
+  ],
+  mountain: [
+    { R: 4300, freq: 4, base: '#92a4bf', haze: 0.45, snow: 1, h: (n) => 3 + 10 * Math.pow(1 - Math.abs(2 * n - 1), 1.7) },
+    { R: 4000, freq: 7, base: '#6b7d98', haze: 0.32, snow: 0.7, h: (n) => 1.5 + 6 * Math.pow(1 - Math.abs(2 * n - 1), 1.5) },
+  ],
+  night: [
+    { R: 4200, freq: 3, base: '#0d1836', haze: 0.12, rim: 0.12, h: (n) => 2.2 + 5 * n * n },
+    { R: 3900, freq: 6, base: '#08112a', haze: 0.08, rim: 0.16, h: (n) => 1.2 + 3.2 * n },
+    { R: 3700, freq: 9, base: '#050b1c', haze: 0.04, rim: 0.08, h: (n) => 0.5 + 1.8 * n },
+  ],
+};
+function sstep(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+
 const waterVert = `#include <common>
 #include <fog_pars_vertex>
 varying vec3 vWorld;
@@ -697,6 +743,7 @@ export class World {
       }
     });
     this.holeGroup = null;
+    this.horizon = null;
     this.animated = [];
     this.bumperMeshes = [];
     this.obstacleMeshes = [];
@@ -717,6 +764,7 @@ export class World {
     this._buildFlag(field);
     if (course.sky.stars) this._buildNightSky();
     else this._buildClouds();
+    if (field.kind !== 'mini') this._buildHorizon(field);
     this.setFocus(field.tee.x, field.tee.y, field.tee.z);
   }
 
@@ -920,6 +968,12 @@ export class World {
       m.position.set(x, field.height(x, z) - 0.02, z);
       g.add(m);
     }
+    // the wooden tee the first ball sits on (the ball hovers 5cm above the grass for the tee shot: now there's something under it)
+    const teeProfile = [[0, -0.014], [0.0035, 0], [0.0055, 0.02], [0.0072, 0.04], [0.011, 0.0455], [0.0215, 0.0525], [0.019, 0.0527], [0.011, 0.0508], [0, 0.0488]].map(([r, y]) => new THREE.Vector2(r, y));
+    const peg = new THREE.Mesh(new THREE.LatheGeometry(teeProfile, 14), new THREE.MeshStandardMaterial({ color: night ? '#e9e2c8' : '#e3cf9c', roughness: 0.55 }));
+    peg.position.set(field.tee.x, field.tee.y, field.tee.z);
+    peg.castShadow = true;
+    g.add(peg);
     if (field.style === 'island') this._buildBoats(field);
   }
 
@@ -1244,6 +1298,55 @@ export class World {
     }
   }
 
+  // ---------------------------------------------------------------- distant horizon
+  _buildHorizon(field) {
+    const layers = HORIZON[field.style];
+    if (!layers) return;
+    const sk = field.course.sky, rnd = mulberry32(field.seed ^ 0x51c3);
+    const sd = this.sunDir, sunH = new THREE.Vector2(sd.x, sd.z).normalize();
+    const g = new THREE.Group();
+    const N = 360;
+    layers.forEach((L, li) => {
+      const tabs = [0, 1, 2].map((o) => Array.from({ length: Math.round(L.freq * 2 ** o) }, rnd));
+      const noise = (u) => { // smooth, wraps seamlessly all the way round
+        let v = 0, a = 0.55, tot = 0;
+        for (const t of tabs) { const n = t.length, x = u * n, i = Math.floor(x), f = x - i, k = f * f * (3 - 2 * f); v += a * (t[i % n] * (1 - k) + t[(i + 1) % n] * k); tot += a; a *= 0.5; }
+        return v / tot;
+      };
+      const deg = Array.from({ length: N }, (_, i) => L.h(noise(i / N)));
+      const top = Math.max(...deg, 0.01);
+      const pos = [], T = [], A = [], LIT = [], idx = [];
+      for (let i = 0; i <= N; i++) {
+        const th = (i / N) * Math.PI * 2, c = Math.cos(th), s2 = Math.sin(th);
+        const h = deg[i % N], hp = deg[(i + 1) % N], hm = deg[(i + N - 1) % N];
+        // lighting: the face turned toward the sun is bright (slope tilts the face sideways; the sun behind the ridge leaves it dark)
+        const slope = Math.max(-1, Math.min(1, (hp - hm) / (0.5 * (top + 0.4))));
+        const lit = Math.max(0, Math.min(1, 0.5 + 0.32 * (-c * sunH.x - s2 * sunH.y) + 0.9 * slope * (s2 * sunH.x - c * sunH.y)));
+        const y = Math.tan(h * Math.PI / 180) * L.R;
+        pos.push(c * L.R, y, s2 * L.R, c * L.R, -L.R * 0.2, s2 * L.R);
+        T.push(1, 0); A.push(h / top, 0); LIT.push(lit, lit);
+        if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('aT', new THREE.Float32BufferAttribute(T, 1));
+      geo.setAttribute('aA', new THREE.Float32BufferAttribute(A, 1));
+      geo.setAttribute('aLit', new THREE.Float32BufferAttribute(LIT, 1));
+      geo.setIndex(idx);
+      const haze = C(sk.horizon).lerp(C(sk.fog), 0.5);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: horizonVert, fragmentShader: horizonFrag, side: THREE.DoubleSide, depthWrite: false, fog: false,
+        uniforms: { uBase: { value: C(L.base) }, uHaze: { value: haze }, uLit: { value: C(sk.sun) }, uHazeAmt: { value: L.haze }, uSnow: { value: L.snow || 0 }, uBand: { value: L.band || 0 }, uRim: { value: L.rim || 0 } },
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = -9 + li; // far first, nearest last
+      mesh.frustumCulled = false;
+      g.add(mesh);
+    });
+    this.holeGroup.add(g);
+    this.horizon = g;
+  }
+
   // ---------------------------------------------------------------- sky extras
   _buildClouds() {
     // soft cumulus: each cloud is a cluster of camera-facing puffs drawn from a hand-painted (noise-built) puff texture,
@@ -1548,6 +1651,7 @@ export class World {
     swayUniforms.uTime.value = this.time;
     this.skyMat.uniforms.uTime.value = this.time;
     this.sky.position.copy(camera.position);
+    if (this.horizon) this.horizon.position.copy(camera.position);
     if (this.stars) this.stars.position.copy(camera.position);
     if (this.moon) { for (const m of this.moon) m.position.copy(this.sunDir).multiplyScalar(3800).add(camera.position); }
     // shadow camera follows focus
