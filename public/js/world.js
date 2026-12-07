@@ -470,13 +470,21 @@ const waterFrag = `#include <common>
 uniform float uTime; uniform vec3 uShallow; uniform vec3 uDeep; uniform vec3 uSky; uniform vec3 uSunDir; uniform vec3 uSunColor;
 uniform sampler2D uDepth; uniform vec4 uBounds; uniform float uFoam;
 varying vec3 vWorld;
+float wHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+// fine ripples: two noise layers drifting in different directions (the big swell below is just sines)
+float rip(vec2 p){
+  return wNoise(p * 1.35 + vec2(uTime * 0.35, uTime * 0.22)) * 0.55 + wNoise(p * 3.1 - vec2(uTime * 0.28, uTime * 0.4)) * 0.3 + wNoise(p * 7.3 + vec2(uTime * 0.5, -uTime * 0.3)) * 0.12;
+}
 float wv(vec2 p){
   return sin(p.x*0.21+uTime*1.1)*0.5 + sin(p.y*0.17-uTime*0.9)*0.5 + sin((p.x+p.y)*0.43+uTime*1.7)*0.25 + sin((p.x-p.y)*0.9-uTime*2.3)*0.12 + sin(p.x*1.9+p.y*1.3+uTime*3.1)*0.06;
 }
 void main(){
   vec2 p = vWorld.xz;
   float e = 0.25;
-  vec3 n = normalize(vec3(wv(p+vec2(e,0.0))-wv(p-vec2(e,0.0)), 3.2, wv(p+vec2(0.0,e))-wv(p-vec2(0.0,e))));
+  float er = 0.1;
+  vec3 n = normalize(vec3(wv(p+vec2(e,0.0))-wv(p-vec2(e,0.0)) + (rip(p+vec2(er,0.0))-rip(p-vec2(er,0.0))) * 0.55, 3.2, wv(p+vec2(0.0,e))-wv(p-vec2(0.0,e)) + (rip(p+vec2(0.0,er))-rip(p-vec2(0.0,er))) * 0.55));
   vec2 uv = (p - uBounds.xy) / (uBounds.zw - uBounds.xy);
   vec4 dm = texture2D(uDepth, clamp(uv, 0.001, 0.999));
   if (dm.g < 0.5) discard;
@@ -486,10 +494,14 @@ void main(){
   vec3 col = mix(uShallow, uDeep, smoothstep(0.0, 0.55, depth));
   col = mix(col, uSky, fres * 0.55 + 0.05);
   vec3 R = reflect(-V, n);
-  float spec = pow(max(dot(R, normalize(uSunDir)), 0.0), 180.0);
-  col += uSunColor * spec * 2.0;
-  float foam = (1.0 - smoothstep(0.0, 0.05, depth)) * (0.6 + 0.4*sin(uTime*2.0 + p.x*0.8 + p.y*0.6));
-  col = mix(col, vec3(1.0), foam * uFoam);
+  float sd = max(dot(R, normalize(uSunDir)), 0.0);
+  col += uSunColor * (pow(sd, 220.0) * 2.2 + pow(sd, 36.0) * 0.12);   // sharp glints plus a faint glitter path
+  // shore: a wavy foam line that laps in and out, and a thin wet band behind it
+  float lap = 0.03 + 0.018 * sin(uTime * 1.2 + p.x * 0.9 + p.y * 0.7) + 0.022 * (wNoise(p * 1.6 + uTime * 0.2) - 0.5);
+  float line = 1.0 - smoothstep(lap - 0.012, lap + 0.012, depth);
+  float band = (1.0 - smoothstep(0.0, 0.13, depth)) * smoothstep(0.35, 0.8, wNoise(p * 4.5 + vec2(uTime * 0.3, 0.0)));
+  float foam = clamp(line + band * 0.55, 0.0, 1.0);
+  col = mix(col, vec3(1.0), foam * min(uFoam * 1.6, 0.9));
   float alpha = mix(0.55, 0.93, smoothstep(0.0, 0.35, depth));
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>

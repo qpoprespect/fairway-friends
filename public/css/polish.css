@@ -64,3 +64,38 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-
 .hud-big.epic .txt { background: linear-gradient(180deg, #ffe493, #eaa92b 58%, #c47612); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 0;
   filter: drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink)) drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)) drop-shadow(0 9px 0 rgba(0, 0, 0, 0.45)); }
 .hud-big .who.top { color: var(--paper); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
+
+/* ---- phones and other narrow / portrait screens: the HUD was laid out for a wide desktop window ---- */
+@media (max-width: 700px) {
+  :root { --maph: min(24vh, 210px); }
+  .hud-tl { top: 10px; left: 10px; width: min(230px, calc(100vw - 150px)); }
+  .hud-hole { font-size: 20px !important; padding: 6px 10px !important; }
+  .hud-par { font-size: 17px; padding: 6px 10px; }
+  .hud-course { font-size: 11px; }
+  .hud-board .nm, .hud-board .hs, .hud-board .tp { font-size: 14px; }
+  .hud-tr { top: 10px; right: 10px; }
+  #hud-menu-btn { padding: 6px 10px; font-size: 14px; }
+  .hud-map { top: 56px; bottom: auto; right: 10px; }
+  #minimap { border-width: 2px; border-radius: 4px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.4); }
+  .hud-clock { top: calc(56px + var(--maph) + 8px); left: auto; right: 10px; transform: none; padding: 3px 12px; font-size: 18px; animation: none; }
+  .hud-bottom { left: 50%; bottom: 8px; width: calc(100vw - 16px); gap: 6px; }
+  .hud-info { gap: 5px; }
+  .hud-info span { font-size: 14px !important; padding: 4px 9px; }
+  .hud-clubs { gap: 5px; }
+  .hud-clubs button { font-size: 14px !important; padding: 6px 9px !important; }
+  .club-dist, .hud-hint { display: none !important; }
+  .pw-pct { font-size: 18px; width: 64px; }
+  .hud-turn { font-size: 26px; padding: 6px 16px; max-width: calc(100vw - 20px); }
+  .hud-big .txt, .hud-big.good .txt, .hud-big.meh .txt { font-size: clamp(34px, 12vw, 56px); -webkit-text-stroke-width: 5px; }
+  .hud-flash { top: 38%; max-width: calc(100vw - 20px); }
+  .flash { font-size: 17px; padding: 6px 12px; white-space: normal; text-align: center; }
+}
+@media (max-width: 700px) {
+  .panel { padding: 16px 16px 20px !important; }
+  .panel-head { grid-template-columns: auto 1fr auto; gap: 8px; margin-bottom: 12px; }
+  .panel-head h1 { font-size: 28px; line-height: 1.05; }
+  .panel-head .btn.back { padding: 4px 8px; font-size: 14px; }
+  .panel-head .money-pill.big { font-size: 15px; padding: 3px 9px; }
+  .friends-grid { grid-template-columns: 1fr; }
+  .code-input { font-size: 30px; letter-spacing: 6px; }
+}

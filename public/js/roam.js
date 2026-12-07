@@ -11,6 +11,19 @@ const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 
+let COOLER_DECAL = null;
+function coolerDecal() {
+  if (COOLER_DECAL) return COOLER_DECAL;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 102;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(255,255,255,0.012)'; g.fillRect(0, 0, 256, 102); // (near-invisible fill stops black mip halos round the lettering)
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff'; g.font = '900 54px "Alfa Slab One", Impact, "Arial Black", sans-serif'; g.fillText('COLD', 128, 30);
+  g.fillStyle = '#ffd23f'; g.font = '900 54px "Alfa Slab One", Impact, "Arial Black", sans-serif'; g.fillText('BREWS', 128, 76);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return (COOLER_DECAL = t);
+}
+
 // boardwalk planks: laid across the bridge, with a dark gap, wood grain, colour variation and a nail at each end
 let PLANK_TEX = null;
 function plankTexture() {
@@ -99,6 +112,14 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
     // beer cooler on the back
     box(0.9, 0.42, 0.5, M('#2f80ed', 0.4), 0, 0.85, -0.75);
     box(0.94, 0.08, 0.54, M('#ffffff', 0.4), 0, 1.08, -0.75);
+    box(0.3, 0.05, 0.07, M('#e9edf2', 0.35), 0, 1.15, -0.75); // lid handle
+    for (const sx of [-0.12, 0.12]) box(0.05, 0.08, 0.06, M('#e9edf2', 0.35), sx, 1.12, -0.75);
+    for (const sx of [-0.43, 0.43]) box(0.05, 0.12, 0.08, M('#c8d0d8', 0.3, 0.6), sx, 1.0, -0.75); // latches
+    // "COLD BREWS" painted on the cooler (back and both sides)
+    const decal = new THREE.MeshBasicMaterial({ map: coolerDecal(), transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (const [x, z, ry, w] of [[0, -1.006, Math.PI, 0.78], [-0.456, -0.75, -Math.PI / 2, 0.42], [0.456, -0.75, Math.PI / 2, 0.42]]) {
+      const d = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.4), decal); d.position.set(x, 0.86, z); d.rotation.y = ry; g.add(d);
+    }
   } else {
     // golf bags on the back
     const bag = new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10);
