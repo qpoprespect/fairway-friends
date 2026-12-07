@@ -146,7 +146,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   o.obstacles ||= []; o.works ||= []; o.traffic ||= []; o.seed = seed;
   buildStars(o, grp, R);
   // ground
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, LEN + 700), new THREE.MeshLambertMaterial({ color: '#263f22' }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, LEN + 700), new THREE.MeshLambertMaterial({ color: '#35592b' }));
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, LEN / 2); ground.receiveShadow = true;
   grp.add(ground);
   // road, kerbs and sidewalks: ribbons between two lateral offsets
@@ -167,7 +167,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
     grp.add(m);
   };
   for (const sgn of [-1, 1]) { ribbon(sgn * (HALF + 0.5), sgn * (HALF + 2.3), 0.06, '#8d8f8a'); ribbon(sgn * HALF, sgn * (HALF + 0.5), 0.05, '#bdbdb4'); }
-  ribbon(-HALF, HALF, 0.03, '#26272b');
+  ribbon(-HALF, HALF, 0.03, '#3c3e45');
   for (const sgn of [-1, 1]) ribbon(sgn * (HALF - 0.35), sgn * (HALF - 0.2), 0.045, '#d8d8d0');
   // centre dashes
   const nd = Math.ceil((LEN + 200) / 7);
