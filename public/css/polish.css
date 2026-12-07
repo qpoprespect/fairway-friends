@@ -42,3 +42,10 @@
 .ach:not(.done) .ico .ic + .ic { position: absolute; right: -5px; bottom: -3px; width: 15px; height: 15px; padding: 2px; border-radius: 50%; background: var(--felt, #17392a); color: var(--paper); filter: none; opacity: 1; stroke-width: 2.4; }
 .ach.done .ico .ic { stroke-width: 1.9; }
 .ach.done { box-shadow: inset 3px 0 0 var(--mustard); }
+
+/* checkboxes: same square, paper-outlined box in every state (the browser default left unchecked ones as a plain white square) */
+input[type='checkbox'] { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border: 2px solid var(--paper-d, #d9c9a3); border-radius: 2px; background: rgba(0, 0, 0, 0.22); display: inline-grid; place-content: center; cursor: pointer; }
+input[type='checkbox']::after { content: ''; width: 11px; height: 6px; border-left: 3px solid var(--ink, #15130f); border-bottom: 3px solid var(--ink, #15130f); transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform 0.1s; }
+input[type='checkbox']:checked { background: var(--mustard, #e9a92a); border-color: var(--mustard, #e9a92a); }
+input[type='checkbox']:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
+input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
