@@ -13,6 +13,9 @@ const PER_BEER = 0.22;
 const GAG_COST = 5; // beers you lose when you gag it up for a steady shot
 const BLACKOUT_AT = 50; // the 51st beer is the coin flip
 const WASTED_AT = 20; // after this many a little tunnel vision starts...
+const DOUBLE_AT = 30; // beer goggles (double vision) from here
+// piecewise-linear lookup: pts = [[x, y], ...] sorted by x; flat before the first and after the last
+const ramp = (x, pts) => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + (y1 - y0) * (x - x0) / (x1 - x0); } return pts[pts.length - 1][1]; };
 const BAD_AT = 40; // ...and from here it gets BAD, worse with every beer till the blackout
 const LINES = [
   ['Are you a birdie? Because you just made my day under par.', 0.7],
@@ -234,8 +237,22 @@ export class Beer {
   hungover() { return this.hangover > 0 && !this.dead && !this.died; }
 
   /** 0 below 20 beers, a little up to 40, then rising fast to 1 at 50: how wasted you are (sway, tunnel vision, muffled sound). */
-  /** Beer goggles territory: past 40 beers (40 for a middleweight; your weight class shifts it). */
-  goggled() { return this.units > WASTED_AT; } // (a little double vision from 20, more with every beer)
+  /** Beer goggles territory: from 30 beers (your weight class shifts it). */
+  goggled() { return !this.died && this.units >= DOUBLE_AT; } // (double vision from 30, more with every beer)
+
+  /** What being drunk looks like, by beers (your weight's): one ladder from the first beer to the blackout at 50.
+   *  1-10 slight wobble · 10-20 more wobble, slight tunnel vision, yellow tint · 20-30 all stronger ·
+   *  30-40 double vision too, and a little blur · 40-50 worse with every beer until the blackout. */
+  stage() {
+    const u = this.died ? 0 : this.units;
+    return {
+      wobble: ramp(u, [[0, 0], [1, 0.08], [10, 0.3], [20, 0.6], [30, 0.85], [40, 1.15], [50, 1.8]]),
+      tunnel: ramp(u, [[10, 0], [20, 0.3], [30, 0.45], [40, 0.65], [50, 0.95]]),
+      tint: ramp(u, [[10, 0], [20, 0.45], [30, 0.55], [50, 0.75]]),
+      double: u >= DOUBLE_AT ? ramp(u, [[DOUBLE_AT, 0], [BLACKOUT_AT, 1]]) : -1, // -1: none yet; 0..1 how bad
+      blur: ramp(u, [[DOUBLE_AT, 0], [40, 1], [50, 2.6]]),
+    };
+  }
 
   wasted() {
     if (this.died || this.units <= WASTED_AT) return 0;

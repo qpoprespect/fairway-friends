@@ -21,10 +21,11 @@ const DrunkShader = {
     uContrast: { value: 1 },
     uGhost: { value: 0 }, // double-vision strength 0..1
     uGhostOff: { value: new THREE.Vector2() }, // offset of the second image, in uv
+    uTint: { value: 0 }, // beer-yellow tint 0..1
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uBlur, uSat, uBright, uContrast, uGhost; uniform vec2 uGhostOff;
+    uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uBlur, uSat, uBright, uContrast, uGhost, uTint; uniform vec2 uGhostOff;
     varying vec2 vUv;
     vec3 tap(vec2 uv) {
       if (uBlur < 0.05) return texture2D(tDiffuse, uv).rgb;
@@ -40,6 +41,10 @@ const DrunkShader = {
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, uSat);
       c = ((c - 0.5) * uContrast + 0.5) * uBright;
+      // looking through a pint glass: warm yellow over everything, a little stronger toward the edges
+      vec2 e = vUv - 0.5;
+      float tk = uTint * (0.7 + 0.6 * dot(e, e) * 2.0);
+      c = mix(c, c * vec3(1.08, 0.95, 0.55) + vec3(0.06, 0.04, 0.0), clamp(tk, 0.0, 1.0));
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`,
 };
@@ -68,7 +73,7 @@ export class Post {
     this.drunk.uniforms.uRes.value.copy(d);
   }
 
-  /** fx: { blur (CSS px), sat, bright, contrast, ghost, gx, gy } or null. */
+  /** fx: { blur (CSS px), sat, bright, contrast, tint, ghost, gx, gy } or null. */
   render(scene, camera, { bloom = false, fx = null } = {}) {
     this.renderPass.scene = scene;
     this.renderPass.camera = camera;
@@ -78,7 +83,7 @@ export class Post {
     if (fx) {
       u.uBlur.value = (fx.blur || 0) * this.renderer.getPixelRatio() * 1.4;
       u.uSat.value = fx.sat ?? 1; u.uBright.value = fx.bright ?? 1; u.uContrast.value = fx.contrast ?? 1;
-      u.uGhost.value = fx.ghost || 0; u.uGhostOff.value.set(fx.gx || 0, fx.gy || 0);
+      u.uTint.value = fx.tint || 0; u.uGhost.value = fx.ghost || 0; u.uGhostOff.value.set(fx.gx || 0, fx.gy || 0);
     }
     this.composer.render();
   }

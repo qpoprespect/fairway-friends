@@ -1393,7 +1393,9 @@ export class Game {
     if (pid !== this.myId) return this.beerLevel(pid);
     // past 20 beers it keeps stacking beyond the normal max (up to 1.8 at 50)
     if (this.beer?.steady) return 0; // just gagged it all up at the ball: rock steady for this shot
-    return (this.beerLevel(pid) + 0.8 * (this.beer?.wasted() || 0) + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1); // hungover: shaky hands
+    // by beer count (see beer.stage()): slight for the first 10, more by 20, and so on up to 1.8 at the blackout
+    const wob = this.beer ? this.beer.stage().wobble : this.beerLevel(pid);
+    return (wob + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1); // hungover: shaky hands
   }
 
   beerLevel(pid = this.myId) {
@@ -1420,19 +1422,19 @@ export class Game {
       const gs = (this._gog ||= { on: false, until: now + 1500 });
       if (now >= gs.until) {
         gs.on = !gs.on;
-        const lv = b.wasted() || 0; // a touch at 20 beers: short, rare spells; near the blackout it hardly stops
-        gs.until = now + (gs.on ? 2500 + 5000 * lv + Math.random() * 2500 : Math.max(1500, 12000 - 10000 * lv) + Math.random() * 5000);
+        const lv = Math.max(0, b.stage().double); // from 30 beers: regular spells; near the blackout it hardly stops
+        gs.until = now + (gs.on ? 3500 + 6000 * lv + Math.random() * 2500 : Math.max(1200, 7000 - 6000 * lv) + Math.random() * 3000);
         gs.t0 = now;
       }
       const left = gs.until - now, since = now - gs.t0;
       const fade = gs.on ? Math.min(1, since / 700, left / 700) : 0;
       if (fade > 0) {
-        const lv = b.wasted() || 0, t = now / 1000, amp = (0.006 + 0.042 * lv) * fade;
-        ghost = (0.2 + 0.32 * lv) * fade;
+        const lv = Math.max(0, b.stage().double), t = now / 1000, amp = (0.012 + 0.036 * lv) * fade;
+        ghost = (0.3 + 0.25 * lv) * fade;
         gx = Math.sin(t * 1.6) * amp + amp * 0.6; gy = -Math.cos(t * 1.1) * amp * 0.35;
       }
     }
-    const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || ghost > 0.001;
+    const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || (look.tint || 0) > 0.01 || ghost > 0.001;
     this.drunkFx = any ? { ...look, ghost, gx, gy } : null;
   }
 
@@ -1452,28 +1454,29 @@ export class Game {
     const el = $('hud-beer');
     const on = !!(s && s.beer);
     el.classList.toggle('hidden', !on);
-    const L = this.beerLevel();
-    $('beer-fx').style.opacity = String(Math.min(0.85, this.sway() * 0.85));
-    // after 20 beers: a little tunnel vision, after 40 it gets bad (blur, muffled ears), blur and muffled ears, stacking with every beer
-    const w = this.beer?.wasted() || 0, hung = !!this.beer?.hungover();
-    if (w !== this._wasted || hung !== this._hung) {
-      this._wasted = w; this._hung = hung;
+    // the drunk ladder by beer count (beer.stage()): yellow tint and tunnel vision from 10, double vision from 30, blur, muffled ears
+    const st = this.beer?.stage() || { tunnel: 0, tint: 0, blur: 0 }, hung = !!this.beer?.hungover();
+    $('beer-fx').style.opacity = String(Math.min(0.85, st.tint * 0.9)); // warm amber glow at the edges
+    const w = Math.round(st.tunnel * 50) / 50;
+    const key = w + '|' + Math.round(st.tint * 50) + '|' + Math.round(st.blur * 20);
+    if (key !== this._wasted || hung !== this._hung) {
+      this._wasted = key; this._hung = hung;
       $('wasted-fx').style.opacity = String(w);
       $('hangover-fx').classList.toggle('on', hung); // throbbing headache glare
       // blur + washed out when wasted, too bright when hungover: drawn by the GPU drunk pass (post.js), not a CSS filter
-      const look = { blur: 0, sat: 1, bright: 1, contrast: 1 };
-      if (w > 0.05) { look.blur = w * 2.6; look.sat *= 1 - w * 0.4; }
+      const look = { blur: st.blur, sat: 1 - st.blur * 0.12, bright: 1, contrast: 1, tint: st.tint };
       if (hung) { look.bright *= 1.22; look.contrast *= 0.86; look.sat *= 0.8; } // everything's too bright
       this._drunkLook = look;
       this.app.renderer.domElement.style.filter = '';
-      this.app.audio.setMuffle(Math.max(w, hung ? 0.25 : 0));
+      this.app.audio.setMuffle(Math.max(w * 0.8, hung ? 0.25 : 0));
     }
     // came back into a match you'd already died in
     if (s?.dead?.[this.myId] && this.beer && !this.beer.died) { this.beer.died = this.beer.dead = true; }
     if (!on) return;
     const beers = s.beers?.[this.myId] || 0;
-    const words = ['Sober', 'Buzzed', 'Tipsy', 'Wobbly', 'Drunk', 'Hammered'];
-    el.textContent = `🍺 × ${beers} • ${words[Math.min(words.length - 1, Math.round(L * (words.length - 1)))]}`;
+    const u = this.beer?.units || 0; // (your weight's beers: the same ladder as the effects)
+    const word = u <= 0 ? 'Sober' : u < 10 ? 'Buzzed' : u < 20 ? 'Tipsy' : u < 30 ? 'Wobbly' : u < 40 ? 'Seeing double' : 'Hammered';
+    el.textContent = `🍺 × ${beers} • ${word}`;
   }
 
   // ---------------------------------------------------------------- read the green
