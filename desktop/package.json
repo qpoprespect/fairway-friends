@@ -8,7 +8,7 @@
   "scripts": {
     "prepare-app": "node prepare.cjs",
     "start": "node prepare.cjs && electron .",
-    "dist:win": "node prepare.cjs && electron-builder --win dir --x64",
+    "dist:win": "node prepare.cjs && electron-builder --win dir nsis --x64",
     "dist:linux": "node prepare.cjs && electron-builder --linux dir --x64"
   },
   "devDependencies": {
@@ -30,7 +30,10 @@
       "build/icon.png"
     ],
     "win": {
-      "target": "dir",
+      "target": [
+        "dir",
+        "nsis"
+      ],
       "icon": "build/icon.png"
     },
     "linux": {
@@ -38,6 +41,17 @@
       "icon": "build/icon.png",
       "executableName": "bogeys-and-brews"
     },
-    "asar": true
-  }
+    "asar": true,
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Bogeys & Brews",
+      "runAfterFinish": true,
+      "artifactName": "BogeysAndBrews-Setup.exe",
+      "uninstallDisplayName": "Bogeys & Brews"
+    }
+  },
+  "author": "Bogeys & Brews"
 }

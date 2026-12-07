@@ -33,6 +33,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Windows version of Bogeys & Brews. Download BogeysAndBrews-Windows.zip below, unzip it, and double-click BogeysAndBrews.exe. If Windows says it protected your PC, click More info, then Run anyway. Built $(date -u +'%Y-%m-%d %H:%M') UTC from ${GITHUB_SHA::7}."
+          NOTES="Windows version of Bogeys & Brews. Download BogeysAndBrews-Setup.exe below and double-click it: the game installs and opens, with a desktop shortcut. (The zip is the unpacked version, for uploading to Steam.) If Windows says it protected your PC, click More info, then Run anyway. Built $(date -u +'%Y-%m-%d %H:%M') UTC from ${GITHUB_SHA::7}."
           gh release delete desktop-latest --yes --cleanup-tag || true
-          gh release create desktop-latest BogeysAndBrews-Windows.zip --title "Bogeys & Brews for Windows (latest)" --notes "$NOTES" --target "$GITHUB_SHA"
+          gh release create desktop-latest desktop/dist/BogeysAndBrews-Setup.exe BogeysAndBrews-Windows.zip --title "Bogeys & Brews for Windows (latest)" --notes "$NOTES" --target "$GITHUB_SHA"
