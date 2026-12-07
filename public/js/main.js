@@ -403,19 +403,28 @@ class App {
     for (const o of this.world.obstacleMeshes || []) o.visible = false;
     if (this.world.pinMarker) this.world.pinMarker.visible = false;
     const heights = [1.2, 0.8, 0.5];
-    const offs = [0, -1.6, 1.6];
-    const cols = ['#ffd23f', '#d9dee6', '#d08a4a'];
+    const offs = [0, 1.6, -1.6]; // 2nd on the viewer's left, 3rd on the right, like a real podium
+    const tones = [['#e3a826', '#f7d76e'], ['#bcc4cf', '#e8ecf1'], ['#b06c33', '#dba066']];
     this.podium = [];
     standings.forEach((r, i) => {
       const p = snap.players.find((q) => q.id === r.id);
       const ch = new Character(p?.cosmetics || r.cosmetics || {});
       let pos;
       if (i < 3) {
-        const block = new THREE.Mesh(new THREE.BoxGeometry(1.5, heights[i], 1.5), new THREE.MeshStandardMaterial({ color: cols[i], metalness: 0.3, roughness: 0.4 }));
+        // painted podium step: body, a lighter top lip and the place number on the front (faces the camera, same way the golfers do)
+        const h = heights[i], block = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, h, 1.5), new THREE.MeshStandardMaterial({ color: tones[i][0], metalness: 0.2, roughness: 0.55, emissive: tones[i][0], emissiveIntensity: 0.28 }));
+        const lip = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.07, 1.62), new THREE.MeshStandardMaterial({ color: tones[i][1], metalness: 0.4, roughness: 0.35 }));
+        lip.position.y = h / 2 - 0.035;
+        const sz = Math.min(0.7, h * 0.66);
+        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(sz, sz), new THREE.MeshStandardMaterial({ map: podiumNumber(i + 1), transparent: true, roughness: 0.6 }));
+        plaque.position.set(0, -0.04, 0.752);
+        body.castShadow = body.receiveShadow = lip.castShadow = true;
+        block.add(body, lip, plaque);
+        block.rotation.y = Math.atan2(dir.x, dir.z);
         pos = center.clone().addScaledVector(side, offs[i]);
         const gy = f.height(pos.x, pos.z);
         block.position.set(pos.x, gy + heights[i] / 2, pos.z);
-        block.castShadow = block.receiveShadow = true;
         this.world.scene.add(block);
         this.podium.push(block);
         pos.y = gy + heights[i];
@@ -571,3 +580,17 @@ window.addEventListener('DOMContentLoaded', () => {
     $('loading').innerHTML = `<div class="load-err">Failed to start: ${e.message}<br>Your browser needs WebGL support.</div>`;
   }
 });
+
+const _podNum = {};
+/** The big place number painted on the front of a podium step. */
+function podiumNumber(n) {
+  if (_podNum[n]) return _podNum[n];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = 'rgba(255,255,255,0.012)'; x.fillRect(0, 0, 128, 128);
+  x.font = '400 112px "Alfa Slab One", Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillStyle = 'rgba(21,19,15,0.88)'; x.fillText(String(n), 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (_podNum[n] = t);
+}
