@@ -419,7 +419,7 @@ export class Beer {
     btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
     // zyn tin (made here so it needs no markup): how many you've got and whether one's in
     let z = $('hud-zyn');
-    if (!z && btn.parentElement) { z = document.createElement('div'); z.id = 'hud-zyn'; z.className = 'hud-puke'; z.style.background = 'rgba(40, 170, 120, 0.92)'; btn.parentElement.appendChild(z); }
+    if (!z && btn.parentElement) { z = document.createElement('div'); z.id = 'hud-zyn'; z.className = 'hud-puke'; btn.parentElement.appendChild(z); }
     if (z) {
       const p = this.game.app.profile, n = count(p, 'zyn') + count(p, 'zyn-max');
       const zt = !show ? '' : this.zynFactor < 1 ? '🟢 pouch in — steady' : n > 0 ? `🟢 Z pillow pouch ×${n}` : '';
@@ -428,7 +428,7 @@ export class Beer {
     }
     // hangover chip
     let hc = $('hud-hang');
-    if (!hc && btn.parentElement) { hc = document.createElement('div'); hc.id = 'hud-hang'; hc.className = 'hud-puke'; hc.style.background = 'rgba(150, 70, 160, 0.92)'; btn.parentElement.appendChild(hc); }
+    if (!hc && btn.parentElement) { hc = document.createElement('div'); hc.id = 'hud-hang'; hc.className = 'hud-puke'; btn.parentElement.appendChild(hc); }
     if (hc) {
       const ht = show && this.hungover() ? `🤕 Hungover (${this.hangover} hole${this.hangover > 1 ? 's' : ''}) • ${count(this.game.app.profile, 'pedialyte') > 0 ? `P = Pedialyte (${count(this.game.app.profile, 'pedialyte')})` : 'get Pedialyte in the Pro Shop'}` : '';
       if (hc._t !== ht) { hc._t = ht; hc.textContent = ht; }
