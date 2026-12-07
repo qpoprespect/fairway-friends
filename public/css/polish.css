@@ -35,3 +35,17 @@
 #hud-zyn { border-left-color: #2f8a5b; }
 #hud-hang { border-left-color: #8b4a99; }
 .hud-puke .ic-green { color: #2c7a45; } .hud-puke .ic-bone { color: #3a3226; } .hud-puke .ic { vertical-align: -0.2em; margin-right: 2px; }
+/* achievements: every card keeps its own picture (dimmed until earned) with a small padlock, instead of 17 identical locks */
+.ach .ico { position: relative; display: inline-block; flex: none; width: 34px; height: 34px; line-height: 34px; text-align: center; }
+.ach .ico .ic { width: 30px; height: 30px; vertical-align: middle; stroke-width: 1.7; }
+.ach:not(.done) .ico .ic:first-child { opacity: 0.38; filter: grayscale(0.85); }
+.ach:not(.done) .ico .ic + .ic { position: absolute; right: -5px; bottom: -3px; width: 15px; height: 15px; padding: 2px; border-radius: 50%; background: var(--felt, #17392a); color: var(--paper); filter: none; opacity: 1; stroke-width: 2.4; }
+.ach.done .ico .ic { stroke-width: 1.9; }
+.ach.done { box-shadow: inset 3px 0 0 var(--mustard); }
+
+/* checkboxes: same square, paper-outlined box in every state (the browser default left unchecked ones as a plain white square) */
+input[type='checkbox'] { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; border: 2px solid var(--paper-d, #d9c9a3); border-radius: 2px; background: rgba(0, 0, 0, 0.22); display: inline-grid; place-content: center; cursor: pointer; }
+input[type='checkbox']::after { content: ''; width: 11px; height: 6px; border-left: 3px solid var(--ink, #15130f); border-bottom: 3px solid var(--ink, #15130f); transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform 0.1s; }
+input[type='checkbox']:checked { background: var(--mustard, #e9a92a); border-color: var(--mustard, #e9a92a); }
+input[type='checkbox']:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
+input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }

@@ -528,7 +528,7 @@ export class UI {
     } else {
       body.innerHTML = `<div class="ach-grid">${ACHIEVEMENTS.map((a) => {
         const done = !!p.ach.done[a.id], prog = achProgress(p, a);
-        return `<div class="ach ${done ? 'done' : ''}"><span class="ico">${done ? a.icon : '🔒'}</span><div><b>${a.name}</b><small>${a.desc}</small>
+        return `<div class="ach ${done ? 'done' : ''}"><span class="ico">${a.icon}${done ? '' : '🔒'}</span><div><b>${a.name}</b><small>${a.desc}</small>
           ${prog != null && !done ? `<div class="ach-bar"><div style="width:${(prog / a.goal[1]) * 100}%"></div></div><small>${prog}/${a.goal[1]}</small>` : ''}
           ${a.cash ? `<span class="ach-cash">${done ? '✓ ' : ''}$${a.cash}</span>` : ''}</div></div>`;
       }).join('')}</div>`;
