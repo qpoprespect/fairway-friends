@@ -324,6 +324,7 @@ export class Game {
         if (ev.penalty === 'water') this.flash(`${name === 'You' ? 'Splash!' : name + ' found the water'} +1 penalty`, 'bad');
         else if (ev.penalty === 'ob') this.flash(`${name === 'You' ? 'Out of bounds!' : name + ' went out of bounds'} +1 penalty`, 'bad');
         if (ev.pickedUp) this.flash(`${name} picked up (max strokes)`, 'bad');
+        if (ev.gimme) { this.flash(`🦯 Gimme stick! ${name === 'You' ? 'You tap' : name + ' taps'} it in from ${ev.gimme} ft (+1 stroke)`, 'good'); this.app.audio.cup?.(); }
         break;
       }
       case 'timeout':

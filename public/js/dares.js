@@ -6,11 +6,11 @@ import { addMoney } from './shop.js';
 
 const $ = (id) => document.getElementById(id);
 export const DARE_LIST = [
-  ['gag', '🤮', 'Gag it up', 30],
-  ['nobeer', '🚫', 'No beer next hole', 50],
-  ['blackout', '💀', 'Black out right now', 100],
-  ['eyes', '😑', 'Hit your next shot with your eyes closed', 75],
-  ['putter', '🏒', 'Hit your next shot with the putter', 60],
+  ['gag', '🤮', 'Gag it up', 300],
+  ['nobeer', '🚫', 'No beer next hole', 500],
+  ['blackout', '💀', 'Black out right now', 1000],
+  ['eyes', '😑', 'Hit your next shot with your eyes closed', 750],
+  ['putter', '🏒', 'Hit your next shot with the putter', 600],
 ];
 const BY = Object.fromEntries(DARE_LIST.map(([k, icon, label, amt]) => [k, { icon, label, amt, shot: k === 'eyes' || k === 'putter' }]));
 const DID_KEY = 'ff.daresDid';

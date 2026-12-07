@@ -22,13 +22,16 @@ const ROAM_FALLBACK_MS = +(globalThis.process?.env?.ROAM_FALLBACK_MS || 90000); 
 export const BET_AMOUNTS = [50, 100, 250, 500];
 /** 😈 Dares: what you can dare a friend to do, and what you pay them if they do it. `shot` dares apply to their next swing. */
 export const DARES = {
-  gag: { label: 'Gag it up', amt: 30 },
-  nobeer: { label: 'No beer next hole', amt: 50 },
-  blackout: { label: 'Black out right now', amt: 100 },
-  eyes: { label: 'Hit your next shot with your eyes closed', amt: 75, shot: true },
-  putter: { label: 'Hit your next shot with the putter', amt: 60, shot: true },
+  gag: { label: 'Gag it up', amt: 300 },
+  nobeer: { label: 'No beer next hole', amt: 500 },
+  blackout: { label: 'Black out right now', amt: 1000 },
+  eyes: { label: 'Hit your next shot with your eyes closed', amt: 750, shot: true },
+  putter: { label: 'Hit your next shot with the putter', amt: 600, shot: true },
 };
 export const DARE_MS = 15000;
+// 🦯 the gimme stick: after this many beers, a ball that stops within 10 ft of the cup is picked up (one more stroke, holed)
+export const GIMME_BEERS = 25;
+export const GIMME_M = 3.05; // 10 ft
 const STRIKE_CHANCE = +(globalThis.process?.env?.STRIKE_CHANCE ?? 0.1); // (tests can force it)
 const ITEM_GONE_MS = 1e9; // 'until it comes back' for a pickup that never does
 const FIRE_GAP_MS = 1200;
@@ -551,6 +554,11 @@ export class Room {
         b.pos = f.pos.map(Number);
         b.surface = String(f.surface || 'rough');
       }
+      let gimme = 0;
+      if (!b.done && !penalty && m.beer && (m.beers?.[id] || 0) >= GIMME_BEERS && b.strokes + 1 <= m.maxStrokes) {
+        const d = this._distToPin(id);
+        if (d <= GIMME_M) { gimme = d; b.strokes += 1; b.holed = true; b.done = true; b.surface = 'cup'; } // tapped in with the stick
+      }
       this._checkMax(id);
       m.ready = m.ready.filter((pid) => pid !== id);
       if (m.roam && !b.done && !penalty) {
@@ -566,7 +574,7 @@ export class Room {
         this._timeout(check, ROAM_FALLBACK_MS);
       }
       const rel = b.strokes - m.par;
-      this._sendMatch({ type: 'shotResult', playerId: id, penalty, holed: b.holed, strokes: b.strokes, rel, pickedUp: b.done && !b.holed });
+      this._sendMatch({ type: 'shotResult', playerId: id, penalty, holed: b.holed, strokes: b.strokes, rel, pickedUp: b.done && !b.holed, gimme: gimme ? Math.round(gimme * 3.281) || 1 : 0 });
       if (this._isBot(id) && !penalty) this._botWalk(id);
       this._timeout(() => this._nextTurn(), AFTER_SHOT_MS + (b.holed ? 2200 : 0));
     }, duration * 1000 + 700);
