@@ -17,7 +17,7 @@
 
 /* beer board empty state: the board rows are a 3-column grid, so a plain message got squeezed into the 26px rank column */
 .beer-board li.empty { display: block; grid-column: 1 / -1; font: 500 15px Barlow; line-height: 1.35; padding: 8px 4px; }
-.beer-board li:nth-child(-n+3) .rk .ic, .results .rk .ic { width: 22px; height: 22px; vertical-align: middle; }
+.beer-board li:nth-child(-n+3) .rk .ic, .res-row .rk .ic { width: 24px; height: 24px; vertical-align: middle; }
 /* ---- bottom-left beer HUD: ticket/label look instead of glossy gradients and neon pills ---- */
 .hud-beerbtn { display: block; text-align: left; background: var(--mustard); color: var(--ink); border: 2px solid var(--ink); border-radius: 2px;
   padding: 7px 12px 6px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5); font: 700 17px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; text-transform: uppercase; }
