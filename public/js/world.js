@@ -943,7 +943,7 @@ export class World {
     if (decor.includes('flowerPurple')) flowerCols.push('#a86bff', '#7fb2ff', '#d9b8ff');
     if (flowerCols.length) {
       const N = q === 'low' ? 160 : 900;
-      const mesh = new THREE.InstancedMesh(crossedCardGeo(0.34), new THREE.MeshLambertMaterial({ map: flowerTexture(), alphaTest: 0.5, side: THREE.DoubleSide }), N);
+      const mesh = new THREE.InstancedMesh(crossedCardGeo(0.34), new THREE.MeshLambertMaterial({ map: flowerTexture(), alphaTest: 0.5 }), N);
       const m4 = new THREE.Matrix4(), col = new THREE.Color(), pos = new THREE.Vector3(), q4 = new THREE.Quaternion(), sc = new THREE.Vector3(), e = new THREE.Euler();
       let n = 0;
       const clumps = q === 'low' ? 14 : 70;
@@ -1256,18 +1256,30 @@ export class World {
       trees.push({ x: cx, z: cz, y: 0, type: types[Math.floor(rnd() * types.length)], s: 0.6 + rnd() * 0.5, rot: rnd() * 6 });
     }
     this._buildTrees(trees);
-    // flower beds
-    const fl = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.07, 0), new THREE.MeshLambertMaterial(), 500);
-    const col = new THREE.Color();
+    // flower beds: painted blossoms in clumps around the course (not single dots scattered at random)
+    const FN = 520;
+    const fl = new THREE.InstancedMesh(crossedCardGeo(0.42), new THREE.MeshLambertMaterial({ map: flowerTexture(), alphaTest: 0.5 }), FN);
+    const col = new THREE.Color(), pos = new THREE.Vector3(), q4 = new THREE.Quaternion(), sc = new THREE.Vector3(), eu = new THREE.Euler();
+    const palette = ['#ff4d6d', '#ffd23f', '#ffffff', '#a86bff', '#ff8a3d'];
+    const inside = (x, z) => x > b.minX - 0.5 && x < b.maxX + 0.5 && z > b.minZ - 0.5 && z < b.maxZ + 0.5;
     let n = 0;
-    for (let i = 0; i < 2000 && n < 500; i++) {
-      const x = b.minX - 14 + rnd() * (b.maxX - b.minX + 28), z = b.minZ - 14 + rnd() * (b.maxZ - b.minZ + 28);
-      if (x > b.minX - 0.5 && x < b.maxX + 0.5 && z > b.minZ - 0.5 && z < b.maxZ + 0.5) continue;
-      fl.setMatrixAt(n, m4.makeTranslation(x, 0.05, z));
-      fl.setColorAt(n, col.set(['#ff4d6d', '#ffd23f', '#ffffff', '#a86bff', '#ff8a3d'][Math.floor(rnd() * 5)]));
-      n++;
+    for (let c = 0; c < 600 && n < FN; c++) {
+      const cx = b.minX - 14 + rnd() * (b.maxX - b.minX + 28), cz = b.minZ - 14 + rnd() * (b.maxZ - b.minZ + 28);
+      if (inside(cx, cz)) continue;
+      const base = palette[Math.floor(rnd() * palette.length)], alt = palette[Math.floor(rnd() * palette.length)];
+      const cnt = 6 + Math.floor(rnd() * 6), rad = 0.6 + rnd() * 1.1;
+      for (let k = 0; k < cnt && n < FN; k++) {
+        const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * rad, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+        if (inside(x, z)) continue;
+        const sz = 0.75 + rnd() * 0.6;
+        pos.set(x, 0, z); q4.setFromEuler(eu.set(0, rnd() * 3.14, 0)); sc.set(sz, sz * (0.9 + rnd() * 0.4), sz);
+        fl.setMatrixAt(n, m4.compose(pos, q4, sc));
+        fl.setColorAt(n, col.set(rnd() < 0.8 ? base : alt));
+        n++;
+      }
     }
     fl.count = n;
+    fl.frustumCulled = false;
     g.add(fl);
   }
 
@@ -1491,7 +1503,7 @@ function crossedCardGeo(w) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); // light from above, like grass
-  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  g.setIndex([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 4, 6, 5, 4, 7, 6]); // each card drawn from both sides with the same (upward) normals, so the back isn't lit like a back-face
   return g;
 }
 
