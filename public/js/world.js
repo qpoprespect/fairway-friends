@@ -2,6 +2,7 @@
 // flag & cup, mini golf walls and obstacles. Everything is procedural (no external assets).
 import * as THREE from 'three';
 import { mulberry32, Noise2D, smoothstep, clamp } from '/shared/noise.js';
+import { setMetalEnvTheme } from './envmap.js';
 import { windmillGateClosed } from '/shared/field.js';
 import { CUP_R } from '/shared/physics.js';
 
@@ -752,6 +753,7 @@ export class World {
     this.skyMat.uniforms.uSunSize.value = s.stars ? 3000 : 900;
     this.scene.fog = new THREE.FogExp2(C(s.fog), s.fogD);
     this.hemi.color = C(s.hemiSky); this.hemi.groundColor = C(s.hemiGround); this.hemi.intensity = s.hemiI;
+    setMetalEnvTheme(s, s.sunDir);
     this.sun.color = C(s.sun); this.sun.intensity = s.sunI;
   }
 
