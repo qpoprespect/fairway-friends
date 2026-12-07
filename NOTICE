@@ -1,0 +1,9 @@
+Third-party material bundled with Bogeys & Brews
+
+Icons (public/js/icons.js)
+  Lucide  - ISC licence   - https://lucide.dev   (Copyright (c) Lucide Contributors; portions Feather, MIT, (c) Cole Bemis)
+  Tabler Icons - MIT licence - https://tabler.io/icons  (Copyright (c) Paweł Kuna)
+  Permission to use, copy, modify and distribute these icons is granted under the licences above.
+
+Fonts (public/fonts)
+  Alfa Slab One, Barlow, Barlow Condensed - SIL Open Font License 1.1 (see the OFL-*.txt files in public/fonts)

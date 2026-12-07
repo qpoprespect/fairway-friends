@@ -423,7 +423,7 @@ export class Beer {
     if (z) {
       const p = this.game.app.profile, n = count(p, 'zyn') + count(p, 'zyn-max');
       const zt = !show ? '' : this.zynFactor < 1 ? '🟢 pouch in — steady' : n > 0 ? `🟢 Z pillow pouch ×${n}` : '';
-      if (z.textContent !== zt) z.textContent = zt;
+      if (z._t !== zt) { z._t = zt; z.textContent = zt; }
       z.classList.toggle('hidden', !zt);
     }
     // hangover chip
@@ -431,7 +431,7 @@ export class Beer {
     if (!hc && btn.parentElement) { hc = document.createElement('div'); hc.id = 'hud-hang'; hc.className = 'hud-puke'; hc.style.background = 'rgba(150, 70, 160, 0.92)'; btn.parentElement.appendChild(hc); }
     if (hc) {
       const ht = show && this.hungover() ? `🤕 Hungover (${this.hangover} hole${this.hangover > 1 ? 's' : ''}) • ${count(this.game.app.profile, 'pedialyte') > 0 ? `P = Pedialyte (${count(this.game.app.profile, 'pedialyte')})` : 'get Pedialyte in the Pro Shop'}` : '';
-      if (hc.textContent !== ht) hc.textContent = ht;
+      if (hc._t !== ht) { hc._t = ht; hc.textContent = ht; }
       hc.classList.toggle('hidden', !ht);
     }
     // gag chip (the old 'holding it in' chip): only at your ball when you've been drinking
@@ -439,7 +439,7 @@ export class Beer {
     if (t) {
       const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
       const gt = !show || this.dead ? '' : '';
-      if (t.textContent !== gt) t.textContent = gt;
+      if (t._t !== gt) { t._t = gt; t.textContent = gt; }
       t.classList.toggle('hidden', !gt);
       if (!t._gagBound) { t._gagBound = true; t.style.cursor = 'pointer'; t.style.pointerEvents = 'auto'; t.addEventListener('click', () => this.game.beer?.gag()); }
     }

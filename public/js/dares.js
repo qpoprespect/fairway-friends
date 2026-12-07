@@ -152,7 +152,7 @@ export class Dares {
     if (this.note) {
       const l = this.lock();
       const txt = l === 'eyes' ? '😑 Dare: next shot eyes closed' : l === 'putter' ? '🏒 Dare: next shot with the putter' : '';
-      if (this.note.textContent !== txt) this.note.textContent = txt;
+      if (this.note._t !== txt) { this.note._t = txt; this.note.textContent = txt; }
       this.note.classList.toggle('hidden', !txt);
     }
     if (!this.panel || this.panel.classList.contains('hidden')) return;

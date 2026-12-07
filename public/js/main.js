@@ -11,6 +11,7 @@ import { MenuDrive } from './menudrive.js';
 import { NIGHT_SKY } from './race.js';
 const NIGHT_HEMI = NIGHT_SKY.hemiSky;
 import { Post } from './post.js';
+import { watchIcons } from './icons.js';
 import { getField } from '/shared/field.js';
 import { GOLF_COURSE_IDS, COURSE_MAP } from '/shared/courses.js';
 import { ensureShop, awardMoney } from './shop.js';
@@ -72,6 +73,7 @@ class App {
     if (this.profile.named === false) this.ui.nameGate(go);
     else go();
     window.__app = this;
+    watchIcons(); // emoji -> the game's own icon set, everywhere in the UI
   }
 
   applyQuality(initial) {
