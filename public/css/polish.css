@@ -14,3 +14,19 @@
 .dare-pop button.primary { background: var(--mustard); color: var(--ink); border-color: var(--ink); }
 .dare-pop { background: var(--felt) !important; }
 .dare-panel .dare-list b, .bet-panel .dare-list b { color: var(--mustard); }
+
+/* in-game flash messages ("Perfect strike!", "215 yd • Deep Rough"): same square ticket look as the HUD, coloured edge by mood */
+.flash { background: rgba(21, 19, 15, 0.92); border: 0; border-left: 5px solid var(--mustard); border-radius: 2px; color: var(--paper); font: 700 21px "Barlow Condensed", sans-serif; letter-spacing: 0.4px; padding: 7px 16px 6px 14px; box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45); }
+.flash.bad { border-left-color: var(--brick, #c4432f); color: #ffd9d2; }
+.flash.good { border-left-color: #6fcf7f; color: var(--paper); }
+
+/* big in-game callouts (BIRDIE, EAGLE...): sign-painter lettering, a heavy ink outline and a hard drop shadow, in the house colours
+   (they were glowing neon green/blue/pink, which is the generic "game template" look) */
+.hud-big .txt { color: var(--paper); -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 rgba(0, 0, 0, 0.45); }
+.hud-big .who { color: var(--paper); text-shadow: 0 2px 0 var(--ink), 0 0 10px rgba(0, 0, 0, 0.7); }
+.hud-big.great .txt { color: var(--mustard); -webkit-text-stroke: 9px var(--ink); text-shadow: 0 7px 0 rgba(0, 0, 0, 0.45); }
+.hud-big.good .txt { color: var(--paper); -webkit-text-stroke: 8px var(--ink); }
+.hud-big.meh .txt { color: #f0b3a4; -webkit-text-stroke: 7px var(--ink); }
+.hud-big.epic .txt { background: linear-gradient(180deg, #ffe493, #eaa92b 58%, #c47612); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 0;
+  filter: drop-shadow(3px 0 0 var(--ink)) drop-shadow(-3px 0 0 var(--ink)) drop-shadow(0 3px 0 var(--ink)) drop-shadow(0 -3px 0 var(--ink)) drop-shadow(0 9px 0 rgba(0, 0, 0, 0.45)); }
+.hud-big .who.top { color: var(--paper); -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.45); }
