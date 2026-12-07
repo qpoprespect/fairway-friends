@@ -68,14 +68,14 @@ export class Bets {
     if (this.btn) {
       const b = this.mine();
       const txt = b ? `💰 $${b.amt} on ${b.on === g.myId ? 'you' : esc(g.playerName(b.on))} <b>K</b>` : '💰 Bet <b>K</b>';
-      if (this.btn.innerHTML !== txt) this.btn.innerHTML = txt;
+      if (this.btn._t !== txt) { this.btn._t = txt; this.btn.innerHTML = txt; }
       this.btn.classList.toggle('hidden', !isOpen);
     }
     const list = $('hud-bets');
     if (list) {
       const bets = Object.entries(s.bets || {});
       const html = bets.length && s.state === 'playing' ? `<div class="bets-head">💰 Bets${isOpen ? '' : ' (closed)'}</div>` + bets.map(([pid, b]) => `<div>${esc(g.playerName(pid))} → ${b.on === pid ? 'self' : esc(g.playerName(b.on))} <b>$${b.amt}</b></div>`).join('') : '';
-      if (list.innerHTML !== html) list.innerHTML = html;
+      if (list._t !== html) { list._t = html; list.innerHTML = html; }
       list.classList.toggle('hidden', !html);
     }
     if (!this.panel || this.panel.classList.contains('hidden')) return;

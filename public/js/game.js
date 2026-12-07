@@ -1363,7 +1363,7 @@ export class Game {
       const club = aim?.club || 'driver';
       $('hud-lie').textContent = `Lie: ${S?.label || surf}${S && S.lie < 1 && club !== 'putter' ? ` (${Math.round(S.lie * 100)}% power)` : ''}`;
       const cg = Math.round((this.courage() - 1) * 100);
-      $('hud-est').textContent = mine ? (this.estText || '') + (cg > 0 && club !== 'putter' ? ` • 🍺 +${cg}% courage` : '') : `${this.playerName(pid)}: ${CLUBS[club]?.name || ''}`;
+      { const t = mine ? (this.estText || '') + (cg > 0 && club !== 'putter' ? ` • 🍺 +${cg}% courage` : '') : `${this.playerName(pid)}: ${CLUBS[club]?.name || ''}`; const e = $('hud-est'); if (e._t !== t) { e._t = t; e.textContent = t; } }
     }
     // shot clock
     const clk = $('hud-clock');
@@ -1477,7 +1477,7 @@ export class Game {
     const beers = s.beers?.[this.myId] || 0;
     const u = this.beer?.units || 0; // (your weight's beers: the same ladder as the effects)
     const word = u <= 0 ? 'Sober' : u < 10 ? 'Buzzed' : u < 20 ? 'Tipsy' : u < 30 ? 'Wobbly' : u < 40 ? 'Seeing double' : 'Hammered';
-    el.textContent = `🍺 × ${beers} • ${word}`;
+    { const t = `🍺 × ${beers} • ${word}`; if (el._t !== t) { el._t = t; el.textContent = t; } }
   }
 
   // ---------------------------------------------------------------- read the green

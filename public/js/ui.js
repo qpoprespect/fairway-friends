@@ -1,5 +1,7 @@
 // Menu screens, lobby, customization, settings, pause & results UI.
 import { COURSES, COURSE_MAP } from '/shared/courses.js';
+import { itemArt, portrait, shopArt } from './itemart.js';
+import { BODY_TYPES } from './human.js';
 import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar, WEIGHTS, weightOf } from './cosmetics.js';
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
@@ -212,7 +214,7 @@ export class UI {
         else if (own) btn = `<button class="btn small" data-equip="${it.id}">Equip</button>`;
         else btn = `<button class="btn small primary" data-buy="${it.id}" ${p.money < it.price ? 'disabled' : ''}>${p.money < it.price ? `Need $${it.price - p.money} more` : `Buy $${it.price}`}</button>`;
         const have = it.kind === 'consumable' ? `<small class="have">You have ${count(p, it.id)}</small>` : '';
-        return `<div class="shop-card ${on ? 'on' : ''}"><div class="shop-ico">${it.icon}</div><div class="shop-info"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(it.desc)}</small>${have}</div><div class="shop-act">${it.price ? `<span class="price">$${it.price}</span>` : '<span class="price">free</span>'}${btn}</div></div>`;
+        return `<div class="shop-card ${on ? 'on' : ''}"><div class="shop-ico">${shopArt(it)}</div><div class="shop-info"><b>${escapeHtml(it.name)}</b><small>${escapeHtml(it.desc)}</small>${have}</div><div class="shop-act">${it.price ? `<span class="price">$${it.price}</span>` : '<span class="price">free</span>'}${btn}</div></div>`;
       }).join('') + '</div></div>').join('');
     $('shop-items').querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => {
       const r = buy(p, b.dataset.buy);
@@ -347,7 +349,7 @@ export class UI {
       if (p) {
         const char = CATALOG.character.find((c) => c.id === p.cosmetics?.character)?.name || 'Golfer';
         slots.push(`<div class="pslot filled ${p.id === app.net.playerId ? 'me' : ''}" style="--pc:${PLAYER_COLORS[i % 8]}">
-          <div class="pavatar" style="background:${p.cosmetics?.shirt || '#3a7bff'}">${avatarEmoji(p.cosmetics?.character)}</div>
+          <div class="pavatar" style="background:${p.cosmetics?.shirt || '#3a7bff'}">${avatarEmoji(p.cosmetics?.character, p.cosmetics?.shirt)}</div>
           <div class="pname"><span class="rank-badge">${badgeOf(p.cosmetics)}</span>${escapeHtml(p.name)}${p.id === room.hostId ? ' <span class="crown" title="Host">👑</span>' : ''}</div>
           <div class="pmeta">${p.bot ? '🤖 Bot' : char}${p.id === app.net.playerId ? ' • You' : ''}${p.connected ? '' : ' • reconnecting'}</div>${p.bot && host ? `<button class="pkick" data-kick="${escapeHtml(p.id)}" title="Remove bot">✕</button>` : ''}</div>`);
       } else if (host && !room.isPublic && room.settings.mode !== 'race' && i === room.players.length) slots.push(`<div class="pslot empty addbot" data-addbot="1" title="Add a computer player"><div class="pavatar">🤖</div><div class="pname">Add bot</div><div class="pmeta">click to add</div></div>`);
@@ -415,7 +417,7 @@ export class UI {
     const items = (cat, key) => CATALOG[cat].map((it) => {
       const unlocked = isUnlocked(p, cat, it.id);
       const sel = c[key] === it.id;
-      const sw = cat === 'ball' ? `<span class="ball-sw" style="background:${it.color};box-shadow:0 0 ${it.glow ? 12 : 0}px ${it.color}"></span>` : `<span class="item-ico">${itemIcon(cat, it.id)}</span>`;
+      const sw = cat === 'ball' ? `<span class="ball-sw" style="background:${it.color};box-shadow:0 0 ${it.glow ? 12 : 0}px ${it.color}"></span>` : `<span class="item-ico">${itemIcon(cat, it.id, c)}</span>`;
       return `<div class="item ${sel ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-cat="${cat}" data-key="${key}" data-id="${it.id}">${sw}<div class="item-name">${it.name}</div>${unlocked ? (it.desc ? `<div class="item-desc">${it.desc}</div>` : '') : `<div class="item-lock">🔒 Level ${it.unlock}</div>`}</div>`;
     }).join('');
     const swatches = (label, key, list) => `<div class="sw-label">${label}</div><div class="swatches">${list.map((col) => `<button class="swatch ${c[key] === col ? 'selected' : ''}" data-key="${key}" data-col="${col}" style="background:${col}"></button>`).join('')}</div>`;
@@ -562,18 +564,10 @@ export class UI {
   }
 }
 
-function avatarEmoji(ch) {
-  return { robot: '🤖', bear: '🐻', cat: '🐱', alien: '👽', bree: '🏌️‍♀️', cole: '🏌🏿', ace: '🏌️' }[ch] || '🏌️';
+function avatarEmoji(ch, shirt) {
+  return BODY_TYPES[ch] ? portrait(ch, shirt) : ch === 'robot' ? '🤖' : portrait('ace', shirt);
 }
 
-function itemIcon(cat, id) {
-  const icons = {
-    character: { ace: '🏌️', bree: '🏌️‍♀️', cole: '🏌🏿', maya: '🏌🏿‍♀️', kenji: '🏌🏻', rosa: '🏌🏼‍♀️', gus: '🏌🏼' },
-    hat: { none: '🚫', cap: '🧢', visor: '🕶️', bucket: '👒', beanie: '🚁', cowboy: '🤠', party: '🥳', tophat: '🎩', viking: '⚔️', crown: '👑', halo: '😇' },
-    pattern: { solid: '👕', stripes: '〰️', argyle: '🔷', polka: '⚪', plaid: '🟥', hawaiian: '🌺', tuxedo: '🤵' },
-    club: { classic: '🏌️', black: '🖤', wood: '🪵', candy: '🍬', neon: '⚡', lava: '🌋', gold: '🏆' },
-    victory: { jump: '🙌', dance: '💃', spin: '🌀', flex: '💪', twirl: '🎪', backflip: '🤸' },
-    ball: {},
-  };
-  return icons[cat]?.[id] || '⛳';
+function itemIcon(cat, id, c = {}) {
+  return itemArt(cat, id, { hatColor: c.hatColor, shirt: c.shirt });
 }

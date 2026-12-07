@@ -1,0 +1,23 @@
+/* Icons (see js/icons.js): one consistent set of line icons instead of system emoji. They size with the text and
+   take its colour unless the icon has a colour of its own (amber beer, red siren...). */
+.ic { width: 1.12em; height: 1.12em; vertical-align: -0.2em; flex: none; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ic + .ic { margin-left: 0.06em; }
+.ic-amber { color: #efb03a; } .ic-red { color: #e0583f; } .ic-green { color: #7fcf8b; } .ic-blue { color: #6fa8e8; }
+.ic-orange { color: #f08a32; } .ic-plum { color: #c58be0; } .ic-bone { color: #efe3c4; }
+/* on cream paper (cards, scorecards) the pale colours need to be deeper */
+.paper .ic-amber, .reel .ic-amber, .logo-card .ic-amber, .sc-card .ic-amber { color: #b97a0d; }
+.paper .ic-bone, .reel .ic-bone, .logo-card .ic-bone, .sc-card .ic-bone { color: #3a3226; }
+.paper .ic-green, .reel .ic-green, .logo-card .ic-green, .sc-card .ic-green { color: #2c7a45; }
+/* big icons (mode cards, shop rows, slot reels): thicker and larger */
+.mode-ico .ic, .shop-ico .ic, .slot-reel .ic, .reel .ic { width: 1em; height: 1em; stroke-width: 1.6; vertical-align: middle; }
+button .ic, .btn .ic { vertical-align: -0.18em; }
+.reel .ic-red { color: #b8321f; } .reel .ic-blue { color: #2c5fae; } .reel .ic-orange { color: #cc6a14; }
+
+/* illustrated cards (js/itemart.js) */
+.art { width: 1em; height: 1em; display: block; margin: 0 auto; overflow: visible; }
+.item-ico .art { width: 58px; height: 58px; } .item-ico .ic.big { width: 44px; height: 44px; display: block; margin: 7px auto; stroke-width: 1.7; }
+.shop-ico .art { width: 58px; height: 58px; } .shop-ico .ic.big { width: 40px; height: 40px; }
+.pavatar { overflow: hidden; } .pavatar .art { width: 100%; height: 100%; margin: 0; transform: translateY(4px); }
+.unlock .art { display: inline-block; width: 24px; height: 24px; vertical-align: middle; margin-right: 2px; }
+.item .art.swatch { filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.35)); }
+.ic-seven { stroke-width: 3.3; }

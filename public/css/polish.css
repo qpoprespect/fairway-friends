@@ -1,0 +1,16 @@
+/* Graphics polish (loaded last). In-game popups use the same solid felt-and-paper cards as the menus, not
+   see-through dark boxes. */
+.bet-panel, .dare-pop, .rizz, .party-ui, .race-results {
+  background: var(--felt) !important; color: var(--txt);
+  outline: 1px solid rgba(241, 230, 204, 0.25); outline-offset: -7px;
+}
+.bet-panel .bet-title, .dare-pop .dare-title { color: var(--paper) !important; }
+.dare-panel .bet-title { color: var(--paper) !important; }
+.bet-panel .bet-sub { color: var(--paper-d); opacity: 1; }
+.bet-panel button, .dare-pop button { background: var(--felt-2); border: 2px solid var(--line); color: var(--txt); }
+.bet-panel button:hover:not(:disabled), .dare-pop button:hover:not(:disabled) { background: var(--felt-3); }
+.bet-panel button.on, .dare-panel button.on { background: rgba(233, 169, 42, 0.22); border-color: var(--mustard); }
+.bet-panel button.primary, .dare-panel button.primary { background: var(--mustard); color: var(--ink); border-color: var(--ink); }
+.dare-pop button.primary { background: var(--mustard); color: var(--ink); border-color: var(--ink); }
+.dare-pop { background: var(--felt) !important; }
+.dare-panel .dare-list b, .bet-panel .dare-list b { color: var(--mustard); }

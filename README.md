@@ -130,6 +130,8 @@ public/js/          Browser client (three.js)
   game.js           In-match controller: input, camera, shot playback, HUD
   roam.js           Walking between shots, golf carts, the beer cart girl
   beer.js           Beer button: shotgun, throw up, blackout, rizz
+  icons.js          The game's icon set (Lucide / Tabler line icons) and the emoji -> icon swap that keeps the whole UI consistent
+  itemart.js        Flat illustrations for golfer portraits, hats, shirt patterns, clubs and Pro Shop products
   bets.js           Bets on the hole: the K panel, the bets list, paying out your win / loss once
   dares.js          Dares: the J panel, the accept / chicken-out popup, eyes-closed / putter shots, paying out
   race.js           The night race home after the round
