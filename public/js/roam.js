@@ -11,6 +11,34 @@ const damp = (k, dt) => 1 - Math.exp(-k * dt);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const lerpAngle = (a, b, t) => a + wrap(b - a) * t;
 
+// boardwalk planks: laid across the bridge, with a dark gap, wood grain, colour variation and a nail at each end
+let PLANK_TEX = null;
+function plankTexture() {
+  if (PLANK_TEX) return PLANK_TEX;
+  const W = 128, H = 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a2a1a'; g.fillRect(0, 0, W, H);
+  const n = 8, ph = H / n; // 8 planks per 1.9 m
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) {
+    const y0 = i * ph + 3, h = ph - 5;
+    const l = 40 + rnd() * 12, s = 36 + rnd() * 10, hue = 27 + rnd() * 6;
+    g.fillStyle = `hsl(${hue},${s}%,${l}%)`; g.fillRect(2, y0, W - 4, h);
+    for (let k = 0; k < 14; k++) { // grain
+      g.strokeStyle = `hsla(${hue},${s}%,${l - 12 + rnd() * 6}%,${0.25 + rnd() * 0.3})`; g.lineWidth = 0.6 + rnd();
+      const gy = y0 + 1 + rnd() * (h - 2); g.beginPath(); g.moveTo(2, gy); g.bezierCurveTo(W * 0.3, gy + (rnd() - 0.5) * 3, W * 0.7, gy + (rnd() - 0.5) * 3, W - 2, gy + (rnd() - 0.5) * 2); g.stroke();
+    }
+    g.fillStyle = 'rgba(25,16,8,0.75)'; // nails
+    for (const nx of [9, W - 9]) { g.beginPath(); g.arc(nx, y0 + h / 2, 2.2, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = 'rgba(255,235,200,0.12)'; g.fillRect(2, y0, W - 4, 2); // top-edge highlight
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+  return (PLANK_TEX = t);
+}
+
 const WALK = 4.6, SPRINT = 7.8, TURN = 2.6;
 const CART_MAX = 13, CART_REV = 4, CART_ACC = 6.5;
 const AT_BALL = 4.5;
@@ -346,7 +374,7 @@ export class Roam {
   /** Wooden bridges wherever her route crosses water. */
   _buildBridges() {
     const f = this.field, g = new THREE.Group();
-    const plank = new THREE.MeshStandardMaterial({ color: '#8a6238', roughness: 0.85 }), rail = new THREE.MeshStandardMaterial({ color: '#5e4127', roughness: 0.9 });
+    const plank = new THREE.MeshStandardMaterial({ color: '#ffffff', map: plankTexture(), roughness: 0.85 }), rail = new THREE.MeshStandardMaterial({ color: '#5e4127', roughness: 0.9 });
     const spans = (this.bridgeSpans = []);
     const span = (a, b, wide = 2.8) => {
       const ext = 3, len = Math.hypot(b.x - a.x, b.z - a.z) + ext * 2;
@@ -356,12 +384,30 @@ export class Roam {
       let y = -Infinity;
       for (let k = 0; k <= 10; k++) y = Math.max(y, this._pathY(a.x + (b.x - a.x) * k / 10, a.z + (b.z - a.z) * k / 10));
       y -= 0.02;
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(wide, 0.18, len), plank);
-      deck.position.set(mx, y - 0.09, mz); deck.rotation.y = yaw; deck.castShadow = deck.receiveShadow = true; g.add(deck);
-      for (const sd of [-wide / 2 + 0.05, wide / 2 - 0.05]) {
-        const r = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, len), rail);
-        r.position.set(mx + Math.cos(yaw) * sd, y + 0.25, mz - Math.sin(yaw) * sd); r.rotation.y = yaw; g.add(r);
+      // a real boardwalk: laid planks with gaps and nail heads, stringers underneath, and posts with a handrail
+      const br = new THREE.Group();
+      br.position.set(mx, y, mz); br.rotation.y = yaw;
+      const deckGeo = new THREE.BoxGeometry(wide, 0.14, len);
+      const uv = deckGeo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * len / 1.9);
+      const deck = new THREE.Mesh(deckGeo, [rail, rail, plank, rail, rail, rail]);
+      deck.position.y = -0.07; deck.castShadow = deck.receiveShadow = true; br.add(deck);
+      for (const sd of [-wide / 2 + 0.12, wide / 2 - 0.12, 0]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.3, len), rail);
+        beam.position.set(sd, -0.27, 0); beam.castShadow = true; br.add(beam);
       }
+      const nPost = Math.max(2, Math.round(len / 2.2)), gap = len / (nPost - 1);
+      for (const sd of [-wide / 2 + 0.06, wide / 2 - 0.06]) {
+        for (let k = 0; k < nPost; k++) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.0, 0.12), rail);
+          post.position.set(sd, 0.45, -len / 2 + k * gap); post.castShadow = true; br.add(post);
+        }
+        const top = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.07, len), plank);
+        top.position.set(sd, 0.96, 0); br.add(top);
+        const mid = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, len), rail);
+        mid.position.set(sd, 0.55, 0); br.add(mid);
+      }
+      g.add(br);
       spans.push({ mx, mz, yaw, half: len / 2, w: wide / 2 + 0.3 });
     };
     // 1) where the cart path crosses a creek
