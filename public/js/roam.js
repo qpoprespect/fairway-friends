@@ -29,8 +29,20 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   box(1.26, 0.42, 0.62, body, 0, 0.55, 0.85); // front cowl
   box(1.28, 0.08, 0.64, stripe, 0, 0.78, 0.85);
   box(1.26, 0.3, 0.9, body, 0, 0.47, -0.55); // rear deck
-  box(1.18, 0.12, 0.5, seat, 0, SEAT_Y - 0.06, -0.12); // seat
-  box(1.18, 0.5, 0.1, seat, 0, SEAT_Y + 0.25, -0.4); // backrest
+  // bench seat as two cushions with a split, and a stitched-looking back
+  for (const sx of [-0.295, 0.295]) {
+    box(0.55, 0.12, 0.5, seat, sx, SEAT_Y - 0.06, -0.12);
+    box(0.55, 0.46, 0.1, seat, sx, SEAT_Y + 0.25, -0.4).rotation.x = -0.08;
+  }
+  box(1.18, 0.02, 0.9, dark, 0, 0.375, 0.02); // floor mat
+  // body details: bumper, lights, fenders, side trim
+  box(1.32, 0.09, 0.1, chrome, 0, 0.36, 1.2);
+  box(1.3, 0.05, 0.05, stripe, 0, 0.62, 1.16);
+  const lamp = new THREE.MeshStandardMaterial({ color: '#fff6cf', emissive: '#fff0a8', emissiveIntensity: 0.6, roughness: 0.3 });
+  const tail = new THREE.MeshStandardMaterial({ color: '#b3141e', emissive: '#7a0a10', emissiveIntensity: 0.5, roughness: 0.4 });
+  for (const sx of [-0.45, 0.45]) { box(0.22, 0.1, 0.05, lamp, sx, 0.62, 1.18); box(0.16, 0.1, 0.05, tail, sx, 0.52, -1.02); }
+  for (const [x, z] of [[0.58, 0.78], [-0.58, 0.78], [0.58, -0.78], [-0.58, -0.78]]) box(0.2, 0.05, 0.62, body, x * 1.04, 0.5, z);
+  box(0.04, 0.1, 1.9, stripe, 0.64, 0.5, 0); box(0.04, 0.1, 1.9, stripe, -0.64, 0.5, 0);
   // roof
   const postGeo = new THREE.CylinderGeometry(0.025, 0.025, 1.35, 6);
   for (const [x, z] of [[0.58, 0.62], [-0.58, 0.62], [0.58, -0.62], [-0.58, -0.62]]) { const p = new THREE.Mesh(postGeo, chrome); p.position.set(x, 1.3, z); g.add(p); }
@@ -43,11 +55,17 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   wheel.position.set(SEATS.driver[0], 1.05, 0.42); wheel.rotation.x = -1.0; g.add(wheel);
   g.userData.steer = wheel;
   // wheels
-  const tyre = new THREE.CylinderGeometry(0.23, 0.23, 0.17, 14);
+  const tyre = new THREE.CylinderGeometry(0.23, 0.23, 0.17, 18);
   tyre.rotateZ(Math.PI / 2);
+  const tyreMat = M('#15171a', 0.95);
+  const hubGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.175, 12).rotateZ(Math.PI / 2);
+  const capGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.02, 8).rotateZ(Math.PI / 2);
   g.userData.wheels = [];
   for (const [x, z] of [[0.58, 0.78], [-0.58, 0.78], [0.58, -0.78], [-0.58, -0.78]]) {
-    const w = new THREE.Mesh(tyre, dark); w.position.set(x, 0.23, z); w.castShadow = true; g.add(w); g.userData.wheels.push(w);
+    const w = new THREE.Mesh(tyre, tyreMat); w.position.set(x, 0.23, z); w.castShadow = true; g.add(w); g.userData.wheels.push(w);
+    // silver hub with a darker centre, so you can see the wheel turn
+    const hub = new THREE.Mesh(hubGeo, chrome); hub.position.x = Math.sign(x) * 0.02; w.add(hub);
+    const cap = new THREE.Mesh(capGeo, dark); cap.position.x = Math.sign(x) * 0.095; w.add(cap);
   }
   if (girl) {
     // beer cooler on the back
@@ -56,7 +74,16 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   } else {
     // golf bags on the back
     const bag = new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10);
-    for (const x of [-0.25, 0.25]) { const b = new THREE.Mesh(bag, M(x < 0 ? '#1f3b73' : '#7a1f1f', 0.6)); b.position.set(x, 1.0, -0.82); b.rotation.x = -0.25; b.castShadow = true; g.add(b); }
+    const sticks = new THREE.CylinderGeometry(0.008, 0.008, 0.5, 4), head = new THREE.SphereGeometry(0.035, 8, 6);
+    for (const x of [-0.25, 0.25]) {
+      const bagMat = M(x < 0 ? '#1f3b73' : '#7a1f1f', 0.6);
+      const b = new THREE.Mesh(bag, bagMat); b.position.set(x, 1.0, -0.82); b.rotation.x = -0.25; b.castShadow = true; g.add(b);
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.28, 0.06), M('#e9e2d0', 0.7)); pocket.position.set(x, 0.86, -0.7); pocket.rotation.x = -0.25; g.add(pocket);
+      for (let k = 0; k < 4; k++) { // a few clubs poking out of the top, with head covers
+        const st = new THREE.Mesh(sticks, chrome); st.position.set(x + (k - 1.5) * 0.04, 1.5, -0.93 - k * 0.005); st.rotation.set(-0.25 + (k % 2 ? 0.12 : -0.05), 0, (k - 1.5) * 0.05); g.add(st);
+        const hd = new THREE.Mesh(head, M(['#d9b24a', '#f4f4f4', '#2c8c4a', '#c8402f'][(k + (x < 0 ? 0 : 2)) % 4], 0.6)); hd.position.set(x + (k - 1.5) * 0.04 + (k - 1.5) * 0.012, 1.76, -1.0 - k * 0.005); g.add(hd);
+      }
+    }
   }
   g.rotation.order = 'YXZ';
   mergeStatic(g, [...g.userData.wheels, wheel, ws]);

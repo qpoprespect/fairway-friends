@@ -37,7 +37,7 @@ const HAND_K = 1.18; // ...and bigger hands
 let TOON_RAMP = null;
 function toonRamp() {
   if (TOON_RAMP) return TOON_RAMP;
-  const d = new Uint8Array([150, 150, 150, 255, 208, 208, 208, 255, 255, 255, 255, 255]);
+  const d = new Uint8Array([128, 128, 128, 255, 178, 178, 178, 255, 222, 222, 222, 255]); // top tone kept under 255: full sun + ACES otherwise blows pale shirts out to white smears
   TOON_RAMP = new THREE.DataTexture(d, 3, 1, THREE.RGBAFormat);
   TOON_RAMP.minFilter = TOON_RAMP.magFilter = THREE.NearestFilter;
   TOON_RAMP.generateMipmaps = false;
@@ -153,7 +153,10 @@ function patternTexture(pattern, color) {
       g.fillStyle = color; g.beginPath(); g.moveTo(54, 10); g.lineTo(64, 18); g.lineTo(74, 10); g.lineTo(74, 26); g.lineTo(64, 18); g.lineTo(54, 26); g.fill();
       break;
     default:
-      g.fillStyle = darker; g.globalAlpha = 0.3; g.fillRect(56, 0, 16, 26); g.globalAlpha = 1;
+      // plain shirt: just the cloth, with a faint woven grain (a single shape here would tile around the torso as stray patches)
+      g.globalAlpha = 0.05;
+      for (let y = 0; y < 128; y += 2) { g.fillStyle = y % 4 ? '#000' : '#fff'; g.fillRect(0, y, 128, 1); }
+      g.globalAlpha = 1;
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

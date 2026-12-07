@@ -162,7 +162,15 @@ export class Game {
     const N = 48;
     this.arcGeo = new THREE.BufferGeometry();
     this.arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-    this.arc = new THREE.Points(this.arcGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 7, sizeAttenuation: false, map: radialTexture('#ffffff'), transparent: true, depthWrite: false, opacity: 0.9 }));
+    // the flight preview: soft dots that thin out and fade along the arc (from behind the ball the far end used to read
+    // as a hard white pole standing in the sky)
+    this.arcGeo.setAttribute('aI', new THREE.BufferAttribute(Float32Array.from({ length: N }, (_, i) => i), 1));
+    this.arc = new THREE.Points(this.arcGeo, new THREE.ShaderMaterial({
+      uniforms: { uN: { value: N }, uColor: { value: new THREE.Color('#fff1c9') } },
+      vertexShader: 'attribute float aI; uniform float uN; varying float vT; void main(){ vT = aI / max(uN - 1.0, 1.0); gl_PointSize = mix(7.5, 3.0, vT); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uColor; varying float vT; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.12, d) * mix(0.95, 0.12, pow(vT, 1.15)); if (a < 0.01) discard; gl_FragColor = vec4(uColor, a); }',
+      transparent: true, depthWrite: false,
+    }));
     this.arc.frustumCulled = false;
     this.arc.renderOrder = 5;
     this.landRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
@@ -1239,6 +1247,7 @@ export class Game {
       this.estText = `Carry ≈ ${Math.round(carry * YD)} yd`;
     }
     this.arcGeo.setDrawRange(0, n / 3);
+    this.arc.material.uniforms.uN.value = n / 3;
     this.arcGeo.attributes.position.needsUpdate = true;
     this.arc.visible = true;
   }

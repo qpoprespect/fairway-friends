@@ -765,11 +765,20 @@ export class World {
     this._buildDecor(field);
     // Tee markers
     const pi = field.pointAt(1);
+    // (real tee markers are small painted posts/blocks, not big white balls)
+    const night = field.course.style === 'night';
+    const post = new THREE.CylinderGeometry(0.07, 0.095, 0.3, 10), cap = new THREE.SphereGeometry(0.085, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), band = new THREE.CylinderGeometry(0.081, 0.081, 0.05, 10);
+    const postMat = new THREE.MeshStandardMaterial({ color: night ? '#2a3040' : '#e9e4d6', roughness: 0.7 });
     for (const s of [-1, 1]) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshStandardMaterial({ color: field.course.style === 'night' ? '#55aaff' : '#ffffff', emissive: field.course.style === 'night' ? '#2266ff' : '#000000', roughness: 0.4 }));
+      const tint = s < 0 ? '#2f6fe0' : '#d63a35'; // blue / red, like the tee blocks
+      const capMat = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.45, emissive: night ? tint : '#000000', emissiveIntensity: night ? 0.9 : 0 });
+      const m = new THREE.Group();
+      const p1 = new THREE.Mesh(post, postMat), p2 = new THREE.Mesh(band, capMat), p3 = new THREE.Mesh(cap, capMat);
+      p1.position.y = 0.15; p2.position.y = 0.2; p3.position.y = 0.3;
+      p1.castShadow = true;
+      m.add(p1, p2, p3);
       const x = field.tee.x + pi.nx * s * 3, z = field.tee.z + pi.nz * s * 3;
-      m.position.set(x, field.height(x, z) + 0.15, z);
-      m.castShadow = true;
+      m.position.set(x, field.height(x, z) - 0.02, z);
       g.add(m);
     }
     if (field.style === 'island') this._buildBoats(field);
@@ -926,29 +935,44 @@ export class World {
         g.add(mesh);
       }
     }
-    // flowers
+    // flowers: painted blossoms (crossed cards) grown in clumps, the way wildflowers actually sit in a rough
     const decor = field.course.decor;
     const flowerCols = [];
-    if (decor.includes('flowerRed')) flowerCols.push('#ff4d6d', '#ffffff');
-    if (decor.includes('flowerYellow')) flowerCols.push('#ffd23f', '#ffffff');
-    if (decor.includes('flowerPurple')) flowerCols.push('#a86bff', '#7fb2ff');
+    if (decor.includes('flowerRed')) flowerCols.push('#ff4d6d', '#ff8fa3', '#ffffff');
+    if (decor.includes('flowerYellow')) flowerCols.push('#ffd23f', '#ffe985', '#ffffff');
+    if (decor.includes('flowerPurple')) flowerCols.push('#a86bff', '#7fb2ff', '#d9b8ff');
     if (flowerCols.length) {
-      const N = q === 'low' ? 150 : 700;
-      const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.11, 0), new THREE.MeshLambertMaterial({ color: '#ffffff' }), N);
-      const m4 = new THREE.Matrix4(), col = new THREE.Color();
+      const N = q === 'low' ? 160 : 900;
+      const mesh = new THREE.InstancedMesh(crossedCardGeo(0.34), new THREE.MeshLambertMaterial({ map: flowerTexture(), alphaTest: 0.5, side: THREE.DoubleSide }), N);
+      const m4 = new THREE.Matrix4(), col = new THREE.Color(), pos = new THREE.Vector3(), q4 = new THREE.Quaternion(), sc = new THREE.Vector3(), e = new THREE.Euler();
       let n = 0;
-      for (let tries = 0; tries < N * 5 && n < N; tries++) {
-        const x = b.minX + rnd() * (b.maxX - b.minX), z = b.minZ + rnd() * (b.maxZ - b.minZ);
-        const s = field.surface(x, z);
-        if (s !== 'rough' && s !== 'deep') continue;
-        if (field.pathInfo(x, z).d > field.edge + 60) continue;
-        // cluster
-        m4.makeTranslation(x, field.height(x, z) + 0.12, z);
-        mesh.setMatrixAt(n, m4);
-        mesh.setColorAt(n, col.set(flowerCols[Math.floor(rnd() * flowerCols.length)]));
-        n++;
+      const clumps = q === 'low' ? 14 : 70;
+      for (let c = 0; c < clumps * 8 && n < N; c++) {
+        const cx = b.minX + rnd() * (b.maxX - b.minX), cz = b.minZ + rnd() * (b.maxZ - b.minZ);
+        const s0 = field.surface(cx, cz);
+        if (s0 !== 'rough' && s0 !== 'deep') continue;
+        if (field.pathInfo(cx, cz).d > field.edge + 60) continue;
+        const base = flowerCols[Math.floor(rnd() * flowerCols.length)], alt = flowerCols[Math.floor(rnd() * flowerCols.length)];
+        const cnt = 6 + Math.floor(rnd() * 9), rad = 0.8 + rnd() * 1.6;
+        for (let k = 0; k < cnt && n < N; k++) {
+          const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * rad;
+          const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
+          const s1 = field.surface(x, z);
+          if (s1 !== 'rough' && s1 !== 'deep') continue;
+          const sz = 0.7 + rnd() * 0.7;
+          pos.set(x, field.height(x, z) - 0.02, z);
+          q4.setFromEuler(e.set(0, rnd() * 3.14, 0));
+          sc.set(sz, sz * (0.9 + rnd() * 0.5), sz);
+          m4.compose(pos, q4, sc);
+          mesh.setMatrixAt(n, m4);
+          mesh.setColorAt(n, col.set(rnd() < 0.8 ? base : alt));
+          n++;
+        }
       }
       mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.frustumCulled = false;
       g.add(mesh);
     }
     // rocks
@@ -970,7 +994,9 @@ export class World {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(rc, 3));
       geo.computeVertexNormals();
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: C(field.course.colors.rock).multiplyScalar(0.85), vertexColors: true, roughness: 0.97 }), N);
+      // (grey in full sun blows out to near-white under ACES, so the base is kept dark and each rock gets its own tint)
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: C(field.course.colors.rock).multiplyScalar(0.5), vertexColors: true, roughness: 0.95, flatShading: false }), N);
+      const mossy = field.style !== 'desert' && field.style !== 'mountain';
       const m4 = new THREE.Matrix4(), col = new THREE.Color();
       let n = 0;
       for (let tries = 0; tries < N * 6 && n < N; tries++) {
@@ -980,7 +1006,12 @@ export class World {
         const sc = 0.4 + Math.pow(rnd(), 3) * (field.style === 'mountain' ? 5 : 2.5);
         m4.compose(new THREE.Vector3(x, field.height(x, z) - sc * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(), rnd() * 6, rnd())), new THREE.Vector3(sc * (0.8 + rnd() * 0.5), sc, sc * (0.8 + rnd() * 0.5)));
         mesh.setMatrixAt(n, m4);
-        mesh.setColorAt(n, col.setRGB(1, 0.97 + rnd() * 0.05, 0.94 + rnd() * 0.08).multiplyScalar(0.7 + rnd() * 0.35));
+        // warm sandstone, cool slate, or (on grassy courses) a few mossy ones
+        const k = rnd();
+        if (mossy && k < 0.3) col.setRGB(0.78, 0.95, 0.7);
+        else if (k < 0.65) col.setRGB(1, 0.93, 0.84);
+        else col.setRGB(0.88, 0.93, 1);
+        mesh.setColorAt(n, col.multiplyScalar(0.7 + rnd() * 0.35));
         n++;
       }
       mesh.count = n;
@@ -1031,10 +1062,14 @@ export class World {
     const flagW = mini ? 0.5 : 0.95, flagH = mini ? 0.32 : 0.6;
     const flagGeo = new THREE.PlaneGeometry(flagW, flagH, 12, 6).translate(flagW / 2, 0, 0);
     const flagCol = mini ? '#ffd23f' : night ? '#ff3df2' : '#e8323c';
-    const flag = new THREE.Mesh(flagGeo, new THREE.MeshStandardMaterial({ color: flagCol, side: THREE.DoubleSide, emissive: night ? flagCol : '#000', emissiveIntensity: night ? 0.8 : 0 }));
+    // cloth: woven grain, a stitched hem down the pole side and a white number disc, like a real pin flag
+    const flagMat = new THREE.MeshStandardMaterial({ color: '#ffffff', map: flagClothTexture(flagCol, mini), side: THREE.DoubleSide, roughness: 0.85, emissive: flagCol, emissiveIntensity: night ? 0.8 : 0.22 });
+    const flag = new THREE.Mesh(flagGeo, flagMat);
     flag.position.set(pin.x, pin.y + poleH - flagH / 2 - 0.02, pin.z);
     flag.castShadow = true;
-    g.add(pole, flag);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), new THREE.MeshStandardMaterial({ color: night ? '#dff1ff' : '#e9e9e9', roughness: 0.4, metalness: 0.3 }));
+    finial.position.set(pin.x, pin.y + poleH + 0.03, pin.z);
+    g.add(pole, flag, finial);
     const base = flagGeo.attributes.position.array.slice();
     this.flag = flag;
     this.animated.push((t) => {
@@ -1072,29 +1107,35 @@ export class World {
 
   // ---------------------------------------------------------------- sky extras
   _buildClouds() {
+    // soft cumulus: each cloud is a cluster of camera-facing puffs drawn from a hand-painted (noise-built) puff texture,
+    // flat-bottomed and shaded blue-grey underneath, bright on top. (The old faceted blobs looked like placeholder art.)
     const rnd = this.rng;
-    const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8a9bb0', emissiveIntensity: 0.35, flatShading: true, fog: false });
-    const parts = [];
-    for (let i = 0; i < 6; i++) parts.push({ geo: T(new THREE.IcosahedronGeometry(20 + rnd() * 18, 1), (i - 3) * 24 + rnd() * 10, rnd() * 10, rnd() * 20), color: '#ffffff' });
-    const geo = mergeParts(parts);
-    const N = 16;
-    const mesh = new THREE.InstancedMesh(geo, mat, N);
-    const m4 = new THREE.Matrix4();
+    const tex = cloudPuffTexture();
+    const light = new THREE.SpriteMaterial({ map: tex, color: '#ffffff', transparent: true, depthWrite: false, fog: false, opacity: 0.95 });
+    const shade = new THREE.SpriteMaterial({ map: tex, color: '#b9c6d8', transparent: true, depthWrite: false, fog: false, opacity: 0.9 });
     const f = this.field.bounds;
     const cx = (f.minX + f.maxX) / 2, cz = (f.minZ + f.maxZ) / 2;
-    const data = [];
+    const N = 14, clouds = [];
     for (let i = 0; i < N; i++) {
-      const a = rnd() * Math.PI * 2, r = 700 + rnd() * 1800;
-      data.push({ x: cx + Math.cos(a) * r, y: 380 + rnd() * 300, z: cz + Math.sin(a) * r, s: 0.7 + rnd() * 1.4 });
+      const g = new THREE.Group();
+      const a = rnd() * Math.PI * 2, r = 800 + rnd() * 2200, big = 0.8 + rnd() * 1.1;
+      const n = 6 + Math.floor(rnd() * 5), w = 120 * big;
+      for (let k = 0; k < n; k++) {
+        const u = k / (n - 1) - 0.5, h = 1 - Math.abs(u) * 1.5; // taller in the middle
+        const size = w * (0.9 + rnd() * 0.7) * (0.6 + h * 0.6);
+        const top = new THREE.Sprite(light);
+        top.scale.set(size, size * 0.7, 1);
+        top.position.set(u * w * 3.2 + (rnd() - 0.5) * 30, size * 0.18 + h * w * 0.35, (rnd() - 0.5) * 40);
+        const base = new THREE.Sprite(shade);
+        base.scale.set(size * 1.05, size * 0.5, 1);
+        base.position.set(top.position.x, size * 0.02, top.position.z - 0.5);
+        g.add(base, top);
+      }
+      g.position.set(cx + Math.cos(a) * r, 360 + rnd() * 260, cz + Math.sin(a) * r);
+      this.holeGroup.add(g);
+      clouds.push({ g, x: g.position.x, s: 0.7 + rnd() * 0.5 });
     }
-    this.holeGroup.add(mesh);
-    this.animated.push((t) => {
-      data.forEach((d, i) => {
-        m4.makeScale(d.s, d.s * 0.55, d.s).setPosition(d.x + ((t * 3) % 800) - 400, d.y, d.z);
-        mesh.setMatrixAt(i, m4);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-    });
+    this.animated.push((t) => { for (const c of clouds) c.g.position.x = c.x + ((t * 2.2 * c.s) % 900) - 450; });
   }
 
   _buildNightSky() {
@@ -1410,3 +1451,110 @@ function marchingSquares(f, b, res) {
 }
 
 export { CUP_R };
+
+let _puff = null;
+/** A soft cumulus puff: lots of overlapping radial blobs, brighter on top, falling off to nothing at the edge. */
+function cloudPuffTexture() {
+  if (_puff) return _puff;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  let seed = 7;
+  const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  x.clearRect(0, 0, 256, 256);
+  for (let i = 0; i < 38; i++) {
+    const a = R() * Math.PI * 2, d = Math.pow(R(), 0.8) * 58;
+    const px = 128 + Math.cos(a) * d, py = 132 + Math.sin(a) * d * 0.7, r = 26 + R() * 36;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    const lit = 0.55 + 0.45 * (1 - py / 256);
+    g.addColorStop(0, `rgba(255,255,255,${0.5 * lit})`);
+    g.addColorStop(0.55, `rgba(250,252,255,${0.22 * lit})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 7); x.fill();
+  }
+  // fade the rim so the sprite edge is never visible
+  x.globalCompositeOperation = 'destination-in';
+  const m = x.createRadialGradient(128, 128, 20, 128, 128, 126);
+  m.addColorStop(0, 'rgba(0,0,0,1)'); m.addColorStop(0.8, 'rgba(0,0,0,0.6)'); m.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = m; x.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (_puff = t);
+}
+
+/** Two vertical cards crossed at 90 degrees (so a blossom reads from any side), base at y=0. */
+function crossedCardGeo(w) {
+  const h = w, x = w / 2;
+  const pos = [-x, 0, 0, x, 0, 0, x, h, 0, -x, h, 0, 0, 0, -x, 0, 0, x, 0, h, x, 0, h, -x];
+  const uv = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3)); // light from above, like grass
+  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  return g;
+}
+
+let _flower = null;
+/** A little wildflower: green stem + leaves, then a many-petalled head. The head is painted white/grey so instance colour tints it. */
+function flowerTexture() {
+  if (_flower) return _flower;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  // near-invisible white fill so transparent texels carry white (not black) colour: no dark halo when the texture is mip-mapped
+  x.fillStyle = 'rgba(255,255,255,0.012)'; x.fillRect(0, 0, 64, 64);
+  // stem and leaves (green is kept dim so a pink/purple tint turns it into a shadowy stalk, which is fine)
+  x.strokeStyle = '#ffffff'; x.lineWidth = 3; x.lineCap = 'round';
+  x.beginPath(); x.moveTo(32, 64); x.quadraticCurveTo(30, 48, 32, 30); x.stroke();
+  x.fillStyle = '#9aa88a';
+  x.beginPath(); x.ellipse(24, 52, 7, 3, -0.6, 0, 7); x.fill();
+  x.beginPath(); x.ellipse(40, 46, 7, 3, 0.6, 0, 7); x.fill();
+  // petals
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    x.fillStyle = i % 2 ? '#ffffff' : '#f1f1f1';
+    x.beginPath(); x.ellipse(32 + Math.cos(a) * 9, 22 + Math.sin(a) * 9, 7.5, 4.5, a, 0, 7); x.fill();
+  }
+  x.fillStyle = '#f0dc8a'; x.beginPath(); x.arc(32, 22, 4.6, 0, 7); x.fill();
+  x.fillStyle = '#d9b84a'; x.beginPath(); x.arc(32.5, 22.5, 2.2, 0, 7); x.fill();
+  _flower = new THREE.CanvasTexture(c);
+  _flower.colorSpace = THREE.SRGBColorSpace;
+  _flower.anisotropy = 4;
+  return _flower;
+}
+
+const _cloth = {};
+function flagClothTexture(col, mini) {
+  const key = col + mini;
+  if (_cloth[key]) return _cloth[key];
+  const w = 256, h = 160;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.fillStyle = col; x.fillRect(0, 0, w, h);
+  // woven grain
+  x.globalAlpha = 0.07;
+  for (let i = 0; i < h; i += 2) { x.fillStyle = i % 4 ? '#000' : '#fff'; x.fillRect(0, i, w, 1); }
+  for (let i = 0; i < w; i += 3) { x.fillStyle = i % 6 ? '#000' : '#fff'; x.fillRect(i, 0, 1, h); }
+  x.globalAlpha = 1;
+  // soft shading toward the free edge
+  const g = x.createLinearGradient(0, 0, w, 0);
+  g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0.16)');
+  x.fillStyle = g; x.fillRect(0, 0, w, h);
+  // hem + stitching along the pole edge, and a thin one on the outer edge
+  x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(0, 0, 16, h);
+  x.strokeStyle = 'rgba(255,255,255,0.75)'; x.lineWidth = 2; x.setLineDash([7, 5]);
+  x.beginPath(); x.moveTo(15, 4); x.lineTo(15, h - 4); x.stroke();
+  x.beginPath(); x.moveTo(w - 6, 4); x.lineTo(w - 6, h - 4); x.stroke();
+  x.setLineDash([]);
+  if (!mini) { // number disc
+    x.fillStyle = 'rgba(255,255,255,0.92)'; x.beginPath(); x.arc(w * 0.52, h / 2, 40, 0, 7); x.fill();
+    x.fillStyle = col; x.strokeStyle = col; x.lineWidth = 4; x.lineCap = 'round';
+    const fx = w * 0.52 - 11, fy = h / 2;
+    x.beginPath(); x.moveTo(fx, fy - 22); x.lineTo(fx, fy + 22); x.stroke();      // tiny pin-flag emblem
+    x.beginPath(); x.moveTo(fx + 2, fy - 22); x.lineTo(fx + 28, fy - 11); x.lineTo(fx + 2, fy); x.closePath(); x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return (_cloth[key] = t);
+}
