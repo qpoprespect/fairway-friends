@@ -50,6 +50,32 @@ function puttDistance(power, surface, mini) {
 }
 const TRAIL_N = 150, TRAIL_STEP = 0.32; // trail points, and the most gap (metres) left between two of them
 const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+// A golf ball's dimples, as a bump map: staggered rows of round dents, stretched towards the poles so they stay round on the sphere.
+let DIMPLES = null;
+function ballDimples() {
+  if (DIMPLES) return DIMPLES;
+  const W = 512, H = 256, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  const rows = 26, r = H / rows * 0.5 * 0.82;
+  for (let j = 0; j < rows; j++) {
+    const y = (j + 0.5) / rows * H, s = Math.max(Math.sin((j + 0.5) / rows * Math.PI), 0.12);
+    const n = Math.max(6, Math.round(W * s / (r * 2.15))), step = W / n;
+    for (let i = 0; i < n; i++) {
+      const x = (i + (j % 2 ? 0.5 : 0)) * step, rx = r / s * Math.min(1, s * 1.4);
+      const gr = g.createRadialGradient(x, y, 0, x, y, rx);
+      gr.addColorStop(0, '#303030'); gr.addColorStop(0.7, '#a0a0a0'); gr.addColorStop(1, '#ffffff');
+      g.save(); g.translate(x, y); g.scale(1, r / rx); g.translate(-x, -y); g.fillStyle = gr; g.beginPath(); g.arc(x, y, rx, 0, Math.PI * 2); g.fill();
+      if (x + rx > W) { g.translate(-W, 0); g.beginPath(); g.arc(x, y, rx, 0, Math.PI * 2); g.fill(); }
+      g.restore();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return (DIMPLES = t);
+}
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
 
 // Particle shapes. 'dot' is a crisp little round speck, 'fleck' a tumbling square-ish chip (dirt, sand, confetti),
@@ -524,7 +550,7 @@ export class Game {
 
   _makeBall(pid, cos) {
     const skin = CATALOG.ball.find((b) => b.id === cos.ball) || CATALOG.ball[0];
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_VIS_R, 20, 14), new THREE.MeshStandardMaterial({ color: skin.color, roughness: 0.3, emissive: skin.glow ? skin.color : '#000000', emissiveIntensity: skin.glow ? 0.7 : 0 }));
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_VIS_R, 28, 20), new THREE.MeshStandardMaterial({ color: skin.color, roughness: 0.32, bumpMap: ballDimples(), bumpScale: 1.1, emissive: skin.glow ? skin.color : '#000000', emissiveIntensity: skin.glow ? 0.7 : 0 }));
     mesh.castShadow = true;
     const marker = makeTextSprite('●', { color: this.playerColor(pid), bg: 'rgba(0,0,0,0)', size: 40, scale: 0.03 });
     marker.position.y = 0.9;

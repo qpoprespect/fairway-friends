@@ -742,7 +742,19 @@ export class World {
         striped = true;
         break;
       }
-      case 'rough': col = C(c.rough).lerp(C(c.fairway2), 0.15 + n * 0.15); break;
+      case 'rough': {
+        col = C(c.rough).lerp(C(c.fairway2), 0.15 + n * 0.15);
+        // first cut: a mown shoulder just outside the fairway, so the playing corridor has a clear edge
+        if (field.fwHalf > 0 && field.kind !== 'mini') {
+          const pi = field.pathInfo(x, z);
+          if (pi.s > 30) {
+            const fwl = field.fwHalf * (1 + 0.14 * field.noise2.noise(pi.s / 40, 3.3));
+            const cut = smoothstep(fwl + 4.2, fwl + 1.0, pi.d);
+            if (cut > 0) col.lerp(C(c.fairway2).multiplyScalar(0.9), cut * 0.62);
+          }
+        }
+        break;
+      }
       case 'sand': col = C(c.sand); break;
       case 'beach': col = C(c.beach); break;
       case 'water': col = C(c.beach).lerp(C(field.course.water.deep), clamp((field.waterLevelAt(x, z) - h) / 4, 0, 0.8)); break;
