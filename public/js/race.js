@@ -288,7 +288,9 @@ function trafficLat(o, z, lane) {
 export function placeTraffic(o, t, loop = false) {
   for (const c of o.traffic) {
     const z = c.v < 0 ? ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120 : loop ? ((c.z0 + c.v * t) % (LEN + 60)) - 30 : c.z0 + c.v * t;
-    const gone = z > LEN + 90; // the convoy turns off after your house
+    // the convoy turns off after your house; with everyone lined up across the road at the start (Driving mode),
+    // oncoming cars turn off before the start line until the pack has got going
+    const gone = z > LEN + 90 || (o.clearStart && c.v < 0 && t < 6 && z < 30);
     c.off = gone;
     c.mesh.visible = !gone && !c.wrecked;
     if (gone) { c.z = 1e6; continue; }
@@ -341,9 +343,13 @@ export class Race {
     this.boom = new Boom(g, grp, this.seed);
     placeTraffic(this, (g.net.serverNow() - this.at) / 1000);
     // the grid: the round's winner on pole, then by finishing place, single file in your lane
+    // (Driving mode: everyone side by side on one start line across the whole road, all going on GO, so it's fair)
+    const abreast = g.snap?.mode === 'race' && this.racers.length > 1;
+    this.clearStart = abreast;
+    const n = this.racers.length, gap = n > 1 ? Math.max(2.0, Math.min(2.6, 8.4 / (n - 1))) : 0;
     this.racers.forEach((pid, i) => {
-      const z = -i * 6.5;
-      const p = side(z, -LANE);
+      const z = abreast ? 0 : -i * 6.5;
+      const p = side(z, abreast ? ((n - 1) / 2 - i) * gap : -LANE);
       const mesh = buildCart('#f4f4ee', g.playerColor(pid));
       const hl = glowSprite('#fff2c4', 1.2, 0.9); hl.position.set(0, 0.7, 1.2); mesh.add(hl);
       mesh.add(beamMesh(2.6, 6, 6.5, 0.3));
@@ -821,7 +827,7 @@ export class Race {
       const place = me.grid + 1;
       const drunkMode = g.snap?.mode === 'race';
       const head = drunkMode
-        ? (place === 1 ? '🥇 Pole position, you go first!' : `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader`)
+        ? (myHold > 0 ? `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader` : this.racers.length > 1 ? '🏁 Everyone starts on the same line. Floor it on GO!' : '🏁 Floor it on GO!')
         : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
       html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 💥 hit anything and your cart blows up (cones are fine) • 🚔 the cops ride your tail: slow down and you're busted.</div>`;
     } else {

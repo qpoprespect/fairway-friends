@@ -140,6 +140,8 @@ export class Room {
     const p = this.players.get(id);
     if (!p) return;
     p.connected = connected;
+    // came back (page refresh) while blacked out: your fresh page isn't lying down, so don't keep you marked out cold
+    if (connected && this.match?.out?.[id]) { this.match.out[id] = false; this.broadcast({ t: 'act', playerId: id, act: 'wake', v: 0 }, id); }
     // (in the lobby a dropped player keeps their spot, shown as 'reconnecting', until the server gives up on them,
     // so a page refresh puts you straight back in)
     // the host left while everyone was away: whoever comes back first runs the lobby
@@ -812,7 +814,8 @@ export class Room {
     const rank = this.standings().map((r) => r.id);
     const grid = m.mode === 'race' ? racers.slice().sort(() => Math.random() - 0.5) : racers.slice().sort((a, b) => rank.indexOf(a) - rank.indexOf(b));
     const hold = {};
-    grid.forEach((pid, i) => { hold[pid] = i * (m.mode === 'race' ? 0.7 : RACE_HEADSTART_S); });
+    // Driving mode: everyone lines up side by side and goes together (fair); after a golf round the winner leaves first
+    grid.forEach((pid, i) => { hold[pid] = m.mode === 'race' ? 0 : i * RACE_HEADSTART_S; });
     m.race = { at: this.now() + RACE_COUNTDOWN_MS, seed: (Math.random() * 1e9) >>> 0, racers: grid, hold, results: {}, pos: {} };
     this._sendMatch({ type: 'raceStart' });
     this._timeout(() => this._endRace(), RACE_COUNTDOWN_MS + RACE_MAX_MS);

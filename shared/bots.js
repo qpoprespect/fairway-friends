@@ -228,7 +228,8 @@ export function installBots(Room) {
         if (dare.kind === 'gag') this.broadcast({ t: 'act', playerId: pid, act: 'puke', v: 0 });
         else if (dare.kind === 'blackout') {
           this.handle(pid, { t: 'act', act: 'dead' }); // (+2 strokes, like anyone who blacks out)
-          this._timeout(() => { if (this.match === m) this.handle(pid, { t: 'act', act: 'wake' }); }, 8000);
+          // (a plain timer: the room's own timers get cleared when the hole ends, and then the bot would never get up)
+          setTimeout(() => { if (!this.destroyed && this.match === m && m.out?.[pid]) this.handle(pid, { t: 'act', act: 'wake' }); }, 8000);
         }
         this._onDareDone(pid);
       }, 2500);

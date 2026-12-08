@@ -228,7 +228,8 @@ export class Beer {
       this.pukeQueued = false;
       this.personal[this.myId] = 0;
       $('blackout')?.classList.remove('on');
-      if (ch && ch.state === 'dead') ch.setState('idle');
+      const now = g.chars.get(this.myId) || ch; // (your golfer may have been rebuilt while you were out)
+      if (now && now.state === 'dead') now.setState('idle');
       g.net.send({ t: 'act', act: 'wake' });
       this.hangover = HANGOVER_HOLES;
       g.bigText('HUNGOVER 🤕', 'bad', 'Shaky hands, weak swing, slow legs, everything is too bright. Drink a Pedialyte (P) to cure it');
