@@ -1,7 +1,7 @@
 // The gamble machine in the Pro Shop: 3 reels, ~93% payback (you hit something about half the time).
 import { addMoney } from './shop.js';
 
-export const SYMBOLS = [['🍺', 5], ['⛳', 5], ['🏌️', 4], ['🟢', 3], ['💰', 2], ['7️⃣', 1]];
+export const SYMBOLS = [['🍺', 5], ['⛳', 5], ['🏆', 4], ['🟢', 3], ['💰', 2], ['7️⃣', 1]];
 export const BETS = [10, 25, 50, 100, 500, 1000];
 const TOTAL = SYMBOLS.reduce((s, [, w]) => s + w, 0);
 

@@ -167,6 +167,7 @@
       <div class="panel-head"><button class="btn ghost back" data-back>← Back</button><h1>Pro Shop</h1><span class="money-pill big" id="shop-money">$0</span></div>
       <div class="shop-layout">
         <div class="shop-items" id="shop-items"></div>
+        <div class="casino">
         <div class="slots" id="slots">
           <div class="slots-title">The Gamble Machine</div>
           <div class="slots-reels"><span class="reel">🍺</span><span class="reel">⛳</span><span class="reel">7️⃣</span></div>
@@ -174,6 +175,15 @@
           <div class="slots-bets" id="slots-bets"></div>
           <button class="btn primary big" id="slots-spin">Pull the lever</button>
           <div class="slots-pay">7️⃣7️⃣7️⃣ ×25 • 💰💰💰 ×12 • any three ×6 • any pair ×1.4</div>
+        </div>
+        <div class="slots roulette" id="roulette">
+          <div class="slots-title">Roulette</div>
+          <div class="rl-wheel-wrap"><div class="rl-pointer"></div><div class="rl-wheel" id="rl-wheel"><div class="rl-hub"></div></div></div>
+          <div class="slots-msg" id="rl-msg">Red or black? Double or nothing.</div>
+          <div class="rl-amount"><span>$</span><input type="number" id="rl-bet" min="1" step="1" value="10" inputmode="numeric"><button class="btn small" id="rl-half">½</button><button class="btn small" id="rl-all">All in</button></div>
+          <div class="rl-picks"><button class="btn big rl-red" id="rl-red">Bet Red</button><button class="btn big rl-black" id="rl-black">Bet Black</button></div>
+          <div class="slots-pay">Win and your bet doubles • 50/50</div>
+        </div>
         </div>
       </div>
     </div>

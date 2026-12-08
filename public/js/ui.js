@@ -6,6 +6,7 @@ import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnloc
 import { escapeHtml, renderScorecard } from './game.js';
 import { SHOP_ITEMS, buy, equip, owns, equipped, count } from './shop.js';
 import { spin, BETS, randomSymbol } from './slots.js';
+import { spinRoulette } from './roulette.js';
 import { badgeOf, rankForLevel, nextRank, RANKS, ACHIEVEMENTS, achProgress, progress, rankById } from './progress.js';
 import { seasonRows, seasonName, STATS } from './season.js';
 
@@ -241,10 +242,55 @@ export class UI {
     $('slots-bets').innerHTML = BETS.map((b) => `<button class="btn small ${b === this._bet ? 'primary' : ''}" data-bet="${b}" ${p.money < b ? 'disabled' : ''}>$${b}</button>`).join('');
     $('slots-bets').querySelectorAll('[data-bet]').forEach((b) => b.addEventListener('click', () => { this._bet = +b.dataset.bet; this._renderBets(); }));
     $('slots-spin').disabled = !!this._spinning || p.money < this._bet;
+    this._renderRoulette();
+  }
+
+  _bindRoulette() {
+    const p = () => this.app.profile;
+    const input = $('rl-bet');
+    const clamp = () => { const v = Math.max(1, Math.min(p().money || 0, Math.floor(+input.value || 0))); input.value = v || 1; return v; };
+    $('rl-half').addEventListener('click', () => { input.value = Math.max(1, Math.floor((p().money || 0) / 2)); });
+    $('rl-all').addEventListener('click', () => { input.value = Math.max(1, p().money || 0); });
+    input.addEventListener('change', clamp);
+    this._rlTurn = 0;
+    const go = (pick) => {
+      if (this._rlSpinning) return;
+      const bet = Math.floor(+input.value || 0);
+      const r = spinRoulette(p(), bet, pick);
+      if (!r.ok) { this.toast(r.msg, 'error'); return; }
+      this._rlSpinning = true;
+      this._renderRoulette();
+      $('rl-msg').textContent = `${pick === 'red' ? '🔴' : '⚫'} $${bet} on ${pick}… spinning`;
+      $('rl-msg').className = 'slots-msg';
+      $('shop-money').textContent = `$${p().money - (r.win ? bet : -bet)}`; // (the result shows once the ball lands)
+      // land pocket r.slot (10° each, starting at the top) under the pointer, after a few full turns
+      const base = Math.ceil(this._rlTurn / 360) * 360 + 360 * 5;
+      this._rlTurn = base - (r.slot * 10 + 5) + (Math.random() * 6 - 3);
+      $('rl-wheel').style.transform = `rotate(${this._rlTurn}deg)`;
+      this.app.audio.click?.();
+      setTimeout(() => {
+        this._rlSpinning = false;
+        $('rl-msg').textContent = r.msg;
+        $('rl-msg').className = 'slots-msg ' + (r.win ? 'big' : 'lose');
+        if (r.win) this.app.audio.cheer?.(0.4);
+        this._renderShop();
+      }, 4100);
+    };
+    $('rl-red').addEventListener('click', () => go('red'));
+    $('rl-black').addEventListener('click', () => go('black'));
+  }
+
+  _renderRoulette() {
+    const money = this.app.profile.money || 0;
+    const off = !!this._rlSpinning || money < 1;
+    for (const id of ['rl-red', 'rl-black', 'rl-half', 'rl-all']) $(id).disabled = off;
+    const input = $('rl-bet');
+    if (+input.value > money && money > 0) input.value = money;
   }
 
   _bindSlots() {
     this._slotsBound = true;
+    this._bindRoulette();
     $('slots-spin').addEventListener('click', () => {
       if (this._spinning) return;
       const p = this.app.profile;
