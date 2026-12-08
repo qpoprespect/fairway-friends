@@ -34,8 +34,8 @@ const LID_GEO = new THREE.SphereGeometry(0.0134, 16, 6, 0, Math.PI * 2, 0, 1.05)
 
 // ---- the hand-drawn look: flat cartoon shading in three tones, plus an ink outline (an "inverted hull":
 // a slightly fattened copy drawn inside-out in dark ink, so only its rim shows around the figure)
-const HEAD_K = 1.2; // cartoon proportions: bigger heads...
-const HAND_K = 1.18; // ...and bigger hands
+const HEAD_K = 1.08; // near-natural proportions (the old cartoon figure had a 1.2x head...
+const HAND_K = 1.08; // ...and 1.18x hands)
 let TOON_RAMP = null;
 function toonRamp() {
   if (TOON_RAMP) return TOON_RAMP;
@@ -46,7 +46,10 @@ function toonRamp() {
   TOON_RAMP.needsUpdate = true;
   return TOON_RAMP;
 }
-function toon(color, opts = {}) { return new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(), ...opts }); }
+function toon(color, opts = {}) {
+  // (the name is historical: this is soft PBR shading now, so people sit in the same light as the course)
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0, envMap: metalEnv(), envMapIntensity: 0.25, emissive: '#0f141b', ...opts }); // (a faint cool fill keeps people readable on the moonlit course)
+}
 const INK = '#1b1510';
 const inkMats = new Map();
 function inkMat(w) {
@@ -166,7 +169,7 @@ function patternTexture(pattern, color) {
 
 // Body material: vertex colours for skin/trousers/belt/shoes, shirt pattern only where shirtW is set.
 function bodyMaterial(map) {
-  const m = new THREE.MeshToonMaterial({ vertexColors: true, map, gradientMap: toonRamp() });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.7, metalness: 0, envMap: metalEnv(), envMapIntensity: 0.25, emissive: '#0f141b' });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float shirtW;\nvarying float vShirtW;')
@@ -551,7 +554,7 @@ export class Character {
     mesh.bind(new THREE.Skeleton(BONES.map((n) => this.bones[n])));
     this.mesh = mesh;
     // ink outline around the body: the same skinned shape, fattened and drawn inside-out
-    const ink = new THREE.SkinnedMesh(geo, inkMat(0.011));
+    const ink = new THREE.SkinnedMesh(geo, inkMat(0.004));
     ink.frustumCulled = false;
     ink.userData.ink = true;
     this.body.add(ink);
@@ -563,16 +566,16 @@ export class Character {
     const hb = new THREE.Group();
     hb.scale.setScalar(HEAD_K);
     this.bones.head.add(hb);
-    hb.add(inked(new THREE.Mesh(parts.head, M.head), 0.0055));
-    if (parts.hair) hb.add(inked(new THREE.Mesh(parts.hair, M.hair), 0.0055));
+    hb.add(inked(new THREE.Mesh(parts.head, M.head), 0.002));
+    if (parts.hair) hb.add(inked(new THREE.Mesh(parts.hair, M.hair), 0.002));
     for (const s of [1, -1]) {
       const eye = new THREE.Mesh(EYE_GEO, M.eye);
       eye.position.set(s * 0.033, 0.106, 0.079);
       eye.rotation.y = -s * 0.06;
-      eye.scale.setScalar(1.5);
+      eye.scale.setScalar(1.3);
       const lid = new THREE.Mesh(LID_GEO, M.skin);
       lid.position.copy(eye.position);
-      lid.scale.setScalar(1.52);
+      lid.scale.setScalar(1.32);
       lid.rotation.x = 0.3;
       hb.add(eye, lid);
       (this.lids ||= []).push(lid);
@@ -581,7 +584,7 @@ export class Character {
     // hands (the generated hand is a left hand; the right one is mirrored) — golf glove on the left
     this.hands = {};
     for (const side of ['L', 'R']) {
-      const h = inked(new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin), 0.005);
+      const h = inked(new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin), 0.002);
       h.scale.set(side === 'R' ? -HAND_K : HAND_K, HAND_K, HAND_K);
       this.bones['hand.' + side].add(h);
       this.hands[side] = h;
@@ -899,8 +902,11 @@ export class Character {
         torso.x = -0.08;
         headR.y = Math.sin(t * 0.4) * 0.3;
         if (this.driving) {
-          this.handTargets[0].set(-0.15, 1.31, 0.42 + Math.sin(t * 1.3) * 0.015);
-          this.handTargets[1].set(0.15, 1.31, 0.42 - Math.sin(t * 1.3) * 0.015);
+          // hands ride the rim of the (tilted) steering wheel as it turns: centre 1.33 up / 0.43 ahead, radius 0.15
+          this._steer = (this._steer || 0) + ((this.steerAngle || 0) * 4 - (this._steer || 0)) * Math.min(1, (this._dt || 1 / 60) * 10);
+          const rim = (out, phi) => out.set(0.15 * Math.cos(phi), 1.33 + 0.15 * Math.sin(phi) * 0.825, 0.43 + 0.15 * Math.sin(phi) * 0.565);
+          rim(this.handTargets[0], Math.PI - 0.35 - this._steer);
+          rim(this.handTargets[1], 0.35 - this._steer);
           headR.y *= 0.3;
         } else {
           this.handTargets[0].set(-0.22, 1.05, 0.27);
@@ -929,7 +935,12 @@ export class Character {
         const br = Math.sin(t * 1.6) * 0.008;
         body.position.y = br;
         torso.y = Math.sin(t * 0.5) * 0.06;
-        torso.z = Math.sin(t * 0.31) * 0.025;
+        // weight drifts from one foot to the other: the free leg softens at the knee, the hip dips on that side
+        const ws = Math.sin(t * 0.37 + this.sipPhase * 0.7), fr = Math.max(0, -ws), fl = Math.max(0, ws);
+        legs[0].x = -0.1 * fr; legs[1].x = -0.1 * fl;
+        this.pose.abs = { K: [0.2 * fr, 0.2 * fl], a: [0, 0] };
+        this.pose.pelvis.z = -0.03 * ws;
+        torso.z = Math.sin(t * 0.31) * 0.02 + 0.035 * ws;
         headR.y = Math.sin(t * 0.37) * 0.35;
         headR.x = Math.sin(t * 0.23) * 0.08;
         this.handTargets[0].set(-0.26, 0.9, 0.16);

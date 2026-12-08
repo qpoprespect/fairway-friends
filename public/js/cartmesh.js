@@ -431,8 +431,12 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   g.userData.steer = wheel;
   // wheels
   g.userData.wheels = [];
+  g.userData.pivots = [];
   for (const [x, z] of P.W) {
-    const w = new THREE.Mesh(P.tyre, M.tyre); w.position.set(x, P.WY, z); g.add(w); g.userData.wheels.push(w);
+    const w = new THREE.Mesh(P.tyre, M.tyre); g.userData.wheels.push(w);
+    if (z > 0) { // the front wheels hang from pivots so they can steer
+      const pv = new THREE.Group(); pv.position.set(x, P.WY, z); pv.add(w); g.add(pv); g.userData.pivots.push(pv);
+    } else { w.position.set(x, P.WY, z); g.add(w); }
     const left = x < 0;
     w.add(new THREE.Mesh(left ? P.rimL : P.rimR, M.rim), new THREE.Mesh(left ? P.capL : P.capR, M.rimDark));
   }
@@ -445,4 +449,19 @@ export function buildCart(color = '#ffffff', trim = '#2e7d32', girl = false) {
   }
   g.rotation.order = 'YXZ';
   return g;
+}
+
+/** Visual-only cart motion: turns the steering wheel and the front wheels to match how the cart is actually turning.
+ *  Call once per frame with the cart's (smoothed) yaw and signed speed. Leaves the result in mesh.userData.steerAng (radians at the road wheels). */
+export function animateCart(mesh, yaw, sp, dt) {
+  const u = mesh.userData;
+  if (u.lastYaw === undefined) u.lastYaw = yaw;
+  let dy = yaw - u.lastYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); u.lastYaw = yaw;
+  const rate = dt > 0 ? dy / dt : 0;
+  const v = Math.abs(sp) < 0.4 ? 0 : sp;
+  const target = v ? Math.max(-0.55, Math.min(0.55, Math.atan(rate * 1.56 / v))) : (u.steerAng || 0) * 0.9;
+  u.steerAng = (u.steerAng || 0) + (target - (u.steerAng || 0)) * Math.min(1, dt * 7);
+  for (const pv of u.pivots || []) pv.rotation.y = u.steerAng;
+  if (u.steer) u.steer.rotation.z = -u.steerAng * 4;
+  return u.steerAng;
 }

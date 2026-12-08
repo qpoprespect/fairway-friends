@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Character } from './character.js';
 import { makeTextSprite } from './world.js';
 import { cartFx } from './shop.js';
-import { buildCart, SEATS, SEAT_Y } from './cartmesh.js';
+import { buildCart, SEATS, SEAT_Y, animateCart } from './cartmesh.js';
 import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
@@ -753,6 +753,7 @@ export class Roam {
         if (age > 3.9) c.tip = null;
       }
       for (const w of c.mesh.userData.wheels) w.rotation.x += (c.sp || 0) * dt * 4.3;
+      animateCart(c.mesh, c.ryaw, c.sp || 0, dt);
       // riders follow their cart
       for (const seat of ['driver', 'pass']) {
         const pid = c[seat];
@@ -875,6 +876,7 @@ export class Roam {
       ch.root.position.set(p.rx, y + SEAT_Y + 0.05 - 0.97, p.rz);
       ch.root.rotation.y = c.ryaw; ch.root.rotation.z = 0;
       ch.driving = c.driver === pid;
+      ch.steerAngle = c.mesh.userData.steerAng || 0; // the driver's hands turn the wheel with the cart
       if (!special || ch.state === 'dead') ch.setState('sit');
       return true;
     }
