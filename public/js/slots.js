@@ -2,7 +2,7 @@
 import { addMoney } from './shop.js';
 
 export const SYMBOLS = [['🍺', 5], ['⛳', 5], ['🏌️', 4], ['🟢', 3], ['💰', 2], ['7️⃣', 1]];
-export const BETS = [10, 25, 50, 100];
+export const BETS = [10, 25, 50, 100, 500, 1000];
 const TOTAL = SYMBOLS.reduce((s, [, w]) => s + w, 0);
 
 export function randomSymbol() {
