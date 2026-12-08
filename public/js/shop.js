@@ -84,13 +84,14 @@ export function addMoney(p, n) {
 }
 
 /** Money for finishing a round / race. Returns { money, lines:[[label, $]] } and adds it to the profile. */
-export function awardMoney(p, { rank, playerCount, beers = 0, mode, crashed = false }) {
+export function awardMoney(p, { rank, playerCount, beers = 0, mode, crashed = false, died = false }) {
+  // no finish, no cash: blacking out in golf or wrecking / getting busted in the drive pays nothing
+  if (died || (mode === 'race' && crashed)) return { money: 0, lines: [[mode === 'race' ? "Didn't make it home — no cash" : 'Blacked out — no cash', 0]] };
   const lines = [];
   const add = (l, v) => { if (v > 0) lines.push([l, v]); };
   add(mode === 'race' ? 'Made the drive' : 'Round played', mode === 'race' ? 40 : 75);
   if (playerCount > 1 && rank) add(rank === 1 ? '1st place' : rank === 2 ? '2nd place' : rank === 3 ? '3rd place' : 'Showed up', Math.max(10, (playerCount - rank + 1) * 30));
   else if (rank === 1) add('Finished', 25);
-  if (mode === 'race' && crashed) lines.length = 1; // crashing costs you the bonuses
   add(`Beers slammed (${beers})`, Math.min(20, beers) * 5);
   let money = lines.reduce((s, [, v]) => s + v, 0);
   const [wline, wmoney] = weightAdjust(p.cosmetics, money);

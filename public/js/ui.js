@@ -592,7 +592,7 @@ export class UI {
     $('res-xp').innerHTML = award ? `
       <div class="xp-lines">${award.lines.map(([l, v]) => `<div><span>${l}</span><b>${v < 0 ? '−' + -v : '+' + v}</b></div>`).join('')}</div>
       <div class="xp-total">+${award.xp} XP</div>
-      ${award.cash ? `<div class="cash-total" title="${award.cash.lines.map(([l, v]) => `${l}: ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}">💵 +$${award.cash.money} <small>${award.cash.lines.map(([l, v]) => `${escapeHtml(l)} ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}</small><small>Balance $${this.app.profile.money} — spend it in the 🛒 Pro Shop</small></div>` : ''}
+      ${award.cash ? `<div class="cash-total" title="${award.cash.lines.map(([l, v]) => `${l}: ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}">💵 ${award.cash.money ? '+$' + award.cash.money : 'No cash'} <small>${award.cash.lines.map(([l, v]) => `${escapeHtml(l)} ${v < 0 ? '−$' + -v : '$' + v}`).join(' • ')}</small><small>Balance $${this.app.profile.money} — spend it in the 🛒 Pro Shop</small></div>` : ''}
       <div class="lvl">Level ${p.level}${award.levelUp ? ' <span class="lvlup">LEVEL UP!</span>' : ''}</div>
       <div class="xpbar"><div style="width:${(p.xp / xpForLevel(p.level)) * 100}%"></div></div>
       ${award.unlocked.length ? `<div class="unlocks"><div class="sw-label">New unlocks</div>${award.unlocked.map((u) => `<span class="unlock">${itemIcon(u.cat, u.id)} ${u.name}</span>`).join('')}</div>` : ''}` : '';

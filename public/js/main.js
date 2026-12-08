@@ -268,7 +268,7 @@ class App {
       const holes = snap.mode === 'race' ? [] : snap.schedule.map((e, i) => ({ par: COURSE_MAP[e.courseId].holes[e.hole].par, strokes: me.scores[i] }));
       award = awardMatch(this.profile, { holes, won: me.rank === 1 && !me.died, playerCount: standings.length, practice: snap.mode === 'practice' });
       // money for the Pro Shop: award.cash = { money, lines: [[label, $], ...] }
-      award.cash = awardMoney(this.profile, { rank: me.died ? null : me.rank /* dying earns no placing */, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash || (snap.mode === 'race' && me.time == null) });
+      award.cash = awardMoney(this.profile, { rank: me.died ? null : me.rank /* dying earns no placing */, playerCount: standings.length, beers: me.beers || snap.beers?.[myId] || 0, mode: snap.mode, crashed: !!me.crash || !!me.busted || (snap.mode === 'race' && me.time == null), died: !!me.died });
     }
     if (me) this._matchAchievements(me, standings, snap);
     this.resultsInfo = { standings, snap, myId };
