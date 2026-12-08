@@ -33,17 +33,22 @@ const { chromium } = require('playwright');
     g._auto = setInterval(() => {
       if (g.race?.house?.closed) window.__shut = true; // (the garage door came down)
       const me = g.race?.me; if (!me) return;
-      // the last stretch: line up in your lane, then cut left across the oncoming lane into the driveway and roll into the garage
+      // the last stretch: follow your lane at a crawl, then (a few metres short of the driveway) cut left across the oncoming lane,
+      // through the mouth, and roll into the garage
       const house = g.race.house;
-      if (!crash && house && me.z > 600) {
+      let slow = false;
+      if (!crash && house) {
         const D = house.drive, l = house.toLocal(me.x, me.z);
-        let tx, tz;
-        if (l.x < D.x - 9) { tx = D.x - 6; tz = D.z1 + 7.5; } else if (l.z > D.z1 - 4) { tx = D.x; tz = D.z1 - 5; } else { tx = D.x; tz = house.wing.gback; }
-        const w = house.toWorld(tx, tz), e = Math.atan2(Math.sin(Math.atan2(w.x - me.x, w.z - me.z) - me.yaw), Math.cos(Math.atan2(w.x - me.x, w.z - me.z) - me.yaw));
-        g.keys.KeyA = e > 0.04; g.keys.KeyD = e < -0.04;
-        const want = l.x > D.x - 18 ? 7 : 11;
-        g.keys.KeyW = me.sp < want; g.keys.KeyS = me.sp > want + 1.5;
-        return;
+        if (l.x > D.x - 12 && l.x < D.x + 30) {
+          let tx, tz;
+          if (l.z > D.z1 - 4) { tx = D.x; tz = D.z1 - 5; } else { tx = D.x; tz = house.wing.gback; }
+          if (l.x < D.x - 5 && l.z > D.z1 + 3) { tx = D.x - 2; tz = D.z1 - 2; } // start turning in
+          const w = house.toWorld(tx, tz), want = Math.atan2(w.x - me.x, w.z - me.z), e = Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw));
+          g.keys.KeyA = e > 0.04; g.keys.KeyD = e < -0.04;
+          g.keys.KeyW = me.sp < 7; g.keys.KeyS = me.sp > 8.5;
+          return;
+        }
+        slow = l.x > D.x - 55 && l.x <= D.x - 12;
       }
       const lanes = [-2.5, 2.5];
       const clearOf = (lane) => {
@@ -71,6 +76,7 @@ const { chromium } = require('playwright');
       const want = Math.atan2(tx - me.x, crash ? 12 : 10);
       const err = Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw));
       g.keys.KeyA = err > 0.03; g.keys.KeyD = err < -0.03;
+      if (slow) { g.keys.KeyW = me.sp < 9; g.keys.KeyS = me.sp > 11; }
     }, 30);
   }, { crash, traffic: !!process.env.TRAFFIC, full: !!process.env.FULL });
   await page.evaluate(() => { const el = document.getElementById('race-results'); new MutationObserver(() => { if (!el.classList.contains('hidden')) window.__rrShown = true; }).observe(el, { attributes: true }); });
