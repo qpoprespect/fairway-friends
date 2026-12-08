@@ -114,6 +114,9 @@ export class MenuDrive {
     const want = roadYaw(this.z) + Math.atan2(latSpeed, Math.max(2, this.sp));
     if (dt === 0 || this._jump) { this.yaw = want; this._jump = false; }
     else this.yaw += Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)) * (1 - Math.exp(-dt * 6));
+    // the moon and stars ride along with the cart (left where buildScenery put them they sat at the world's origin: a 70 m white ball you drove up to at the start of every lap)
+    this.moon.position.set(p.x - 900, 1400, p.z + 2200);
+    this.stars.position.set(p.x, 0, p.z);
     this.cart.position.set(p.x, 0, p.z);
     this.cart.rotation.set(0, this.yaw, Math.sin(this.t * 1.3 + 0.8) * 0.03);
     this.zPos = p.z;
