@@ -138,6 +138,7 @@ public/js/          Browser client (three.js)
   carmesh.js        The cars on the drive home: lofted sedan / hatch / SUV bodies, wheels, lamps, the police livery
   housemesh.js      The houses on the drive home (siding / brick, roofs, windows, garages, driveways) and your own house with the roll-up garage door
   arrest.js         The "you're under arrest" booking-photo screen
+  boom.js           Crashes on the drive home: the cart (or a car, tree, pole, house) blows apart into tumbling pieces and burns: fireball, shock ring, flash, smoke, scorch marks
   world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
   character.js      Procedural, customizable golfers with swing and celebration animations
   audio.js          WebAudio synth for all sound effects, ambience and music

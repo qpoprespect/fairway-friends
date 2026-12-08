@@ -152,3 +152,7 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-
 @keyframes arrest-drop { from { transform: translateY(-60px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
 /* the results card drops to the bottom of the screen while the camera is watching the garage door come down */
 .race-results.low { top: auto; bottom: 5%; transform: translateX(-50%); }
+/* the white-hot flash when something blows up */
+.boom-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 16; background: radial-gradient(circle at 50% 55%, #fffbe0 0%, #ffd27a 35%, #ff8a2a 75%, #c93a10 100%); }
+.boom-flash.go { animation: boomflash 0.7s ease-out; }
+@keyframes boomflash { 0% { opacity: calc(var(--boom, 1) * 0.95); } 18% { opacity: calc(var(--boom, 1) * 0.8); } 100% { opacity: 0; } }

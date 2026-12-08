@@ -10,7 +10,7 @@ const PI = Math.PI;
 
 // slow devices (and the 'low' quality setting) get a lighter mesh: fewer segments, plain wheels
 let liteAt = 0, liteVal = false;
-function liteDevice() {
+export function liteDevice() {
   const now = Date.now();
   if (now - liteAt > 2000) { liteAt = now; try { liteVal = LIGHT_DEVICE || loadSettings().quality === 'low'; } catch { liteVal = LIGHT_DEVICE; } }
   return liteVal;
@@ -320,5 +320,6 @@ export function buildCar(color, lights = true, opts = {}) {
   if (lights) car.add(beamMesh(3.2, 7, 7.5, 0.35));
   mergeScenery(car, new Set());
   car.userData.size = { L, W: HW * 2, kind: opts.kind || 'sedan' };
+  car.userData.color = color; car.userData.kind = opts.kind || 'sedan';
   return car;
 }

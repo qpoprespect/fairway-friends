@@ -180,6 +180,17 @@ export class AudioEngine {
   }
   wood(i = 1) { if (!this.ctx) return; this._tone({ type: 'square', freq: 320, freqEnd: 200, peak: 0.2 * i + 0.05, d: 0.08 }); this._noiseBurst({ freq: 900, q: 3, peak: 0.25, d: 0.08 }); }
   leaves() { if (!this.ctx) return; this._noiseBurst({ type: 'highpass', freq: 3000, peak: 0.25, a: 0.03, d: 0.35, rate: 0.6 }); }
+  /** a proper explosion: the thump you feel, a roar of noise, a crack, then the debris coming down and the fire catching */
+  boom(i = 1) {
+    if (!this.ctx) return;
+    const t = this.now, v = Math.max(0.2, Math.min(1, i));
+    this._tone({ type: 'sine', freq: 95, freqEnd: 26, peak: 0.95 * v, a: 0.004, d: 1.1, t });
+    this._tone({ type: 'triangle', freq: 170, freqEnd: 45, peak: 0.5 * v, a: 0.004, d: 0.5, t });
+    this._noiseBurst({ type: 'lowpass', freq: 1400, freqEnd: 120, q: 0.7, peak: 0.95 * v, a: 0.006, d: 1.5, t, rate: 0.6 });
+    this._noiseBurst({ type: 'highpass', freq: 2200, q: 0.7, peak: 0.55 * v, a: 0.003, d: 0.16, t });
+    for (let k = 0; k < 7; k++) this._noiseBurst({ type: 'bandpass', freq: 500 + Math.random() * 1800, q: 3, peak: (0.2 - k * 0.02) * v, a: 0.004, d: 0.07, t: t + 0.35 + k * 0.17 + Math.random() * 0.1 }); // bits coming down
+    this._noiseBurst({ type: 'highpass', freq: 1800, q: 0.5, peak: 0.12 * v, a: 0.5, d: 1.8, t: t + 0.5, rate: 1.4 }); // the fire catching
+  }
   wall(i = 0.5) { if (!this.ctx) return; this._tone({ type: 'triangle', freq: 520, freqEnd: 300, peak: 0.25 * i + 0.05, d: 0.07 }); this._noiseBurst({ freq: 1800, q: 2, peak: 0.12 * i, d: 0.04 }); }
   bumper() { if (!this.ctx) return; this._tone({ type: 'square', freq: 520, freqEnd: 1040, peak: 0.12, d: 0.12 }); this._tone({ type: 'sine', freq: 780, peak: 0.12, d: 0.2 }); }
   portal() { if (!this.ctx) return; this._tone({ type: 'sawtooth', freq: 200, freqEnd: 1600, peak: 0.08, a: 0.05, d: 0.4 }); this._tone({ type: 'sine', freq: 1200, freqEnd: 300, peak: 0.1, d: 0.5, t: this.now + 0.1 }); }

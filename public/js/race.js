@@ -11,6 +11,7 @@ import { progress } from './progress.js';
 import { buildCar, CAR_KINDS } from './carmesh.js';
 import { buildHouse, buildHome } from './housemesh.js';
 import { showArrested as arrestScreen } from './arrest.js';
+import { Boom } from './boom.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -153,11 +154,13 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
       for (const ob of house.obs) { const w = group.localToWorld(new THREE.Vector3(ob.x, 0, ob.z)); o.obstacles.push({ x: w.x, z: w.z, r: ob.r, kind: 'house' }); }
       if (house.drive && R() < 0.55) { // a car in the driveway, nose in or nose out
         const pc = group.localToWorld(new THREE.Vector3(house.drive.x, 0, house.drive.z0 + 3.6));
-        const car = buildCar(carCols[Math.floor(R() * carCols.length)], false, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] });
+        const pcol = carCols[Math.floor(R() * carCols.length)], pkind = CAR_KINDS[Math.floor(R() * CAR_KINDS.length)];
+        const car = buildCar(pcol, false, { kind: pkind });
         car.position.set(pc.x, 0, pc.z); car.rotation.y = group.rotation.y + (R() < 0.5 ? 0 : Math.PI);
         grp.add(car);
         const fx = Math.sin(car.rotation.y), fz = Math.cos(car.rotation.y);
-        for (const k of [-1.3, 0, 1.3]) o.obstacles.push({ x: pc.x + fx * k, z: pc.z + fz * k, r: 1.05, kind: 'parked car' });
+        const rec = { x: pc.x, z: pc.z, yaw: car.rotation.y, color: pcol, kind: pkind };
+        for (const k of [-1.3, 0, 1.3]) o.obstacles.push({ x: pc.x + fx * k, z: pc.z + fz * k, r: 1.05, kind: 'parked car', car: rec });
       }
     }
   }
@@ -173,22 +176,27 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   for (const ob of home.obs) { const w = home.toWorld(ob.x, ob.z); o.obstacles.push({ x: w.x, z: w.z, r: ob.r, kind: 'your own house' }); }
   // street lights
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
+  const nLights = Math.ceil((LEN + 30) / 38) + 1;
+  const poles = new THREE.InstancedMesh(poleGeo, poleMat, nLights); // (poles and light pools are instanced: one draw call each, and one light can be knocked out of them)
   const pool = new THREE.MeshBasicMaterial({ map: glowTex('#ffdca0'), color: '#ffdca0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
+  const pools = new THREE.InstancedMesh(new THREE.CircleGeometry(6, 24), pool, nLights);
   let li = 0;
   for (let z = 10; z < LEN + 40; z += 38, li++) {
     const sgn = li % 2 ? 1 : -1;
     const p = side(z, sgn * (HALF + 1.2));
-    const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(p.x, 2.75, p.z); grp.add(pole);
+    poles.setMatrixAt(li, new THREE.Matrix4().makeTranslation(p.x, 2.75, p.z));
     const lamp = side(z, sgn * (HALF - 0.4));
     const bulb = glowSprite('#ffe2a8', 2.6, 0.95); bulb.position.set(lamp.x, 5.4, lamp.z); grp.add(bulb);
-    const gp = new THREE.Mesh(new THREE.CircleGeometry(6, 24), pool); gp.rotation.x = -Math.PI / 2; gp.position.set(lamp.x, 0.07, lamp.z); grp.add(gp);
-    o.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light' });
+    pools.setMatrixAt(li, new THREE.Matrix4().compose(new THREE.Vector3(lamp.x, 0.07, lamp.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), new THREE.Vector3(1, 1, 1)));
+    o.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light', inst: poles, pools, pi: li, bulb });
   }
+  poles.count = pools.count = li; grp.add(poles, pools);
   // trees in the yards and beyond (not inside houses)
   const NT = trees;
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 2.4, 6), new THREE.MeshLambertMaterial({ color: '#4a3420' }), NT);
   const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(1.8, 4.6, 7), new THREE.MeshLambertMaterial({ color: '#173a1e' }), NT);
   trunk.castShadow = crown.castShadow = true;
+  const treeInst = { trunk, crown };
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3();
   let nt = 0;
   for (let tries = 0; nt < NT && tries < NT * 5; tries++) {
@@ -200,7 +208,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
     const s = 0.8 + R() * 0.7;
     trunk.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 1.2 * s, p.z), Q, S.set(s, s, s)));
     crown.setMatrixAt(nt, M.compose(new THREE.Vector3(p.x, 4.4 * s, p.z), Q, S.set(s, s, s)));
-    o.obstacles.push({ x: p.x, z: p.z, r: 0.45 * s + 0.4, kind: 'tree' });
+    o.obstacles.push({ x: p.x, z: p.z, r: 0.45 * s + 0.4, kind: 'tree', inst: treeInst, ti: nt, s });
     nt++;
   }
   trunk.count = crown.count = nt;
@@ -221,7 +229,7 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
       const p = side(z, lane);
       const hay = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 14), new THREE.MeshLambertMaterial({ color: '#b89a48' }));
       hay.rotation.z = Math.PI / 2; hay.rotation.y = p.yaw; hay.position.set(p.x, 0.75, p.z); hay.castShadow = true; grp.add(hay);
-      o.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale' });
+      o.obstacles.push({ x: p.x, z: p.z, r: 0.95, kind: 'hay bale', node: hay });
     }
   }
   // traffic (same on every screen: driven by race time). Each lane moves at one speed so cars never
@@ -230,15 +238,17 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   // from behind the start line while people are still waiting to go.
   const vSame = 8 + R() * 2, vOn = -(12 + R() * 3);
   for (let i = 0; i < 5; i++) {
-    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)], true, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] }); grp.add(mesh);
-    o.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, x: 0, z: 0, yaw: 0 });
+    const color = carCols[Math.floor(R() * carCols.length)], kind = CAR_KINDS[Math.floor(R() * CAR_KINDS.length)];
+    const mesh = buildCar(color, true, { kind }); grp.add(mesh);
+    o.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, color, kind, x: 0, z: 0, yaw: 0 });
   }
   for (let i = 0; i < 5; i++) {
-    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)], true, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] }); grp.add(mesh);
-    o.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, x: 0, z: 0, yaw: 0 });
+    const color = carCols[Math.floor(R() * carCols.length)], kind = CAR_KINDS[Math.floor(R() * CAR_KINDS.length)];
+    const mesh = buildCar(color, true, { kind }); grp.add(mesh);
+    o.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, color, kind, x: 0, z: 0, yaw: 0 });
   }
   // hundreds of little static meshes (walls, roofs, windows, poles, parked cars...) -> a few big ones
-  mergeScenery(grp, new Set([...o.traffic.map((c) => c.mesh), ...o.obstacles.filter((ob) => ob.mesh).map((ob) => ob.mesh), o.moon, home.door]));
+  mergeScenery(grp, new Set([...o.traffic.map((c) => c.mesh), ...o.obstacles.filter((ob) => ob.mesh || ob.node).map((ob) => ob.mesh || ob.node), o.moon, home.door]));
   // spatial buckets by z
   o.buckets = new Map();
   for (const ob of o.obstacles) {
@@ -280,7 +290,7 @@ export function placeTraffic(o, t, loop = false) {
     const z = c.v < 0 ? ((((c.s0 + c.v * t) % LOOP) + LOOP) % LOOP) - 120 : loop ? ((c.z0 + c.v * t) % (LEN + 60)) - 30 : c.z0 + c.v * t;
     const gone = z > LEN + 90; // the convoy turns off after your house
     c.off = gone;
-    c.mesh.visible = !gone;
+    c.mesh.visible = !gone && !c.wrecked;
     if (gone) { c.z = 1e6; continue; }
     const lat = trafficLat(o, z, c.lat), dz = c.v < 0 ? -1 : 1;
     const p = side(z, lat), q = side(z + dz, trafficLat(o, z + dz, c.lat));
@@ -328,6 +338,7 @@ export class Race {
     this.prevCourse = g.world.course;
     g.world.applyTheme({ ...(this.prevCourse || {}), sky: { ...NIGHT_SKY, sunI: 0.9, hemiI: 0.45, fogD: 0.004 } });
     buildScenery(this, grp, R, this.seed);
+    this.boom = new Boom(g, grp, this.seed);
     placeTraffic(this, (g.net.serverNow() - this.at) / 1000);
     // the grid: the round's winner on pole, then by finishing place, single file in your lane
     this.racers.forEach((pid, i) => {
@@ -350,6 +361,7 @@ export class Race {
       spot.target.position.set(0, 0, 14);
       this.me.mesh.add(spot, spot.target);
     }
+    this.boom.warm(); // (the explosion's shaders compile now, in the countdown, not at the first crash)
   }
 
   // joining (or re-joining) mid-race: put everyone where the server last saw them
@@ -358,7 +370,7 @@ export class Race {
       const p = r.pos?.[c.pid], res = r.results?.[c.pid];
       if (p) { c.x = c.rx = p.x; c.z = c.rz = p.z; c.yaw = c.ryaw = p.yaw; }
       if (res?.busted) { c.busted = true; c.sp = 0; }
-      else if (res?.crash) { this._crashState(c); c.crash.t = 9; c.crash.vy = 0; c.crash.roll = Math.PI / 2; }
+      else if (res?.crash) { this._crashState(c); c.crash.t = 9; c.crash.vy = 0; c.crash.roll = Math.PI / 2; this.boom.cart(c, { instant: true, trim: this.game.playerColor(c.pid), seed: this._boomSeed(c) }); }
       else if (res && res.time != null) { c.home = true; c.time = res.time; }
     }
   }
@@ -419,7 +431,7 @@ export class Race {
         const fast = Math.abs(me.sp) > BUMP_SP;
         me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
         g.shake = Math.max(g.shake || 0, fast ? 0.5 : 0.2); g.app.audio.wall?.(fast ? 0.8 : 0.4);
-        if (fast) { this._wreck(`${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`); break; }
+        if (fast) { this._wreck(`${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`, { o }); break; }
         me.sp *= -0.3;
       }
       // your buddies' carts: you bump and rub (it's a race), nobody dies from that
@@ -437,14 +449,14 @@ export class Race {
       // other cars on the road: any contact and the cart blows up
       if (!me.busted && !me.crash) {
         for (const c of this.traffic) {
-          if (c.off || Math.abs(c.z - me.z) > 8) continue;
+          if (c.off || c.wrecked || Math.abs(c.z - me.z) > 8) continue;
           const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
           const hit = [-1.4, 0, 1.4].some((k) => Math.hypot(me.x - (c.x + fx * k), me.z - (c.z + fz * k)) < 1.9);
           if (hit) {
             // which end of that car did you meet?
             const ahead = (me.x - c.x) * fx + (me.z - c.z) * fz > 0;
             g.shake = 0.8; g.app.audio.wall?.(1);
-            this._wreck(c.v < 0 ? 'an oncoming car' : ahead ? 'a car that rear-ended you (keep moving!)' : 'the back of a car');
+            this._wreck(c.v < 0 ? 'an oncoming car' : ahead ? 'a car that rear-ended you (keep moving!)' : 'the back of a car', { tc: c });
             break;
           }
           // a near miss with an oncoming car at speed: a little reward for living dangerously
@@ -545,6 +557,7 @@ export class Race {
       if (this.doorT > 1.6) this._shutGarage();
     }
     if (this.cop) this._copAnim(dt);
+    this.boom.update(dt);
     this._camera(dt, L);
     this._hud(t);
   }
@@ -596,10 +609,10 @@ export class Race {
   }
 
   /** I hit something hard: the cart explodes (wrecked, out of the race). */
-  _wreck(what) {
+  _wreck(what, hit) {
     const me = this.me;
     if (!me || me.busted || me.home || me.crash) return;
-    this._crash(me, true, what);
+    this._crash(me, true, what, hit);
     me.sp = 0;
   }
 
@@ -671,24 +684,59 @@ export class Race {
     c.crash = { t: 0, vy: 6, spin: (h < 0.5 ? -1 : 1) * (5 + (h * 8 % 4)), y: 0, vx: Math.sin(c.yaw) * c.sp * 0.35, vz: Math.cos(c.yaw) * c.sp * 0.35 };
   }
 
-  _crash(c, mine, what) {
+  _boomSeed(c) { return Math.floor(hashId(c.pid + ':' + this.seed) * 1e6); }
+
+  _crash(c, mine, what, hit) {
     this._crashState(c);
     this.game.hl(mine ? 65 : 50, `💥 ${this.game.playerName(c.pid)} crashed${what ? ' into ' + what : ''} on the way home`, { frames: 10 });
     if (mine) { this.crashAt = performance.now(); progress.bump('crashes'); if (this.cop?.state === 'chase') this.cop.state = 'lost'; }
     const g = this.game;
-    const p = new THREE.Vector3(c.rx, 1, c.rz);
-    g.particles.emit(p, 90, { speed: 9, up: 7, colors: ['#ffef8a', '#ffb02e', '#ff5a1f', '#ff2a00'], life: 1, gravity: 4, drag: 1.5, spread: 2.5, shape: 'glow', size: 1.6 }); // 💥 the cart blows up
-    g.particles.emit(p, 50, { speed: 2, up: 2.5, colors: ['#555555', '#777777', '#3a3a3a'], life: 2.5, gravity: -0.6, drag: 0.8, spread: 2, shape: 'dust', size: 4, alpha: 0.9 });
-    g.shake = 0.8;
-    g.app.audio.wood?.(1); g.app.audio.splash?.();
+    // 💥 the cart really blows apart (boom.js), and whatever it hit goes up with it
+    const seed = this._boomSeed(c);
+    this.boom.cart(c, { mine, trim: g.playerColor(c.pid), seed });
+    this._blast(c, hit, seed);
+    c.crash.vx = c.crash.vz = c.crash.vy = 0; // (the cart is in pieces now: nothing left to throw, so the camera stays on the wreck)
+    g.app.audio.splash?.();
     const ch = g.chars.get(c.pid);
     if (ch) ch.blackout();
     if (mine) {
       g.net.send({ t: 'raceMove', x: r2(c.x), z: r2(c.z), yaw: r2(c.yaw), sp: 0, crash: true });
       g.net.send({ t: 'race', crash: true });
       g.bigText('WRECKED 💀', 'bad', `You hit ${what || 'something'}. Don't drink and drive.`);
-      $('blackout')?.classList.add('on');
-      setTimeout(() => $('blackout')?.classList.remove('on'), 3500);
+      setTimeout(() => $('blackout')?.classList.add('on'), 1800); // (after you've seen it go up)
+      setTimeout(() => $('blackout')?.classList.remove('on'), 5300);
+    }
+  }
+
+  /** The blast takes the thing you hit with it, and throws or lights up what's close. (A friend's wreck: whatever was nearest.) */
+  _blast(c, hit, seed) {
+    const boom = this.boom, cx = c.rx, cz = c.rz;
+    let tc = hit?.tc, ob = hit?.o;
+    const near = this.buckets.get(Math.floor(cz / 10)) || [];
+    if (!tc && !ob) {
+      let bd = 4.5;
+      for (const t of this.traffic) if (!t.off && !t.wrecked) { const d = Math.hypot(t.x - cx, t.z - cz); if (d < bd) { bd = d; tc = t; } }
+      if (!tc) { bd = 3; for (const o of near) { if (o.soft || o.blown) continue; const d = Math.hypot(o.x - cx, o.z - cz) - o.r; if (d < bd) { bd = d; ob = o; } } }
+    }
+    if (tc && !tc.wrecked) {
+      tc.wrecked = true; tc.mesh.visible = false;
+      boom.car({ mesh: tc.mesh, x: tc.x, z: tc.z, yaw: tc.yaw, color: tc.color, kind: tc.kind, vx: Math.sin(tc.yaw) * tc.v, vz: Math.cos(tc.yaw) * tc.v }, { seed: seed + 1 });
+    } else if (ob) {
+      switch (ob.kind) {
+        case 'tree': boom.tree(ob, cx, cz, { seed: seed + 2 }); break;
+        case 'street light': boom.pole(ob, cx, cz, { seed: seed + 2 }); break;
+        case 'hay bale': boom.hay(ob, { seed: seed + 2 }); break;
+        case 'parked car': if (ob.car && !ob.car.blown) { ob.car.blown = true; boom.car(ob.car, { seed: seed + 2 }); } break;
+        default: boom.house(ob, cx, cz, { seed: seed + 2 });
+      }
+    }
+    // the blast wave: cones are thrown clear, trees and parked cars close by catch fire
+    for (const o of near) {
+      if (o === ob) continue;
+      const d = Math.hypot(o.x - cx, o.z - cz);
+      if (d > 10) continue;
+      if (o.soft) { if (!o.hit && o.mesh) { this._smash({ sp: 16 - d, yaw: Math.atan2(o.x - cx, o.z - cz), remote: true }, o, o.x - cx); o.vy = 7 + (10 - d) * 0.5; } }
+      else if (d < 6 && !o.blown && !o.lit && (o.kind === 'tree' || o.kind === 'parked car' || o.kind === 'hay bale')) { o.lit = true; boom.ignite(o.x, o.kind === 'tree' ? 3 : 0.9, o.z, 12 + (6 - d) * 3, o.kind === 'tree' ? 0.9 : 0.6); }
     }
   }
 
@@ -813,6 +861,7 @@ export class Race {
   dispose() {
     const g = this.game;
     this.disposed = true;
+    this.boom?.dispose();
     g.app.audio.sirenStop?.();
     this.group.traverse((o) => { if (o.isMesh || o.isPoints) o.geometry.dispose(); });
     this.group.parent?.remove(this.group);
