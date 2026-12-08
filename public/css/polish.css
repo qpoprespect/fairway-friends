@@ -150,3 +150,5 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-
 .arrest-mini .arrest-stamp { font-size: 17px; border-width: 2px; animation-delay: 0.35s; }
 .arrest-mini .arrest-why { font-size: 15px; animation: none; padding: 0; }
 @keyframes arrest-drop { from { transform: translateY(-60px) scale(0.8); opacity: 0; } to { transform: none; opacity: 1; } }
+/* the results card drops to the bottom of the screen while the camera is watching the garage door come down */
+.race-results.low { top: auto; bottom: 5%; transform: translateX(-50%); }

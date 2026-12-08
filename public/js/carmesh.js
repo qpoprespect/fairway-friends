@@ -3,9 +3,18 @@
 // doesn't look like one car repeated. All static meshes get merged at the end (a few draw calls per car).
 import * as THREE from 'three';
 import { glowSprite, beamMesh, mergeScenery } from './race.js';
+import { LIGHT_DEVICE, loadSettings } from './cosmetics.js';
 
 const sgnp = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
 const PI = Math.PI;
+
+// slow devices (and the 'low' quality setting) get a lighter mesh: fewer segments, plain wheels
+let liteAt = 0, liteVal = false;
+function liteDevice() {
+  const now = Date.now();
+  if (now - liteAt > 2000) { liteAt = now; try { liteVal = LIGHT_DEVICE || loadSettings().quality === 'low'; } catch { liteVal = LIGHT_DEVICE; } }
+  return liteVal;
+}
 
 /** a smooth (monotone cubic) curve through [x, y] points */
 export function curve(pts) {
@@ -178,7 +187,7 @@ function policeTex() {
 /**
  * @param color    paint
  * @param lights   headlamps lit (with glow + beam on the ground); parked cars are dark
- * @param opts     { kind: 'sedan'|'hatch'|'suv', cop: bool }
+ * @param opts     { kind: 'sedan'|'hatch'|'suv', cop: bool, lite: bool (default: slow devices / low quality) }
  */
 export function buildCar(color, lights = true, opts = {}) {
   const S = SHAPES[opts.kind] || SHAPES.sedan;
@@ -186,7 +195,10 @@ export function buildCar(color, lights = true, opts = {}) {
   const { L, hw: HW, wb, wr, belt } = S;
   const zf = L / 2, zr = -L / 2;
   const body = paint(color);
-  const D = lights ? { K: 24, M: 22, KG: 28, MG: 16, AM: 8, seg: 16, spokes: true } : { K: 18, M: 18, KG: 22, MG: 10, AM: 6, seg: 12, spokes: false }; // (parked cars are seen from the road and don't need as much)
+  // (parked cars are seen from the road and don't need as much; slow devices get a lighter mesh again)
+  const D = (opts.lite ?? liteDevice())
+    ? lights ? { K: 16, M: 16, KG: 20, MG: 10, AM: 6, seg: 12, spokes: false } : { K: 12, M: 12, KG: 14, MG: 8, AM: 4, seg: 8, spokes: false }
+    : lights ? { K: 24, M: 22, KG: 28, MG: 16, AM: 8, seg: 16, spokes: true } : { K: 18, M: 18, KG: 22, MG: 10, AM: 6, seg: 12, spokes: false };
 
   // plan-view rounding at the nose and tail, so the corners aren't square
   const hwAt = (z) => {

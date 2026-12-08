@@ -455,6 +455,11 @@ export function buildHome(R, { toWalk = 13 } = {}) {
       if (lx < W.x - half) { lx = W.x - half; hit = true; } else if (lx > W.x + half) { lx = W.x + half; hit = true; }
       if (hit) { const p = this.toWorld(lx, lz); me.x = p.x; me.z = p.z; me.sp = 0; }
     },
+    /** a fixed camera shot for watching the door come down: from the kerb, a bit back up the road and raised (world coords) */
+    shot() {
+      const p = this.toWorld(D.x - 5.6, toWalk + 2.6), l = this.toWorld(D.x + 1.2, W.gFront);
+      return { pos: new THREE.Vector3(p.x, 3.0, p.z), look: new THREE.Vector3(l.x, 2.1, l.z) };
+    },
     closeGarage(cb) { if (this.closing) return; this.closing = true; door.target = 1; this.onClosed = cb || null; },
     openGarage() { this.closing = false; this.closed = false; door.target = 0; },
     /** animate the door (call every frame) */

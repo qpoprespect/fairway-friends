@@ -14,6 +14,7 @@ import { showArrested as arrestScreen } from './arrest.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
+const HOME_SHOT_MS = 4800; // how long the camera stays with a cart that's home (the outside shot of the garage door)
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const LEN = 720; // metres to home
 export const HALF = 5; // road half width; +lat (left of the road direction) is the oncoming lane
@@ -495,7 +496,7 @@ export class Race {
       if (c !== me && !c.crash) {
         const res = results[c.pid];
         if (res?.busted) { if (!c.busted) arrestScreen(g, { pid: c.pid, by: res.by, why: res.why, self: false }); c.busted = true; }
-        else if (res && res.time != null) c.home = true;
+        else if (res && res.time != null) { if (!c.home) this.homeCut = { car: c, at: performance.now() }; c.home = true; }
         // a friend driving through a fence / pool / cones: smash it here too (looks only, no effect on you)
         if (Math.abs(c.sp || 0) > 2) for (const o of this.buckets.get(Math.floor(c.rz / 10)) || []) {
           if (o.soft && !o.hit && Math.hypot(c.rx - o.x, c.rz - o.z) < o.r + 0.8) this._smash({ sp: c.sp, yaw: c.ryaw, remote: true }, o, c.rx - o.x);
@@ -718,8 +719,11 @@ export class Race {
   // who the camera follows: you, until you're done; then the leader still on the road
   _focus() {
     const me = this.me, now = performance.now();
-    const done = !me || (me.crash && now - (this.crashAt || 0) > 3000) || (me.home && now - (this.homeAt || 0) > 3000) || (me.busted && now - (this.bustAt || 0) > 4500) || (me.busted && !this.bustAt) || (me.crash && !this.crashAt);
+    const done = !me || (me.crash && now - (this.crashAt || 0) > 3000) || (me.home && now - (this.homeAt || 0) > HOME_SHOT_MS) || (me.busted && now - (this.bustAt || 0) > 4500) || (me.busted && !this.bustAt) || (me.crash && !this.crashAt);
     if (!done) return me;
+    // a friend just got home: stay with them while the garage door comes down
+    const cut = this.homeCut;
+    if (cut && now - cut.at < HOME_SHOT_MS && cut.car !== me) return cut.car;
     let best = null;
     for (const c of this.cars.values()) if (c !== me && !c.crash && !c.home && !c.busted && (!best || c.rz > best.rz)) best = c;
     return best || me || [...this.cars.values()][0];
@@ -737,11 +741,20 @@ export class Race {
     // a cop right on your tail: lift the camera so you can see over the squad car
     const cop = this.cop, near = c === this.me && cop && cop.state !== 'lost' ? Math.max(0, Math.min(1, 1.4 - Math.hypot(cop.x - c.rx, cop.z - c.rz) / 14)) : 0;
     this.camLift = (this.camLift || 0) + (near - (this.camLift || 0)) * damp(3, dt);
-    const desired = base.clone().addScaledVector(dir, c.crash ? -9 : -(6.5 + sp * 0.12 + this.camLift * 1)).add(new THREE.Vector3(0, c.crash ? 5 : 2.8 + sp * 0.03 + this.camLift * 6.5, 0));
-    const look = base.clone().addScaledVector(dir, c.crash ? 0 : 8).add(new THREE.Vector3(0, 1.1, 0));
+    let desired = base.clone().addScaledVector(dir, c.crash ? -9 : -(6.5 + sp * 0.12 + this.camLift * 1)).add(new THREE.Vector3(0, c.crash ? 5 : 2.8 + sp * 0.03 + this.camLift * 6.5, 0));
+    let look = base.clone().addScaledVector(dir, c.crash ? 0 : 8).add(new THREE.Vector3(0, 1.1, 0));
+    // home: don't follow the cart into the garage (all you'd see is the back wall) - pull out to the footpath and watch the door come down
+    if (c.home && !c.crash) {
+      if (this.shotOn !== c) { this.shotOn = c; this.shotT = 0; }
+      this.shotT += dt;
+      const s = this.house.shot();
+      desired = s.pos.lerp(s.look, Math.min(0.2, this.shotT * 0.035)); // a slow push-in
+      look = s.look;
+    } else this.shotOn = null;
+    const hk = this.shotOn ? 0.5 : 1; // (the cut-away eases out rather than snapping)
     if (!this.camPos) { this.camPos = desired.clone(); this.camLook = look.clone(); }
-    this.camPos.lerp(desired, damp(5, dt));
-    this.camLook.lerp(look, damp(7, dt));
+    this.camPos.lerp(desired, damp(5 * hk, dt));
+    this.camLook.lerp(look, damp(7 * hk, dt));
     cam.position.copy(this.camPos);
     if (g.shake > 0) { g.shake = Math.max(0, g.shake - dt); cam.position.x += (Math.random() - 0.5) * g.shake; cam.position.y += (Math.random() - 0.5) * g.shake; }
     cam.lookAt(this.camLook);
@@ -793,6 +806,7 @@ export class Race {
       const m = ok ? medal[place++] || `${place}.` : '';
       return `<div class="rr-row"><span class="dot" style="background:${g.playerColor(r.playerId)}"></span><span class="nm">${m} ${escapeHtml(r.name)}</span><span>${ok ? r.time.toFixed(1) + ' s' : r.busted ? '🚔 Busted' : r.crash ? '💀 crashed' : '🚧 DNF'}</span></div>`;
     }).join('');
+    el.classList.toggle('low', !!this.shotOn); // (down at the bottom while the camera's watching the garage door, so it doesn't sit on top of it)
     el.classList.remove('hidden');
   }
 
