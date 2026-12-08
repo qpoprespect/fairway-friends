@@ -260,24 +260,109 @@ export class Game {
 
   // ---------------------------------------------------------------- setup helpers
   _buildAimVisuals() {
-    const N = 48;
-    this.arcGeo = new THREE.BufferGeometry();
-    this.arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-    // the flight preview: soft dots that thin out and fade along the arc (from behind the ball the far end used to read
-    // as a hard white pole standing in the sky)
-    this.arcGeo.setAttribute('aI', new THREE.BufferAttribute(Float32Array.from({ length: N }, (_, i) => i), 1));
-    this.arc = new THREE.Points(this.arcGeo, new THREE.ShaderMaterial({
-      uniforms: { uN: { value: N }, uColor: { value: new THREE.Color('#fff1c9') } },
-      vertexShader: 'attribute float aI; uniform float uN; varying float vT; void main(){ vT = aI / max(uN - 1.0, 1.0); gl_PointSize = mix(7.5, 3.0, vT); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uColor; varying float vT; void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.12, d) * mix(0.95, 0.12, pow(vT, 1.15)); if (a < 0.01) discard; gl_FragColor = vec4(uColor, a); }',
-      transparent: true, depthWrite: false,
-    }));
+    // The shot guide, three parts: a glowing ribbon tracing the flight (a clean line, not a row of dots, so from behind the
+    // ball it reads as a thin streak into the sky), a path of chevrons painted on the grass underneath it that marches toward
+    // the target (this is the part that reads from behind the ball), and a proper landing reticle.
+    const N = 64;
+    this.arcN = N;
+    const arcGeo = this.arcGeo = new THREE.BufferGeometry();
+    arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    arcGeo.setAttribute('aTan', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3));
+    arcGeo.setAttribute('aD', new THREE.BufferAttribute(new Float32Array(N * 2), 1));
+    arcGeo.setAttribute('aI', new THREE.BufferAttribute(Float32Array.from({ length: N * 2 }, (_, i) => i >> 1), 1));
+    arcGeo.setAttribute('aSide', new THREE.BufferAttribute(Float32Array.from({ length: N * 2 }, (_, i) => (i & 1 ? 1 : -1)), 1));
+    const ind = [];
+    for (let i = 0; i < N - 1; i++) { const q = i * 2; ind.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    arcGeo.setIndex(ind);
+    const arcMat = new THREE.ShaderMaterial({
+      uniforms: { uN: { value: N }, uRes: { value: new THREE.Vector2(1280, 720) }, uWidth: { value: 3 }, uTime: { value: 0 }, uColor: { value: new THREE.Color('#fff1c9') } },
+      vertexShader: `attribute vec3 aTan; attribute float aSide; attribute float aI; attribute float aD;
+        uniform float uN; uniform vec2 uRes; uniform float uWidth; varying float vT; varying float vSide; varying float vD;
+        void main(){
+          vT = aI / max(uN - 1.0, 1.0); vSide = aSide; vD = aD;
+          vec4 p0 = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 p1 = projectionMatrix * modelViewMatrix * vec4(position + aTan, 1.0);
+          vec2 d = (p1.xy / p1.w - p0.xy / p0.w) * uRes;
+          d = length(d) > 1e-4 ? normalize(d) : vec2(0.0, 1.0);
+          vec2 off = vec2(-d.y, d.x) * aSide * uWidth * mix(1.0, 0.45, vT) / uRes * 2.0;
+          gl_Position = p0 + vec4(off * p0.w, 0.0, 0.0);
+        }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uTime; varying float vT; varying float vSide; varying float vD;
+        void main(){
+          float edge = 1.0 - smoothstep(0.0, 1.0, abs(vSide));
+          edge *= edge;                                                       // soft glow, no hard rim
+          float pulse = pow(0.5 + 0.5 * sin(vD * 0.2 - uTime * 6.0), 6.0);   // packets of light running toward the target
+          float a = edge * (0.12 + 0.6 * pulse) * mix(1.0, 0.6, vT) * (1.0 - smoothstep(0.88, 1.0, vT));
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.5 * pulse), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    });
+    this.arc = new THREE.Mesh(arcGeo, arcMat);
+    const rs = new THREE.Vector2();
+    this.arc.onBeforeRender = (renderer) => { renderer.getDrawingBufferSize(rs); arcMat.uniforms.uRes.value.copy(rs); arcMat.uniforms.uWidth.value = Math.max(3, rs.y / 170); };
     this.arc.frustumCulled = false;
     this.arc.renderOrder = 5;
-    this.landRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6 }));
+    // chevrons on the ground
+    const M = 72;
+    this.trackN = M;
+    const trGeo = this.trackGeo = new THREE.BufferGeometry();
+    trGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(M * 2 * 3), 3));
+    trGeo.setAttribute('aD', new THREE.BufferAttribute(new Float32Array(M * 2), 1));
+    trGeo.setAttribute('aU', new THREE.BufferAttribute(Float32Array.from({ length: M * 2 }, (_, i) => (i & 1 ? 1 : -1)), 1));
+    const tind = [];
+    for (let i = 0; i < M - 1; i++) { const q = i * 2; tind.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    trGeo.setIndex(tind);
+    this.track = new THREE.Mesh(trGeo, new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uLen: { value: 50 }, uFreq: { value: 0.24 }, uLead: { value: 5 }, uColor: { value: new THREE.Color('#fff1c9') } },
+      vertexShader: 'attribute float aD; attribute float aU; varying float vD; varying float vU; void main(){ vD = aD; vU = aU; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uColor; uniform float uTime; uniform float uLen; uniform float uFreq; uniform float uLead; varying float vD; varying float vU;
+        void main(){
+          float u = abs(vU);
+          float ph = fract(vD * uFreq + u * 0.28 - uTime * 0.7);                  // V-shaped bands, point of the V leading
+          float outer = smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.3, 0.38, ph));
+          float inner = smoothstep(0.05, 0.11, ph) * (1.0 - smoothstep(0.24, 0.3, ph));
+          float lead = smoothstep(uLead * 0.1, uLead, vD);
+          float tail = 1.0 - smoothstep(uLen * 0.5, uLen * 0.98, vD);
+          float side = 1.0 - smoothstep(0.78, 1.0, u);
+          float a = outer * side * lead * tail * 0.9;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(mix(vec3(0.05, 0.12, 0.05), uColor, inner), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    }));
+    this.track.frustumCulled = false;
+    this.track.renderOrder = 4;
+    // landing reticle: outer ring, a slowly turning dashed ring, compass ticks and a centre dot, tinted by what it lands on
+    this.landRing = new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color('#fff1c9') } },
+      vertexShader: 'varying vec2 vP; void main(){ vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform vec3 uColor; uniform float uTime; varying vec2 vP;
+        void main(){
+          float r = length(vP), ang = atan(vP.y, vP.x);
+          float ring = 1.0 - smoothstep(0.0, 0.05, abs(r - 0.93) - 0.03);
+          float dash = smoothstep(0.3, 0.5, 0.5 + 0.5 * sin(ang * 14.0 + uTime * 1.8));
+          float ring2 = (1.0 - smoothstep(0.0, 0.04, abs(r - 0.72) - 0.018)) * dash;
+          float ticks = step(0.5, r) * step(r, 0.84) * (1.0 - smoothstep(0.03, 0.07, min(abs(vP.x), abs(vP.y))));
+          float fill = (1.0 - smoothstep(0.0, 0.93, r)) * 0.16;
+          float dot = 1.0 - smoothstep(0.05, 0.09, r);
+          float a = max(max(ring, ring2 * 0.85), max(ticks * 0.8, max(fill, dot)));
+          a *= 1.0 - smoothstep(0.96, 1.0, r);
+          if (a < 0.01) discard;
+          vec3 c = mix(vec3(0.05, 0.1, 0.05), uColor, smoothstep(0.0, 0.5, a + 0.25));
+          gl_FragColor = vec4(c, a * 0.9);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+    }));
     this.landRing.renderOrder = 5;
-    this.scene.add(this.arc, this.landRing);
-    this.arc.visible = this.landRing.visible = false;
+    this.scene.add(this.arc, this.track, this.landRing);
+    this.arc.visible = this.track.visible = this.landRing.visible = false;
   }
 
   _bindInput() {
@@ -495,7 +580,7 @@ export class Game {
     this.chars.clear();
     for (const e of this.emotes) e.sprite.parent?.remove(e.sprite);
     this.emotes = [];
-    this.scene.add(this.arc, this.landRing);
+    this.scene.add(this.arc, this.track, this.landRing);
     this._disposeGreenRead();
     this._syncPlayers();
     this._placeBalls();
@@ -868,7 +953,7 @@ export class Game {
     }
     this.camMode = 'shot';
     this.flightCamT = 0;
-    this.arc.visible = this.landRing.visible = false;
+    this.arc.visible = this.track.visible = this.landRing.visible = false;
     this.app.audio.swing(shot.power);
     const fin = shot.final.pos;
     this.playback.greenCam = this.field.kind !== 'mini' && !shot.final.penalty && Math.hypot(fin[0] - this.field.pin.x, fin[2] - this.field.pin.z) < 22 && shot.club !== 'putter';
@@ -1373,47 +1458,83 @@ export class Game {
 
   _updateAimVisuals(mine) {
     const show = mine && this.app.settings.aimGuide && !this.overview;
-    if (!show) { this.arc.visible = this.landRing.visible = false; return; }
+    if (!show) { this.arc.visible = this.track.visible = this.landRing.visible = false; return; }
     const f = this.field;
     const pos = this._ballPhysPos(this.myId);
     const club = this.aim.club;
     const power = this._swinging() ? Math.max(0.02, this.aim.power) : 1;
-    const arr = this.arcGeo.attributes.position.array;
+    const now = performance.now() / 1000;
     const dir = new THREE.Vector3(Math.sin(this.aim.yaw), 0, Math.cos(this.aim.yaw));
-    let n = 0;
-    if (club === 'putter') {
+    const N = this.arcN, M = this.trackN;
+    const gx = [], gz = []; // the ground path the shot will follow
+    const putt = club === 'putter';
+    if (putt) {
       const surf = f.surface(pos.x, pos.z);
       const est = puttDistance(this._swinging() ? Math.max(0.02, this.aim.power) : 0.25, f.kind === 'mini' ? 'carpet' : surf === 'green' || surf === 'fringe' ? surf : 'fairway', f.kind === 'mini');
       const len = Math.min(est, f.kind === 'mini' ? 30 : 40);
-      const N = 48;
-      for (let i = 0; i < N; i++) {
-        const d = (i / (N - 1)) * len;
-        const x = pos.x + dir.x * d, z = pos.z + dir.z * d;
-        arr[n++] = x; arr[n++] = f.height(x, z) + 0.06; arr[n++] = z;
-      }
+      for (let i = 0; i < M; i++) { const d = (i / (M - 1)) * len; gx.push(pos.x + dir.x * d); gz.push(pos.z + dir.z * d); }
+      this.arc.visible = false;
       this.landRing.visible = false;
       this.estText = `≈ ${(est * YD).toFixed(1)} yd roll`;
     } else {
       const res = simulateShot(f, { start: [pos.x, pos.y, pos.z], yaw: this.aim.yaw, club, power, spin: this.aim.spin, preview: true });
-      const a = res.arc;
-      const cnt = Math.min(48, a.length / 3);
-      const step = a.length / 3 / Math.max(1, cnt);
+      const a = res.arc, cnt = Math.max(2, Math.min(N, Math.floor(a.length / 3)));
+      const P = this.arcGeo.attributes.position.array, T = this.arcGeo.attributes.aTan.array, D = this.arcGeo.attributes.aD.array;
+      const at = (k) => Math.min(a.length / 3 - 1, Math.max(0, Math.round(k * (a.length / 3 - 1) / (cnt - 1))));
+      let dist = 0, px = 0, py = 0, pz = 0;
       for (let i = 0; i < cnt; i++) {
-        const j = Math.floor(i * step) * 3;
-        arr[n++] = a[j]; arr[n++] = a[j + 1]; arr[n++] = a[j + 2];
+        const j = at(i) * 3, jn = at(Math.min(cnt - 1, i + 1)) * 3, jp = at(Math.max(0, i - 1)) * 3;
+        const x = a[j], y = a[j + 1], z = a[j + 2];
+        if (i) dist += Math.hypot(x - px, y - py, z - pz);
+        px = x; py = y; pz = z;
+        let tx = a[jn] - a[jp], ty = a[jn + 1] - a[jp + 1], tz = a[jn + 2] - a[jp + 2];
+        const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+        for (let s2 = 0; s2 < 2; s2++) { const q = (i * 2 + s2) * 3; P[q] = x; P[q + 1] = y; P[q + 2] = z; T[q] = tx; T[q + 1] = ty; T[q + 2] = tz; D[i * 2 + s2] = dist; }
+        gx.push(x); gz.push(z);
       }
+      // (a ribbon that's a single repeated point would draw nothing; the draw range keeps only the real samples)
+      this.arcGeo.setDrawRange(0, (cnt - 1) * 6);
+      this.arc.material.uniforms.uN.value = cnt;
+      this.arc.material.uniforms.uTime.value = now;
+      for (const k of ['position', 'aTan', 'aD']) this.arcGeo.attributes[k].needsUpdate = true;
+      this.arc.visible = true;
       const L = res.land;
+      const surf = f.surface(L[0], L[2]);
+      this.landRing.material.uniforms.uColor.value.set(surf === 'water' || surf === 'ob' ? '#ff7a66' : surf === 'sand' ? '#ffd27a' : surf === 'green' ? '#b6ff9e' : '#fff1c9');
+      this.landRing.material.uniforms.uTime.value = now;
       this.landRing.position.set(L[0], L[1] + 0.08, L[2]);
       const carry = Math.hypot(L[0] - pos.x, L[2] - pos.z);
-      const s = Math.max(1.2, carry * 0.03) * (1 + Math.sin(performance.now() / 200) * 0.06);
+      const s = Math.max(1.2, carry * 0.03) * (1 + Math.sin(now * 5) * 0.05);
       this.landRing.scale.setScalar(s);
       this.landRing.visible = true;
       this.estText = `Carry ≈ ${Math.round(carry * YD)} yd`;
     }
-    this.arcGeo.setDrawRange(0, n / 3);
-    this.arc.material.uniforms.uN.value = n / 3;
-    this.arcGeo.attributes.position.needsUpdate = true;
-    this.arc.visible = true;
+    // chevron path on the grass, following the ground track (resampled to M points)
+    const TP = this.trackGeo.attributes.position.array, TD = this.trackGeo.attributes.aD.array;
+    const n = gx.length;
+    let d = 0, tlen = 0;
+    for (let i = 1; i < n; i++) tlen += Math.hypot(gx[i] - gx[i - 1], gz[i] - gz[i - 1]);
+    for (let i = 0; i < M; i++) {
+      const k = i * (n - 1) / (M - 1), i0 = Math.floor(k), i1 = Math.min(n - 1, i0 + 1), fr = k - i0;
+      const x = gx[i0] + (gx[i1] - gx[i0]) * fr, z = gz[i0] + (gz[i1] - gz[i0]) * fr;
+      if (i) d += Math.hypot(x - this._tpx, z - this._tpz);
+      this._tpx = x; this._tpz = z;
+      const ia = Math.max(0, i0 - 1), ib = Math.min(n - 1, i1 + 1);
+      let dx = gx[ib] - gx[ia], dz = gz[ib] - gz[ia]; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      const hw = putt ? Math.min(0.3, 0.1 + 0.014 * d) : Math.min(0.85, 0.17 + 0.0045 * d); // widens with distance so it still reads far away
+      for (let s2 = 0; s2 < 2; s2++) {
+        const sg = s2 ? 1 : -1, wx = x - dz * hw * sg, wz = z + dx * hw * sg;
+        const q = (i * 2 + s2) * 3;
+        TP[q] = wx; TP[q + 1] = Math.max(f.height(wx, wz), f.waterLevelAt(wx, wz)) + 0.09; TP[q + 2] = wz;
+        TD[i * 2 + s2] = d;
+      }
+    }
+    this.trackGeo.attributes.position.needsUpdate = true; this.trackGeo.attributes.aD.needsUpdate = true;
+    this.track.material.uniforms.uTime.value = now;
+    this.track.material.uniforms.uLen.value = Math.max(putt ? 1 : 4, d);
+    this.track.material.uniforms.uFreq.value = putt ? 1.1 : 0.24; // tighter chevrons for a putt
+    this.track.material.uniforms.uLead.value = putt ? 1.2 : 5;
+    this.track.visible = true;
   }
 
   // ---------------------------------------------------------------- HUD
@@ -2035,7 +2156,7 @@ export class Game {
     this.dares?.dispose();
     this.beer.dispose();
     this.race?.dispose();
-    this.scene.remove(this.arc, this.landRing);
+    this.scene.remove(this.arc, this.track, this.landRing);
     this.particles.dispose();
     for (const r of this.ripples || []) { r.mesh.parent?.remove(r.mesh); r.mesh.material.dispose(); }
     this.ripples = [];
