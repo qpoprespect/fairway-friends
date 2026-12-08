@@ -477,6 +477,9 @@ export class Character {
     this.gait = 0; // stride phase, 0..1 (right foot strikes at 0)
     this.moveSpeed = 3; // m/s on the ground, set by roam while walking: picks walk / jog / sprint
     this._gv = 3;
+    // the drunk balance model: a wobbly, overshooting sense of balance (see _balance) instead of a fixed lean
+    this._balT = Math.random() * 20;
+    this._bal = { lat: 0, latV: 0, fwd: 0, fwdV: 0, head: 0, headV: 0, next: 1.5, hic: 6, hicT: -9, stepW: [0, 0], stepT: [0, 0] };
     // pose.abs, when set, drives the legs per joint instead of the shared `knee`: { K: [right, left] knee flexion, a: [right, left] ankle roll }
     this.pose = { torso: new THREE.Euler(), head: new THREE.Euler(), legs: [new THREE.Euler(), new THREE.Euler()], knee: 0, abs: null, pelvis: new THREE.Euler() };
     this.setCosmetics(cosmetics);
@@ -728,6 +731,50 @@ export class Character {
     if (this.hat.userData.bob) this.hat.userData.bob.position.y = 0.2 + Math.sin(this.t * 2.5) * 0.02;
   }
 
+  /** Drunk balance, 0..1 drunk. The golfer's sideways (lat) and forward (fwd) balance are two underdamped springs: nudged now and
+   *  then (a lurch), they overshoot and wobble back instead of sitting at a fixed lean, which is what a tipsy person's body does.
+   *  The head follows the body on a loose spring (it lags and lolls). Poses are built from these in updatePose. */
+  _balance(dt, D, moving) {
+    const b = this._bal;
+    this._balT += dt;
+    if (D < 0.04) {
+      const k = Math.exp(-dt * 6);
+      b.lat *= k; b.latV *= k; b.fwd *= k; b.fwdV *= k; b.head *= k; b.headV *= k;
+      b.stepW[0] *= k; b.stepW[1] *= k; b.stepT[0] = b.stepT[1] = 0;
+      return;
+    }
+    const g = Math.pow(D, 0.85);
+    const w = moving ? 2.4 : 1.7, z = 0.16 + 0.2 * (1 - g);   // underdamped: a nudge swings back past centre
+    const w2 = moving ? 2.0 : 1.5, z2 = 0.3;
+    const drive = (Math.sin(this._balT * 0.83 + this.sipPhase) * 0.2 + Math.sin(this._balT * 1.9 + 1 + this.sipPhase) * 0.1) * g; // a constant gentle weave
+    const n = Math.max(1, Math.ceil(dt / 0.02)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      b.latV += (-w * w * (b.lat - drive) - 2 * z * w * b.latV) * h; b.lat += b.latV * h;
+      b.fwdV += (-w2 * w2 * b.fwd - 2 * z2 * w2 * b.fwdV) * h; b.fwd += b.fwdV * h;
+      b.headV += (-36 * (b.head - b.lat * 0.9) - 7 * b.headV) * h; b.head += b.headV * h;
+    }
+    if (this._balT > b.next) { // a lurch: harder and more often the drunker
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const mag = (0.9 + Math.random() * 0.9) * (0.3 + 0.8 * g) * (moving ? 1 : 0.8);
+      b.latV += side * mag * 2.1;
+      b.fwdV += (Math.random() - 0.4) * mag * 1.2;
+      b.next = this._balT + (4.4 - 3 * g) * (0.6 + Math.random() * 0.8) * (moving ? 1 : 1.3);
+    }
+    if (D > 0.3 && this._balT > b.hic) { b.hicT = this._balT; b.hic = this._balT + 5 + Math.random() * 9; } // hiccup
+    // steady-state step width easing (the target is picked at each toe-off, see _stepEvents)
+    const e = 1 - Math.exp(-dt * 10);
+    b.stepW[0] += (b.stepT[0] - b.stepW[0]) * e; b.stepW[1] += (b.stepT[1] - b.stepW[1]) * e;
+  }
+
+  /** At each toe-off (a foot leaves the ground) choose where that foot will land sideways: mostly a bit wide, now and then crossed over. */
+  _stepEvents(prev, now, duty, g) {
+    const b = this._bal;
+    for (let i = 0; i < 2; i++) {
+      const q0 = (prev + 0.5 * i) % 1, q1 = (now + 0.5 * i) % 1;
+      if (q0 < duty && q1 >= duty) b.stepT[i] = (Math.random() * 1.7 - 0.5) * g;
+    }
+  }
+
   updatePose() {
     const t = this.t, st = this.stateT;
     const body = this.body;
@@ -767,6 +814,10 @@ export class Character {
       gripBoth = true;
     };
 
+    const D = Math.min(1, this.drunk || 0);
+    this._balance(this._dt, this.state === 'dead' || this.state === 'sit' ? 0 : D, this.state === 'walk');
+    this._stance = null;
+
     switch (this.state) {
       case 'address': {
         const maxBack = putt ? 0.75 : 2.5;
@@ -794,9 +845,27 @@ export class Character {
         // a real gait: speed picks walk, jog or sprint (see gait.js); feet stay planted, hips rise and fall over them
         const dt = this._dt || 1 / 60, L = this._L;
         this._gv += ((this.moveSpeed || 0) - this._gv) * Math.min(1, dt * 6);
-        const GP = gaitParams(this._gv);
-        this.gait = (this.gait + dt * GP.cadence / 2) % 1;
+        let GP = gaitParams(this._gv);
+        const g1 = D > 0.04 ? Math.pow(D, 0.85) : 0, bal = this._bal;
+        let rate = 1;
+        if (g1) {
+          // drunk legs: an uneven, lurching rhythm (the stride lengthens and shortens with it, the feet still plant), feet that barely
+          // leave the ground, and hips that sag over the bent knee when the body lurches
+          GP = { ...GP };
+          rate = 1 + g1 * (0.09 * Math.sin(this._balT * 2.4) + 0.05 * Math.sin(this._balT * 5.3 + 1.3));
+          GP.contactLen = Math.min(GP.contactLen * 1.1, GP.v * GP.duty * 2 / (GP.cadence * rate)); // (the stride may lengthen a little, never past what the leg can reach)
+          GP.clear *= 1 - 0.45 * g1;
+          GP.push *= 1 - 0.25 * g1;
+          // (the hip sag fades out at each heel strike, where the leg is nearly straight and can't take it, and peaks mid-stance)
+          const gm = (this.gait + dt * GP.cadence * rate / 2) % 0.5, ds = Math.min(gm, 0.5 - gm), tt = Math.min(1, Math.max(0, (ds - 0.02) / 0.12));
+          GP.dip = 0.06 * g1 * tt * tt * (3 - 2 * tt) * Math.min(1, 0.35 + Math.abs(bal.lat) * 0.8 + Math.abs(bal.latV) * 0.12);
+        }
+        const prevGait = this.gait;
+        this.gait = (this.gait + dt * GP.cadence * rate / 2) % 1;
+        if (g1) this._stepEvents(prevGait, this.gait, GP.duty, g1);
         const R = gaitSolve(this.gait, this._gv, L, GP);
+        this._stance = [R.legs[0].stance, R.legs[1].stance];
+        this._swingPhase = [(this.gait % 1) < GP.duty ? -1 : ((this.gait % 1) - GP.duty) / (1 - GP.duty), (((this.gait + 0.5) % 1) < GP.duty) ? -1 : (((this.gait + 0.5) % 1) - GP.duty) / (1 - GP.duty)]; // per leg: -1 planted, else 0..1 through the swing
         legs[0].x = -R.legs[0].th; legs[1].x = -R.legs[1].th;
         this.pose.abs = { K: [R.legs[0].K, R.legs[1].K], a: [R.legs[0].a, R.legs[1].a] };
         body.position.y = R.hipY - L.hipRest;
@@ -812,7 +881,7 @@ export class Character {
         body.position.x += -(0.012 + 0.012 * arm) * stanceR * L.kScale;     // weight over the planted foot
         headR.y = 1.4 * pa * c2;                                            // eyes stay on the road
         headR.x = 0.1;
-        const swing = 0.1 + 0.3 * arm;                                      // arm swing (m), against the legs
+        const swing = (0.1 + 0.3 * arm) * (1 + 0.9 * g1);                   // arm swing (m), against the legs (looser when drunk)
         const bendY = 0.86 + 0.3 * arm, bendZ = 0.02 + 0.2 * arm;
         const bob = Math.abs(Math.cos(g2)) * 0.02 * arm;
         this.handTargets[0].set(-0.26 + 0.03 * arm, bendY + bob, bendZ - 0.5 * swing * c2);
@@ -966,45 +1035,69 @@ export class Character {
         clubDir = this._chugClub;
       }
     }
-    // drowsiness: slow sway and stagger, nodding head, slumped shoulders
+    // drunk body language. Two layers: a slow background sway and slump (head nodding, shoulders down), and the balance model
+    // (_balance): the whole body tips over the feet like an inverted pendulum, the hips slide and the chest swings back to catch
+    // it, the head lags and rolls, the arms go out for balance and the planted feet stay planted while it all happens
     const L = this.drunk;
-    if (L > 0 && this.state !== 'dead' && this.state !== 'sit') {
-      const sw = Math.sin(t * 0.9) * 0.6 + Math.sin(t * 2.3 + 1) * 0.25;
-      body.rotation.z += sw * 0.045 * L;
+    const live = this.state !== 'dead' && this.state !== 'sit' && this.state !== 'puke';
+    const mobile = this.state === 'walk' || this.state === 'idle';
+    if (L > 0 && live) {
+      const sw = Math.sin(t * 0.9) * 0.6 + Math.sin(t * 2.3 + 1) * 0.25, base = mobile ? 0.6 : 1; // (walking / standing: the balance model does most of it)
+      body.rotation.z += sw * 0.045 * L * base;
       body.rotation.x += Math.sin(t * 0.7 + 2) * 0.025 * L;
-      if (this.state !== 'swinging' && this.state !== 'address') body.position.x += Math.sin(t * 0.45) * 0.06 * L;
-      torso.z += sw * 0.05 * L;
+      if (this.state !== 'swinging' && this.state !== 'address') body.position.x += Math.sin(t * 0.45) * 0.06 * L * base;
+      torso.z += sw * 0.05 * L * base;
       torso.x += 0.06 * L;
       headR.x += 0.12 * L + Math.max(0, Math.sin(t * 0.37)) * 0.25 * L * L;
       headR.y += Math.sin(t * 0.8) * 0.12 * L;
-      // drunk walk: every step lurches the hips side to side and the upper body rolls with it
-      if (this.state === 'walk') {
-        const step = Math.sin(t * 4.5);
-        body.rotation.z += step * 0.09 * L;
-        body.position.x += step * 0.05 * L;
-        torso.z -= step * 0.06 * L;
-        legs[0].z = -0.06 * L * Math.max(0, step); legs[1].z = 0.06 * L * Math.max(0, -step);
-      }
     }
-    // a stumble (lurching to one side): lean way over, stagger the outside leg out, arms flung out for balance
-    // (only while roam keeps refreshing it: at your ball, in a cart or after the round it fades straight back to 0)
+    // roam's lurch (mine only; it also moves me): fades unless roam keeps refreshing it
     if (performance.now() - (this.stumbleAt || 0) > 150) this.stumble = 0;
     const sb = this.stumble || 0;
-    if (Math.abs(sb) > 0.02 && this.state !== 'dead' && this.state !== 'sit' && this.state !== 'swinging' && this.state !== 'address') {
-      const a = Math.abs(sb), sd = Math.sign(sb);
-      body.rotation.z += -sd * 0.32 * a;
-      body.position.x += sd * 0.12 * a;
-      torso.z += sd * 0.18 * a;
-      torso.x += 0.12 * a;
-      headR.z += sd * 0.22 * a;
-      legs[sd > 0 ? 1 : 0].z += -sd * 0.35 * a;
-      this.pose.knee = Math.max(this.pose.knee, 0.3 * a);
-      if (this.pose.abs) this.pose.abs.K = this.pose.abs.K.map((k) => Math.max(k, 0.3 * a));
+    const bal = this._bal;
+    const A = Math.max(-1.3, Math.min(1.3, (mobile && D > 0.04 ? bal.lat : 0) + sb)); // sideways balance error, + = toward +x (the golfer's left)
+    if (mobile && (Math.abs(A) > 0.01 || D > 0.04)) {
+      const walking = this.state === 'walk', k = walking ? 1 : 0.75;
+      const a = Math.abs(A), sd = Math.sign(A);
+      body.rotation.z += -sd * 0.3 * a * k;                  // the legs and hips tip one way...
+      body.position.x += sd * 0.09 * a * k;                  // ...the hips slide that way...
+      torso.z += sd * 0.2 * a * k;                           // ...and the chest swings back over them
+      torso.x += 0.1 * a + bal.fwd * 0.2 * k;                // hunched, with a forward / backward rock
+      body.rotation.x += bal.fwd * 0.05 * k;
+      // the loose head lags behind and rolls the other way
+      headR.z += (bal.head * 0.34 - sb * 0.1) * k;
+      headR.x += bal.fwd * 0.18 + 0.05 * a;
+      headR.y += Math.sin(this._balT * 1.3 + this.sipPhase) * 0.1 * D;
+      // hiccup
+      const hk = this._balT - bal.hicT;
+      if (hk >= 0 && hk < 0.4) { const hv = Math.sin((hk / 0.4) * Math.PI); torso.x -= 0.09 * hv; headR.x -= 0.16 * hv; body.position.y += 0.012 * hv; }
+      // feet: stay put while the body sways over them (a planted foot is counter-rotated by how far the hip has slid), wide
+      // or crossed steps where a foot lands, and the outside foot takes a catch step on a big lurch
+      const shift = body.position.x;
+      for (let i = 0; i < 2; i++) {
+        const out = i === 0 ? -1 : 1;                        // sign of "outward" for this leg's z
+        const sp = this._swingPhase ? this._swingPhase[i] : -1, planted = sp < 0;
+        // a planted foot is counter-rotated by how far the hip has slid; a swinging one is free until it comes in to land (no pop at the strike)
+        legs[i].z += (-shift / 0.85) * (planted ? 1 : 1 - Math.sin(Math.PI * sp));
+        if (walking) legs[i].z += out * bal.stepW[i] * 0.2;
+        if (sd && (i === 1) === (sd > 0)) legs[i].z += out * a * a * 0.2 * (walking && planted ? 0.4 : 1); // outside leg
+      }
+      if (!walking) {
+        // standing: soft, wobbling knees, and the legs shuffle as the weight moves
+        const kn = 0.1 * D + 0.14 * a;
+        legs[0].x -= kn * 0.5; legs[1].x -= kn * 0.5;
+        const ab = this.pose.abs || (this.pose.abs = { K: [0, 0], a: [0, 0] });
+        ab.K = [Math.max(ab.K[0], kn), Math.max(ab.K[1], kn)];
+      }
+      // arms: swing loose, and throw the arm opposite the lean up and out for balance (more on a real lurch)
       if (!this.chugging) {
-        const flail = Math.sin(t * 13) * 0.06 * a;
-        const hL = this.handTargets[0], hR = this.handTargets[1];
-        hL.lerp(new THREE.Vector3(-0.62, 1.32 + flail, 0.12), a);
-        hR.lerp(new THREE.Vector3(0.62, 1.32 - flail, 0.12), a);
+        const hr = this.handTargets[0], hl = this.handTargets[1];
+        const out = (walking ? 0.5 : 0.28) * a, up = (walking ? 0.55 : 0.3) * a;
+        const lag = Math.sin(this._balT * 3.1) * 0.03 * D;
+        if (sd > 0) { hr.x -= out; hr.y += up; hr.z += 0.1 * a; hl.x += 0.06 * a; hl.y -= 0.06 * a; }
+        else if (sd < 0) { hl.x += out; hl.y += up; hl.z += 0.1 * a; hr.x -= 0.06 * a; hr.y -= 0.06 * a; }
+        hr.y += lag; hl.y -= lag;
+        hl.y += Math.max(-0.05, Math.min(0.05, -bal.latV * 0.015)); // the beer sloshes
       }
     }
     if (this.lids) {
@@ -1037,8 +1130,8 @@ export class Character {
     B.hips.quaternion.setFromEuler(e.set(P.torso.x * 0.45 + P.pelvis.x, P.torso.y * 0.3 + P.pelvis.y, P.torso.z * 0.3 + P.pelvis.z));
     B.spine.quaternion.setFromEuler(e.set(P.torso.x * 0.3, P.torso.y * 0.3, P.torso.z * 0.35));
     B.chest.quaternion.setFromEuler(e.set(P.torso.x * 0.25, P.torso.y * 0.4, P.torso.z * 0.35));
-    B.neck.quaternion.setFromEuler(e.set(P.head.x * 0.4 - P.torso.x * 0.25, P.head.y * 0.4, 0));
-    B.head.quaternion.setFromEuler(e.set(P.head.x * 0.6 - P.torso.x * 0.2, P.head.y * 0.6, 0));
+    B.neck.quaternion.setFromEuler(e.set(P.head.x * 0.4 - P.torso.x * 0.25, P.head.y * 0.4, P.head.z * 0.4));
+    B.head.quaternion.setFromEuler(e.set(P.head.x * 0.6 - P.torso.x * 0.2, P.head.y * 0.6, P.head.z * 0.6));
     // legs stay in body space whatever the pelvis does; knees flex with feet kept flat
     const hipsInv = B.hips.quaternion.clone().invert();
     ['L', 'R'].forEach((s, i) => {

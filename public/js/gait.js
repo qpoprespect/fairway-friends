@@ -81,7 +81,7 @@ export function gaitSolve(g, v, L, P = gaitParams(v)) {
   // smooth the hand-over between legs a little so the pelvis never snaps
   const NS = 9, WIN = 0.1;
   const hipAt = (gg) => { let h = 0; for (let i = 0; i < NS; i++) h += rawHip(gg + (i / (NS - 1) - 0.5) * WIN) / NS; return h; };
-  const hipH = hipAt(g);
+  const hipH = hipAt(g) - (P.dip || 0); // (P.dip: the caller sags the hips, e.g. a drunk lurch: the planted knees bend to match)
   out.hipY = hipH;
   for (let i = 0; i < 2; i++) {
     const qq = q[i];
