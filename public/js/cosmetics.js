@@ -111,6 +111,8 @@ export function loadProfile() {
     };
   }
   p.cosmetics = { ...DEFAULT_COSMETICS, ...p.cosmetics };
+  if (!(p.level >= 1)) p.level = 1;
+  if (!(p.xp >= 0)) p.xp = 0;
   // characters from before the realistic golfers
   const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
   if (LEGACY[p.cosmetics.character]) p.cosmetics.character = LEGACY[p.cosmetics.character];
