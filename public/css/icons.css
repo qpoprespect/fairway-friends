@@ -10,6 +10,10 @@
 .paper .ic-gold, .reel .ic-gold, .sc-card .ic-gold { color: #b97a0d; } .paper .ic-silver, .reel .ic-silver, .sc-card .ic-silver { color: #7b8794; } .paper .ic-bronze, .reel .ic-bronze, .sc-card .ic-bronze { color: #9a5a22; }
 .paper .ic-bone, .reel .ic-bone, .logo-card .ic-bone, .sc-card .ic-bone { color: #3a3226; }
 .paper .ic-green, .reel .ic-green, .logo-card .ic-green, .sc-card .ic-green { color: #2c7a45; }
+.profile-chip .ic-bone { color: #3a3226; } .profile-chip .ic-amber, .profile-chip .ic-gold { color: #b97a0d; } .profile-chip .ic-green { color: #2c7a45; } .profile-chip .ic-silver { color: #7b8794; } .profile-chip .ic-bronze { color: #9a5a22; }
+/* on solid-coloured buttons the icon takes the label's colour: the amber coin vanished on the mustard Bet button and the
+   lilac hand clashed on the brick Dare button */
+.btn.primary .ic, .btn.danger .ic, .hud-betbtn .ic, .hud-darebtn .ic, .bet-panel button.primary .ic, .dare-panel button.primary .ic, .dare-pop button.primary .ic { color: inherit; }
 /* big icons (mode cards, shop rows, slot reels): thicker and larger */
 .mode-ico .ic, .shop-ico .ic, .slot-reel .ic, .reel .ic { width: 1em; height: 1em; stroke-width: 1.6; vertical-align: middle; }
 button .ic, .btn .ic { vertical-align: -0.18em; }
