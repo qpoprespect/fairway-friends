@@ -456,7 +456,10 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 #hud:not(.aiming) .hud-wind,
 #hud:not(.aiming) .hud-course,
 #hud:not(.aiming) .hud-stroke { display: none; }
-#hud.aiming .hud-beerbox, #hud.aiming .hud-roam { display: none; }
+#hud.aiming .hud-roam { display: none; }
+/* the beer button stays up while you aim (B still works then), lifted clear of the clubs and power meter */
+#hud.aiming .hud-beerbox { bottom: 150px; }
+@media (max-width: 700px), (max-height: 500px) { #hud.aiming .hud-beerbox { display: none; } } /* (no room on a phone while aiming) */
 .hud-beerbox { left: 16px; }
 .hud-roam { padding: 6px 16px; font-size: 17px; }
 .hud-roam kbd + kbd { margin-left: 2px; }
