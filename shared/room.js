@@ -831,6 +831,15 @@ export class Room {
     else {
       const place = Object.values(m.race.results).filter((r) => !r.crash).length;
       this.broadcast({ t: 'chat', system: true, text: `🏠 ${name} made it home ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][place - 1] || place + 'th'} (${time.toFixed(1)} s)` });
+      // first one home calls the cops on everyone still on the road: they all get arrested
+      if (place === 1) {
+        const caught = m.race.racers.filter((pid) => pid !== id && !m.race.results[pid]);
+        for (const pid of caught) {
+          m.race.results[pid] = { time: null, crash: true, busted: true, arrested: true, by: name };
+          this._sendMatch({ type: 'raceResult', playerId: pid });
+        }
+        if (caught.length) this.broadcast({ t: 'chat', system: true, text: `🚔 ${name} got home first — ${caught.map((pid) => this.players.get(pid)?.name || 'Player').join(', ')} got ARRESTED 🚨` });
+      }
     }
     this._sendMatch({ type: 'raceResult', playerId: id });
     this._raceCheckDone();

@@ -499,6 +499,8 @@ export class Race {
         }
       }
       if (!me.busted && !me.crash) this._cops(dt, t);
+      const mine = g.snap.race?.results?.[g.myId];
+      if (mine?.arrested && !me.busted && !me.crash && !me.home) this._arrested(mine.by);
       if (me.z >= LEN && !me.crash && !me.busted) {
         me.home = true;
         this.homeAt = performance.now();
@@ -641,6 +643,17 @@ export class Race {
     g.net.send({ t: 'race', busted: true, why });
     g.bigText('🚔 BUSTED', 'bad', `You ${why}. Your night ends in the back of a squad car.`);
     g.flash?.(`🚔 BUSTED — you ${why}`, 'bad');
+  }
+
+  /** Someone else got home first (multiplayer): the server already marked you arrested — just show it. */
+  _arrested(by) {
+    const g = this.game, me = this.me;
+    if (!this.cop) this._cops(0, (g.net.serverNow() - this.at) / 1000);
+    me.busted = true; me.sp = 0;
+    this.bustAt = performance.now();
+    if (this.cop) this.cop.state = 'busted';
+    if (this.showArrested) this.showArrested(by); // full-screen arrest scene (graphics hook)
+    else g.bigText('🚔 ARRESTED', 'bad', `${by || 'Someone'} made it home first and called the cops on you.`);
   }
 
   /** The cop car: drive (or roll to a stop), flash the lights, wail the siren by distance. */
