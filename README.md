@@ -135,6 +135,9 @@ public/js/          Browser client (three.js)
   bets.js           Bets on the hole: the K panel, the bets list, paying out your win / loss once
   dares.js          Dares: the J panel, the accept / chicken-out popup, eyes-closed / putter shots, paying out
   race.js           The night race home after the round
+  carmesh.js        The cars on the drive home: lofted sedan / hatch / SUV bodies, wheels, lamps, the police livery
+  housemesh.js      The houses on the drive home (siding / brick, roofs, windows, garages, driveways) and your own house with the roll-up garage door
+  arrest.js         The "you're under arrest" booking-photo screen
   world.js          Builds the 3D world (terrain, water shader, instanced trees, sky, night lights)
   character.js      Procedural, customizable golfers with swing and celebration animations
   audio.js          WebAudio synth for all sound effects, ambience and music

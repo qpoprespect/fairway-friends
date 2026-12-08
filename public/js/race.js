@@ -8,6 +8,9 @@ import { animateCart } from './cartmesh.js';
 import { radialTexture } from './world.js';
 import { COURSE_MAP } from '/shared/courses.js';
 import { progress } from './progress.js';
+import { buildCar, CAR_KINDS } from './carmesh.js';
+import { buildHouse, buildHome } from './housemesh.js';
+import { showArrested as arrestScreen } from './arrest.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -50,58 +53,11 @@ export function beamMesh(w, l, z, opacity) {
   return beam;
 }
 
-function buildCar(color, lights = true) {
-  const car = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.3), new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.4 }));
-  body.position.y = 0.7; body.castShadow = true;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.65, 2.2), new THREE.MeshStandardMaterial({ color: '#141b22', roughness: 0.15, metalness: 0.3 }));
-  top.position.set(0, 1.4, -0.2);
-  car.add(body, top);
-  const tyre = new THREE.CylinderGeometry(0.36, 0.36, 0.25, 12); tyre.rotateZ(Math.PI / 2);
-  const tyreMat = new THREE.MeshLambertMaterial({ color: '#111' });
-  for (const [wx, wz] of [[0.95, 1.4], [-0.95, 1.4], [0.95, -1.4], [-0.95, -1.4]]) { const w = new THREE.Mesh(tyre, tyreMat); w.position.set(wx, 0.36, wz); car.add(w); }
-  // lit lamps are brighter than white so they glow on high graphics
-  const head = new THREE.MeshBasicMaterial({ color: lights ? new THREE.Color('#fff6d8').multiplyScalar(3) : '#9aa3a8' }), tail = new THREE.MeshBasicMaterial({ color: lights ? new THREE.Color('#ff2a2a').multiplyScalar(4) : '#6a1a1a' });
-  for (const x of [-0.65, 0.65]) {
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.16, 0.05), head); h.position.set(x, 0.78, 2.16); car.add(h);
-    const t = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.05), tail); t.position.set(x, 0.8, -2.16); car.add(t);
-    if (lights) {
-      const hg = glowSprite('#fff2c4', 1.6, 0.9); hg.position.set(x, 0.8, 2.3); car.add(hg);
-      const tg = glowSprite('#ff3030', 0.9, 0.8); tg.position.set(x, 0.8, -2.25); car.add(tg);
-    }
-  }
-  if (lights) car.add(beamMesh(3.2, 7, 7.5, 0.35));
-  mergeScenery(car, new Set()); // ~13 meshes -> ~5 draw calls per car
-  return car;
-}
-
-function buildHouse(R) {
-  const g = new THREE.Group();
-  const walls = ['#e9dcc3', '#c9d6df', '#e6c9b0', '#d9e4c8', '#f0e2e2', '#cbbfa8', '#b7c4d6'];
-  const roofs = ['#6e2a20', '#3b3f46', '#4b3527', '#2f4a5a', '#5a2d3c'];
-  const w = 9 + R() * 4, d = 7 + R() * 3, h = 3.2 + (R() < 0.35 ? 2.8 : 0);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: walls[Math.floor(R() * walls.length)] }));
-  body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.75, 3, 4), new THREE.MeshLambertMaterial({ color: roofs[Math.floor(R() * roofs.length)] }));
-  roof.position.y = h + 1.5; roof.rotation.y = Math.PI / 4; roof.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d));
-  g.add(body, roof);
-  // the front (+z) faces the road: door, lit windows, porch light
-  const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd27a').multiplyScalar(2) }), dark = new THREE.MeshBasicMaterial({ color: '#27324a' });
-  const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.1), new THREE.MeshLambertMaterial({ color: '#4a2f1a' }));
-  door.position.set(0, 1.05, d / 2 + 0.02); g.add(door);
-  for (let fl = 0; fl < (h > 4 ? 2 : 1); fl++) for (const x of [-w * 0.3, w * 0.3]) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.1), R() < 0.7 ? lit : dark);
-    win.position.set(x, 1.7 + fl * 2.8, d / 2 + 0.02); g.add(win);
-  }
-  const pl = glowSprite('#ffcf7a', 2.2, 0.9); pl.position.set(0.9, 2.4, d / 2 + 0.3); g.add(pl);
-  return { group: g, r: Math.max(w, d) * 0.55 };
-}
-
 /** The drive home: road, houses, parked cars, street lights, trees, roadworks and traffic, added to `grp`.
  * Fills o.obstacles / o.works / o.traffic / o.buckets / o.stars / o.moon. Shared by the race and the menu backdrop. */
 /** Merge every static mesh under `grp` that shares a look (material type, colours, texture) into one mesh,
  * so the neighbourhood is ~30 draw calls instead of ~700. Objects in `skip` (and their children) are left alone. */
-function mergeScenery(grp, skip) {
+export function mergeScenery(grp, skip) {
   grp.updateMatrixWorld(true);
   const groups = new Map(), drop = [];
   const visit = (obj) => {
@@ -185,27 +141,35 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   for (const sgn of [-1, 1]) {
     for (let z = 25 + R() * 15; z < LEN - 20; z += 30 + R() * 16) {
       if (R() < 0.15) continue;
-      const p = side(z, sgn * (HALF + 13 + R() * 5));
-      const { group, r } = buildHouse(R);
+      const lat = HALF + 13 + R() * 5;
+      const p = side(z, sgn * lat);
+      const house = buildHouse(R, { toWalk: lat - (HALF + 2.3) });
+      const { group } = house;
       group.position.set(p.x, 0, p.z);
       group.rotation.y = p.yaw + (sgn > 0 ? -Math.PI / 2 : Math.PI / 2); // front door toward the road
-      grp.add(group);
+      grp.add(group); group.updateMatrixWorld(true);
       houses.push({ x: p.x, z: p.z });
-      o.obstacles.push({ x: p.x, z: p.z, r, kind: 'house' });
-      const dw = side(z + 7, sgn * (HALF + 7.5));
-      const drive = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 9), new THREE.MeshLambertMaterial({ color: '#4d4d4b' }));
-      drive.rotation.order = 'YXZ'; drive.rotation.set(-Math.PI / 2, p.yaw + Math.PI / 2, 0);
-      drive.position.set(dw.x, 0.04, dw.z); grp.add(drive);
-      if (R() < 0.55) {
-        const pc = side(z + 7, sgn * (HALF + 8.5));
-        const car = buildCar(carCols[Math.floor(R() * carCols.length)], false);
-        car.position.set(pc.x, 0, pc.z); car.rotation.y = p.yaw + (sgn > 0 ? Math.PI / 2 : -Math.PI / 2);
+      for (const ob of house.obs) { const w = group.localToWorld(new THREE.Vector3(ob.x, 0, ob.z)); o.obstacles.push({ x: w.x, z: w.z, r: ob.r, kind: 'house' }); }
+      if (house.drive && R() < 0.55) { // a car in the driveway, nose in or nose out
+        const pc = group.localToWorld(new THREE.Vector3(house.drive.x, 0, house.drive.z0 + 3.6));
+        const car = buildCar(carCols[Math.floor(R() * carCols.length)], false, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] });
+        car.position.set(pc.x, 0, pc.z); car.rotation.y = group.rotation.y + (R() < 0.5 ? 0 : Math.PI);
         grp.add(car);
         const fx = Math.sin(car.rotation.y), fz = Math.cos(car.rotation.y);
         for (const k of [-1.3, 0, 1.3]) o.obstacles.push({ x: pc.x + fx * k, z: pc.z + fz * k, r: 1.05, kind: 'parked car' });
       }
     }
   }
+  // home: your house on the left of the road, a driveway to pull into and a garage that shuts behind you
+  const HOME_WALK = 13, hLat = HALF + 2.3 + HOME_WALK;
+  const home = buildHome(rng(o.seed ^ 77), { toWalk: HOME_WALK });
+  const hp = side(LEN + 11, hLat);
+  home.place(hp.x, hp.z, hp.yaw - Math.PI / 2);
+  grp.add(home.group);
+  o.house = home;
+  houses.push({ x: hp.x, z: hp.z }); // (keeps the trees off your lawn and driveway)
+  for (let k = 0; k < 5; k++) { const w = home.toWorld(home.drive.x, home.drive.z0 + (home.drive.z1 - home.drive.z0) * (k / 4)); houses.push({ x: w.x, z: w.z }); }
+  for (const ob of home.obs) { const w = home.toWorld(ob.x, ob.z); o.obstacles.push({ x: w.x, z: w.z, r: ob.r, kind: 'your own house' }); }
   // street lights
   const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
   const pool = new THREE.MeshBasicMaterial({ map: glowTex('#ffdca0'), color: '#ffdca0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -265,24 +229,15 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   // from behind the start line while people are still waiting to go.
   const vSame = 8 + R() * 2, vOn = -(12 + R() * 3);
   for (let i = 0; i < 5; i++) {
-    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)], true, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] }); grp.add(mesh);
     o.traffic.push({ v: vSame, z0: 95 + i * 75 + R() * 20, lat: -LANE, mesh, x: 0, z: 0, yaw: 0 });
   }
   for (let i = 0; i < 5; i++) {
-    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)]); grp.add(mesh);
+    const mesh = buildCar(carCols[Math.floor(R() * carCols.length)], true, { kind: CAR_KINDS[Math.floor(R() * CAR_KINDS.length)] }); grp.add(mesh);
     o.traffic.push({ v: vOn, s0: (i / 5) * LOOP + R() * 30, lat: LANE, mesh, x: 0, z: 0, yaw: 0 });
   }
-  // finish line and home
-  const fin = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, 1.6), new THREE.MeshBasicMaterial({ map: checker() }));
-  fin.rotation.order = 'YXZ'; fin.rotation.set(-Math.PI / 2, roadYaw(LEN), 0); fin.position.set(roadX(LEN), 0.06, LEN); grp.add(fin);
-  const hp = side(LEN + 40, 0);
-  const home = buildHouse(rng(o.seed ^ 77));
-  home.group.scale.setScalar(1.3);
-  home.group.position.set(hp.x, 0, hp.z); home.group.rotation.y = hp.yaw + Math.PI;
-  grp.add(home.group);
-  o.obstacles.push({ x: hp.x, z: hp.z, r: home.r * 1.3, kind: 'your own house' });
   // hundreds of little static meshes (walls, roofs, windows, poles, parked cars...) -> a few big ones
-  mergeScenery(grp, new Set([...o.traffic.map((c) => c.mesh), ...o.obstacles.filter((ob) => ob.mesh).map((ob) => ob.mesh), o.moon]));
+  mergeScenery(grp, new Set([...o.traffic.map((c) => c.mesh), ...o.obstacles.filter((ob) => ob.mesh).map((ob) => ob.mesh), o.moon, home.door]));
   // spatial buckets by z
   o.buckets = new Map();
   for (const ob of o.obstacles) {
@@ -430,6 +385,7 @@ export class Race {
     const me = this.me;
     const L = this.level();
     placeTraffic(this, t);
+    this.house.update(dt);
     const cp = g.camera.position;
     this.stars.position.copy(cp);
     this.moon.position.set(cp.x - 900, cp.y + 1400, cp.z + 2200);
@@ -440,7 +396,7 @@ export class Race {
       const fwd = go ? (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) : 0;
       const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
       const lat = me.x - roadX(me.z);
-      const onRoad = Math.abs(lat) < HALF + 2.3;
+      const onRoad = Math.abs(lat) < HALF + 2.3 || this.house.onDrive(me.x, me.z); // (the driveway is paved too)
       const max = onRoad ? MAX_ROAD : MAX_GRASS;
       if (fwd > 0) me.sp = Math.min(max, me.sp + ACC * dt * (me.sp > max ? 0 : 1));
       else if (fwd < 0) me.sp = Math.max(-4, me.sp - BRAKE * dt);
@@ -501,7 +457,7 @@ export class Race {
       if (!me.busted && !me.crash) this._cops(dt, t);
       const mine = g.snap.race?.results?.[g.myId];
       if (mine?.arrested && !me.busted && !me.crash && !me.home) this._arrested(mine.by);
-      if (me.z >= LEN && !me.crash && !me.busted) {
+      if (this.house.inside(me.x, me.z) >= 1.2 && !me.crash && !me.busted) { // rolled into the garage: home
         me.home = true;
         this.homeAt = performance.now();
         const time = (me.time = Math.max(0, t));
@@ -518,8 +474,14 @@ export class Race {
     } else if (me && (me.home || me.dnf || me.busted)) {
       if (this.cop?.state === 'chase') { this.cop.state = 'lost'; if (me.home) g.flash?.("😎 Made it home, the cops can't touch you now", 'good'); }
       const rolling = me.sp > 0.05;
-      me.sp = Math.max(0, me.sp - 8 * dt);
+      if (me.home && this.house.inside(me.x, me.z) >= 0) {
+        // in the garage: roll in far enough for the door to come down behind you, then stop (the walls hold you in)
+        const dep = this.house.inside(me.x, me.z);
+        me.sp = dep < 3.4 ? Math.max(me.sp, 2) : Math.max(0, me.sp - 26 * dt);
+        if (dep > 2.8) this._shutGarage();
+      } else me.sp = Math.max(0, me.sp - 8 * dt);
       me.x += Math.sin(me.yaw) * me.sp * dt; me.z += Math.cos(me.yaw) * me.sp * dt;
+      if (me.home) this.house.clamp(me);
       me.rx = me.x; me.rz = me.z;
       // keep the others posted until you've rolled to a stop (they'd see you frozen where you finished / got pulled over)
       if (rolling && performance.now() - this.lastSend > 100) {
@@ -532,7 +494,7 @@ export class Race {
     for (const c of this.cars.values()) {
       if (c !== me && !c.crash) {
         const res = results[c.pid];
-        if (res?.busted) c.busted = true;
+        if (res?.busted) { if (!c.busted) arrestScreen(g, { pid: c.pid, by: res.by, why: res.why, self: false }); c.busted = true; }
         else if (res && res.time != null) c.home = true;
         // a friend driving through a fence / pool / cones: smash it here too (looks only, no effect on you)
         if (Math.abs(c.sp || 0) > 2) for (const o of this.buckets.get(Math.floor(c.rz / 10)) || []) {
@@ -576,9 +538,19 @@ export class Race {
       o.mesh.rotation.x += 8 * dt; o.mesh.rotation.z += 5 * dt;
       if (o.mesh.position.y < 0.3) { o.mesh.position.y = 0.3; o.settled = true; o.mesh.rotation.x = Math.PI / 2; }
     }
+    // somebody's home: the garage door comes down on everyone's screen (your own comes down once you're parked inside)
+    if (!this.house.closing && Object.values(results).some((r) => r.time != null)) {
+      this.doorT = (this.doorT || 0) + dt;
+      if (this.doorT > 1.6) this._shutGarage();
+    }
     if (this.cop) this._copAnim(dt);
     this._camera(dt, L);
     this._hud(t);
+  }
+
+  _shutGarage() {
+    if (this.house.closing) return;
+    this.house.closeGarage(() => { this.game.app.audio.wall?.(0.6); this.game.shake = Math.max(this.game.shake || 0, 0.25); });
   }
 
   /** Ran into a cone: knock it flying (on your screen and, for a friend's cart, on everyone's). */
@@ -616,7 +588,7 @@ export class Race {
     c.x = p.x; c.z = p.z; c.yaw = roadYaw(c.s);
     c.dist = Math.hypot(me.x - c.x, me.z - c.z);
     // too slow for too long: pulled over
-    const grace = t < go + GRACE_S || performance.now() < (this.graceUntil || 0);
+    const grace = t < go + GRACE_S || performance.now() < (this.graceUntil || 0) || (me.z > LEN - 35 && me.z < LEN + 90); // (slowing down to turn into your driveway is fine)
     if (grace || me.sp >= SLOW_SP) this.slowT = Math.max(0, (this.slowT || 0) - dt * 2);
     else this.slowT = (this.slowT || 0) + dt;
     if (this.slowT >= SLOW_S) this._busted('stopped');
@@ -641,9 +613,12 @@ export class Race {
     if (this.cop) this.cop.state = 'busted';
     g.net.send({ t: 'raceMove', x: r2(me.x), z: r2(me.z), yaw: r2(me.yaw), sp: 0, crash: false });
     g.net.send({ t: 'race', busted: true, why });
-    g.bigText('🚔 BUSTED', 'bad', `You ${why}. Your night ends in the back of a squad car.`);
+    this.showArrested(null, why);
     g.flash?.(`🚔 BUSTED — you ${why}`, 'bad');
   }
+
+  /** The full-screen arrest scene: you got busted, or somebody else got home first and called the cops. */
+  showArrested(by, why) { arrestScreen(this.game, { pid: this.myId, by, why, self: true }); }
 
   /** Someone else got home first (multiplayer): the server already marked you arrested — just show it. */
   _arrested(by) {
@@ -837,13 +812,14 @@ export class Race {
 
 /** A black-and-white with a light bar (red / blue sprites, flashed in _copAnim). */
 function buildCop() {
-  const car = buildCar('#f4f4f4');
-  const doors = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.42, 2.2), new THREE.MeshLambertMaterial({ color: '#111418' }));
-  doors.position.set(0, 0.62, 0.1); car.add(doors);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 0.32), new THREE.MeshLambertMaterial({ color: '#222' }));
-  bar.position.set(0, 1.8, -0.2); car.add(bar);
+  const car = buildCar('#f4f4f4', true, { kind: 'sedan', cop: true });
+  // light bar on the roof: a dark base with a red half and a blue half, and a glow that gets flashed in _copAnim
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.07, 0.3), new THREE.MeshLambertMaterial({ color: '#181a1d' }));
+  bar.position.set(0, 1.46, -0.22);
+  const lens = (c, x) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.09, 0.26), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.6) })); m.position.set(x, 1.53, -0.22); return m; };
+  car.add(bar, lens('#ff2a2a', -0.28), lens('#2f62ff', 0.28));
   const red = glowSprite('#ff2020', 2.4, 1), blue = glowSprite('#2a5cff', 2.4, 1);
-  red.position.set(-0.4, 1.92, -0.2); blue.position.set(0.4, 1.92, -0.2);
+  red.position.set(-0.4, 1.6, -0.22); blue.position.set(0.4, 1.6, -0.22);
   car.add(red, blue);
   car.userData.red = red; car.userData.blue = blue;
   return car;

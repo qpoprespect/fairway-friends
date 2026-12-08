@@ -1,4 +1,5 @@
-// The drive home: countdown, driving with a (drunk) autopilot, getting busted (CRASH=1 drives into the yards), results.
+// The drive home: countdown, driving with an autopilot (no traffic unless TRAFFIC=1) all the way into the driveway and the
+// garage (door closes, HOME), results. CRASH=1 drives into the yards instead.
 const { chromium } = require('playwright');
 (async () => {
   const out = process.env.OUT || '/tmp/claude-0/shots/race';
@@ -21,11 +22,29 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => { const g = window.__app.game; return g.net.serverNow() > g.race.at; }, null, { timeout: 20000 });
   // autopilot: keep the gas down and steer toward the road centre (crashes if CRASH is set)
   const crash = !!process.env.CRASH;
-  await page.evaluate((crash) => {
+  await page.evaluate(({ crash, traffic, full }) => {
     const g = window.__app.game;
+    if (!traffic) { for (const c of g.race.traffic) c.mesh.visible = false; g.race.traffic = []; } // (TRAFFIC=1 keeps the cars on the road; this simple autopilot wrecks into them now)
     const roadX = (z) => 35 * Math.sin(z / 95) + 14 * Math.sin(z / 41 + 1.3);
+    if (!traffic && !crash && !full) { // skip ahead (the headless browser runs slower than real time and the race clock is 80 s): the last 340 m are the interesting part
+      const me = g.race.me, z = 380;
+      me.z = me.rz = z; me.x = me.rx = roadX(z) - 2.5; me.yaw = Math.atan2(roadX(z + 1) - roadX(z - 1), 2); me.sp = 12;
+    }
     g._auto = setInterval(() => {
+      if (g.race?.house?.closed) window.__shut = true; // (the garage door came down)
       const me = g.race?.me; if (!me) return;
+      // the last stretch: line up in your lane, then cut left across the oncoming lane into the driveway and roll into the garage
+      const house = g.race.house;
+      if (!crash && house && me.z > 600) {
+        const D = house.drive, l = house.toLocal(me.x, me.z);
+        let tx, tz;
+        if (l.x < D.x - 9) { tx = D.x - 6; tz = D.z1 + 7.5; } else if (l.z > D.z1 - 4) { tx = D.x; tz = D.z1 - 5; } else { tx = D.x; tz = house.wing.gback; }
+        const w = house.toWorld(tx, tz), e = Math.atan2(Math.sin(Math.atan2(w.x - me.x, w.z - me.z) - me.yaw), Math.cos(Math.atan2(w.x - me.x, w.z - me.z) - me.yaw));
+        g.keys.KeyA = e > 0.04; g.keys.KeyD = e < -0.04;
+        const want = l.x > D.x - 18 ? 7 : 11;
+        g.keys.KeyW = me.sp < want; g.keys.KeyS = me.sp > want + 1.5;
+        return;
+      }
       const lanes = [-2.5, 2.5];
       const clearOf = (lane) => {
         let clear = 99;
@@ -46,14 +65,14 @@ const { chromium } = require('playwright');
       if (g._lane == null) g._lane = 0;
       if (cl[1 - g._lane] > cl[g._lane] + 8) g._lane = 1 - g._lane;
       const best = lanes[g._lane];
-      g.keys.KeyW = cl[g._lane] > 12 || me.sp < 6;
-      g.keys.KeyS = cl[g._lane] < 7 && me.sp > 4;
+      g.keys.KeyW = (cl[g._lane] > 24 && me.sp < (g.race.traffic.length ? 15 : 21)) || me.sp < 6; // (flat out when the road's empty: the headless browser runs slower than real time and the race clock is 80 s)
+      g.keys.KeyS = cl[g._lane] < 16 && me.sp > 6;
       const tx = crash ? roadX(me.z + 12) + 30 : roadX(me.z + 10) + best;
       const want = Math.atan2(tx - me.x, crash ? 12 : 10);
       const err = Math.atan2(Math.sin(want - me.yaw), Math.cos(want - me.yaw));
       g.keys.KeyA = err > 0.03; g.keys.KeyD = err < -0.03;
     }, 30);
-  }, crash);
+  }, { crash, traffic: !!process.env.TRAFFIC, full: !!process.env.FULL });
   await page.evaluate(() => { const el = document.getElementById('race-results'); new MutationObserver(() => { if (!el.classList.contains('hidden')) window.__rrShown = true; }).observe(el, { attributes: true }); });
   for (let i = 2; i <= 5; i++) {
     await page.waitForTimeout(6000);
@@ -61,8 +80,11 @@ const { chromium } = require('playwright');
     console.log(await page.evaluate(() => { const g = window.__app.game, me = g?.race?.me; if (!me) return 'over'; return { z: me.z.toFixed(0), sp: me.sp.toFixed(1), crash: !!me.crash, home: me.home }; }));
   }
   await page.waitForFunction(() => { const me = window.__app.game?.race?.me; return !me || me.home || me.crash || me.busted; }, null, { timeout: 300000 });
-  console.log('END:', await page.evaluate(() => { const r = window.__app.game?.race, me = r?.me; return { ...(me ? { home: !!me.home, busted: !!me.busted, crash: !!me.crash, time: me.time, z: Math.round(me.z) } : { me: 'over' }), flashes: window.__flashes }; }));
-  await page.waitForTimeout(2500);
+  const end = await page.evaluate(() => { const r = window.__app.game?.race, me = r?.me; return { ...(me ? { home: !!me.home, busted: !!me.busted, crash: !!me.crash, time: me.time, z: Math.round(me.z) } : { me: 'over' }), flashes: window.__flashes }; });
+  console.log('END:', end);
+  await page.waitForTimeout(3000);
+  const shut = await page.evaluate(() => !!window.__shut);
+  if (!crash && !(end.home && shut)) { console.log('FAIL: the autopilot should have parked in the garage and the door should have shut (home=' + end.home + ', shut=' + shut + ')'); process.exitCode = 1; }
   await page.screenshot({ path: out + '/6-end.png' });
   await page.waitForFunction(() => window.__rrShown, null, { timeout: 30000 });
   await page.waitForTimeout(500);
