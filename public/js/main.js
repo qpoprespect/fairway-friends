@@ -357,7 +357,7 @@ class App {
   }
   _sendBeerBest() {
     const n = this.profile.bestBeers | 0;
-    if (n > 0 && this.online.status === 'online') this.online.send({ t: 'beerBest', n });
+    if (n > 0 && this.online.status === 'online') this.online.send({ t: 'beerBest', n, uid: this.profile.uid });
   }
 
   // ---------------------------------------------------------------- menu backdrop

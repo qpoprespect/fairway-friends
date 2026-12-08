@@ -45,19 +45,25 @@ const server = http.createServer((req, res) => {
 // fills back up even when the host wipes this file (free hosting restarts on a clean disk).
 const LEADERS_FILE = path.join(ROOT, 'data', 'leaders.json');
 const MAX_ROUND_BEERS = 99;
-const leaders = new Map(); // lower-cased name -> { name, n, at }
-try { for (const e of JSON.parse(fs.readFileSync(LEADERS_FILE, 'utf8'))) if (e?.name && e.n > 0) leaders.set(e.name.toLowerCase(), e); } catch {}
+const leaders = new Map(); // player id (or, for old entries, 'name:' + lower-cased name) -> { key, name, n, at }
+const nameKey = (name) => 'name:' + name.toLowerCase();
+try { for (const e of JSON.parse(fs.readFileSync(LEADERS_FILE, 'utf8'))) if (e?.name && e.n > 0) { e.key ||= nameKey(e.name); leaders.set(e.key, e); } } catch {}
 const topLeaders = () => [...leaders.values()].sort((a, b) => b.n - a.n || a.at - b.at).slice(0, 10).map(({ name, n }) => ({ name, n }));
 let leadersSave = null;
-function recordBeers(name, n) {
+/** A player's best round. `uid` is a random id kept in their profile, so renaming moves their entry instead of adding a second one. */
+function recordBeers(name, n, uid) {
   n = Math.floor(Number(n));
   if (!(n > 0) || n > MAX_ROUND_BEERS || name === 'Golfer') return;
-  const key = name.toLowerCase(), cur = leaders.get(key);
-  if (cur && cur.n >= n) return;
+  const key = typeof uid === 'string' && /^[a-z0-9]{8,32}$/.test(uid) ? 'id:' + uid : nameKey(name);
+  const cur = leaders.get(key);
+  if (cur && cur.n >= n && cur.name === name) return;
   const before = JSON.stringify(topLeaders());
-  leaders.set(key, { name, n, at: Date.now() });
+  leaders.set(key, { key, name, n: Math.max(n, cur?.n || 0), at: cur && cur.n >= n ? cur.at : Date.now() });
+  // an entry from before players had ids, under this same name and no better: it's theirs, so drop the copy
+  const old = leaders.get(nameKey(name));
+  if (key !== nameKey(name) && old && old.n <= n) leaders.delete(nameKey(name));
   // keep the file small: only the best 200 are worth remembering
-  if (leaders.size > 200) for (const e of [...leaders.values()].sort((a, b) => a.n - b.n).slice(0, leaders.size - 200)) leaders.delete(e.name.toLowerCase());
+  if (leaders.size > 200) for (const e of [...leaders.values()].sort((a, b) => a.n - b.n).slice(0, leaders.size - 200)) leaders.delete(e.key);
   clearTimeout(leadersSave);
   leadersSave = setTimeout(() => fs.mkdir(path.dirname(LEADERS_FILE), { recursive: true }, () => fs.writeFile(LEADERS_FILE, JSON.stringify([...leaders.values()]), () => {})), 2000);
   const list = topLeaders();
@@ -171,7 +177,7 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'beerBest':
-        recordBeers(c.name, msg.n);
+        recordBeers(c.name, msg.n, msg.uid);
         send(pid, { t: 'leaders', list: topLeaders() });
         break;
       case 'leave':

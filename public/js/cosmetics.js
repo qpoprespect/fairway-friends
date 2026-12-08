@@ -116,6 +116,8 @@ export function loadProfile() {
   if (LEGACY[p.cosmetics.character]) p.cosmetics.character = LEGACY[p.cosmetics.character];
   if (p.cosmetics.pants === '#f4f1e8') p.cosmetics.pants = '#34405e'; // the old default (off-white pants) is now navy
   p.stats = { matches: 0, wins: 0, holes: 0, holeInOnes: 0, eagles: 0, birdies: 0, bestToPar: null, ...p.stats };
+  // a private random id: lets the beer board follow you when you rename (never shown to anyone)
+  if (typeof p.uid !== 'string' || !/^[a-z0-9]{8,32}$/.test(p.uid)) { p.uid = Array.from({ length: 16 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join(''); saveProfile(p); }
   return p;
 }
 
