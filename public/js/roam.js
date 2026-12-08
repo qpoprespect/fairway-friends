@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { Character } from './character.js';
 import { makeTextSprite } from './world.js';
 import { cartFx } from './shop.js';
-import { buildCart, SEATS, SEAT_Y, animateCart } from './cartmesh.js';
+import { buildCart, SEATS, SEAT_Y, WHEEL_POS, animateCart } from './cartmesh.js';
+import { Tracks } from './tracks.js';
 import { progress } from './progress.js';
 
 const $ = (id) => document.getElementById(id);
@@ -70,6 +71,7 @@ export class Roam {
     this.readySent = null;
     this.rizzCool = 0;
     if (!this.snap || !this.snap.roam || this.field.kind === 'mini') return;
+    this.tracks = new Tracks(this.game.scene, this.field); // tyre marks for every cart this hole
     const f = this.field, t = f.pointAt(1);
     const order = this.snap.order;
     order.forEach((pid, k) => {
@@ -105,6 +107,7 @@ export class Roam {
   }
 
   dispose() {
+    if (this.tracks) { this.tracks.dispose(); this.tracks = null; }
     for (const c of this.carts) { c.mesh.parent?.remove(c.mesh); c.mesh.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }); }
     this.carts = [];
     if (this.beacon) { this.beacon.parent?.remove(this.beacon); this.beacon = null; }
@@ -256,6 +259,13 @@ export class Roam {
     const { step, sm } = this._girlPath;
     const u = Math.max(0, Math.min(sm.length - 1.001, s / step)), i = Math.floor(u), k = u - i;
     return sm[i] + (sm[i + 1] - sm[i]) * k;
+  }
+
+  /** Press a cart's four tyres into the ground (visual only): `ground` is false while it's tipped over. */
+  _stampWheels(key, x, z, yaw, ground = true) {
+    if (!this.tracks) return;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw);
+    WHEEL_POS.forEach(([wx, wz], i) => this.tracks.stamp(key + i, x + wx * cy + wz * sy, z - wx * sy + wz * cy, ground));
   }
 
   /** Ground height for the cart path: on a bridge where it crosses water. */
@@ -653,6 +663,7 @@ export class Roam {
       gl.ch.update(dt);
       for (const w of gl.cart.userData.wheels) w.rotation.x += gl.sp * dt * 18;
       gl.ch.steerAngle = animateCart(gl.cart, gl.yaw, gl.sp, dt);
+      this._stampWheels('girl:', gl.x, gl.z, gl.yaw);
     }
     const me = this.pos[this.myId];
     const roam = this.meRoaming() && me;
@@ -755,6 +766,7 @@ export class Roam {
       }
       for (const w of c.mesh.userData.wheels) w.rotation.x += (c.sp || 0) * dt * 4.3;
       animateCart(c.mesh, c.ryaw, c.sp || 0, dt);
+      this._stampWheels('c' + c.id + ':', c.rx, c.rz, c.ryaw, !c.tip);
       // riders follow their cart
       for (const seat of ['driver', 'pass']) {
         const pid = c[seat];
@@ -764,6 +776,7 @@ export class Roam {
         p.rx = p.x = w.x; p.rz = p.z = w.z; p.ryaw = p.yaw = c.ryaw;
       }
     }
+    this.tracks?.flush();
     // the beacon over my ball
     if (this.beacon) {
       const sb = this.snap.balls[this.myId];

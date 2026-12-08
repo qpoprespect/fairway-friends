@@ -8,6 +8,7 @@ import { metalEnv } from './envmap.js';
 // seats in cart space (+z forward, +x is the cart's left)
 export const SEATS = { driver: [0.3, -0.12], pass: [-0.3, -0.12] };
 export const SEAT_Y = 0.62;
+export const WHEEL_POS = [[0.58, 0.78], [-0.58, 0.78], [0.58, -0.78], [-0.58, -0.78]]; // wheel centres in cart space (x, z)
 
 let COOLER_DECAL = null;
 function coolerDecal() {
