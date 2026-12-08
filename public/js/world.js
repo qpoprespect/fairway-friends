@@ -417,6 +417,46 @@ export function makeTextSprite(text, { color = '#fff', bg = 'rgba(10,16,30,0.72)
   return sp;
 }
 
+/** A little teardrop pin in a player's colour that points down at their ball (a flat dot floating over your own ball while
+ *  you aim looked like a stray speck). It's screen-sized, shows through the scenery, and melts away as the camera gets close,
+ *  so it only shows for balls that are actually far away. */
+export function makeBallPin(color) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 96;
+  const g = c.getContext('2d');
+  const drop = () => {
+    g.beginPath();
+    g.moveTo(32, 90);
+    g.bezierCurveTo(26, 76, 10, 56, 10, 34);
+    g.arc(32, 34, 22, Math.PI, 0, false);
+    g.bezierCurveTo(54, 56, 38, 76, 32, 90);
+    g.closePath();
+  };
+  g.lineJoin = 'round';
+  g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 7; g.shadowOffsetY = 3;
+  drop(); g.fillStyle = '#fff'; g.fill();
+  g.shadowColor = 'transparent';
+  drop(); g.lineWidth = 7; g.strokeStyle = '#fff'; g.stroke();
+  drop(); g.fillStyle = color; g.fill();
+  const sheen = g.createLinearGradient(0, 8, 0, 70);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.4)'); sheen.addColorStop(0.5, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+  drop(); g.fillStyle = sheen; g.fill();
+  g.beginPath(); g.arc(32, 34, 8, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, sizeAttenuation: false, transparent: true }));
+  sp.center.set(0.5, 0.04); // the point of the drop sits on the position
+  sp.scale.set(0.04 * (64 / 96), 0.04, 1);
+  sp.renderOrder = 10;
+  const wp = new THREE.Vector3();
+  sp.onBeforeRender = (renderer, scene, camera) => {
+    sp.getWorldPosition(wp);
+    sp.material.opacity = THREE.MathUtils.smoothstep(wp.distanceTo(camera.position), 8, 18) * 0.95;
+  };
+  return sp;
+}
+
 function iconSprite(draw, scale = 0.06) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
