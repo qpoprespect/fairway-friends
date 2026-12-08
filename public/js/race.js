@@ -24,6 +24,7 @@ const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
 const SEAT_Y = 0.62;
 const LOOP = LEN + 260; // oncoming traffic loops over this stretch
 const BUMP = 1.9; // two racers' carts closer than this bump each other
+const BOOST_K = 1.3, BOOST_S = 2.5, BOOST_KICK = 7, BOOST_R = 1.9; // speed pads: +30% top speed for 2.5 s, plus an instant shove
 // the cops: they show up when the race starts and ride your tail. Basically stopped (under SLOW_SP) for SLOW_S seconds
 // (after a short grace at the start) = busted. A real hit on anything hard (above BUMP_SP) or any traffic: the cart
 // blows up (wrecked). Cones are fine.
@@ -341,6 +342,7 @@ export class Race {
     g.world.applyTheme({ ...(this.prevCourse || {}), sky: { ...NIGHT_SKY, sunI: 0.9, hemiI: 0.45, fogD: 0.004 } });
     buildScenery(this, grp, R, this.seed);
     this.boom = new Boom(g, grp, this.seed);
+    this._buildBoosts(grp, rng((this.seed ^ 0x5bd1e995) >>> 0));
     placeTraffic(this, (g.net.serverNow() - this.at) / 1000);
     // the grid: the round's winner on pole, then by finishing place, single file in your lane
     // (Driving mode: everyone side by side on one start line across the whole road, all going on GO, so it's fair)
@@ -405,6 +407,7 @@ export class Race {
     const L = this.level();
     placeTraffic(this, t);
     this.house.update(dt);
+    this._animBoosts();
     const cp = g.camera.position;
     this.stars.position.copy(cp);
     this.moon.position.set(cp.x - 900, cp.y + 1400, cp.z + 2200);
@@ -416,8 +419,10 @@ export class Race {
       const turn = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
       const lat = me.x - roadX(me.z);
       const onRoad = Math.abs(lat) < HALF + 2.3 || this.house.onDrive(me.x, me.z); // (the driveway is paved too)
-      const max = onRoad ? MAX_ROAD : MAX_GRASS;
-      if (fwd > 0) me.sp = Math.min(max, me.sp + ACC * dt * (me.sp > max ? 0 : 1));
+      this.boostT = Math.max(0, (this.boostT || 0) - dt);
+      const boosting = this.boostT > 0;
+      const max = (onRoad ? MAX_ROAD : MAX_GRASS) * (boosting ? BOOST_K : 1);
+      if (fwd > 0) me.sp = Math.min(max, me.sp + ACC * (boosting ? 1.8 : 1) * dt * (me.sp > max ? 0 : 1));
       else if (fwd < 0) me.sp = Math.max(-4, me.sp - BRAKE * dt);
       else me.sp -= Math.sign(me.sp) * Math.min(Math.abs(me.sp), 3 * dt);
       if (me.sp > max) me.sp = Math.max(max, me.sp - 10 * dt);
@@ -426,6 +431,7 @@ export class Race {
       me.yaw += (turn + wobble) * 1.15 * Math.min(1, Math.abs(me.sp) / 6) * Math.sign(me.sp || 1) * dt;
       me.x += Math.sin(me.yaw) * me.sp * dt;
       me.z += Math.cos(me.yaw) * me.sp * dt;
+      if (go) this._checkBoosts(me);
       me.x = Math.max(roadX(me.z) - 150, Math.min(roadX(me.z) + 150, me.x));
       me.z = Math.max(-60, me.z);
       // hit something? Cones: plough through them. Anything hard (a tree, a parked car, a house...): a gentle bump
@@ -566,6 +572,57 @@ export class Race {
     this.boom.update(dt);
     this._camera(dt, L);
     this._hud(t);
+  }
+
+  /** Speed pads: glowing chevrons on the tarmac every so often, in either lane (same spots for everyone: seeded). */
+  _buildBoosts(grp, R) {
+    this.boosts = [];
+    const chev = new THREE.Shape();
+    chev.moveTo(-0.9, -0.35); chev.lineTo(0, 0.35); chev.lineTo(0.9, -0.35); chev.lineTo(0.9, 0.05); chev.lineTo(0, 0.75); chev.lineTo(-0.9, 0.05); chev.closePath();
+    const chevGeo = new THREE.ShapeGeometry(chev);
+    const baseGeo = new THREE.PlaneGeometry(2.6, 3.6);
+    for (let z = 55 + R() * 25; z < LEN - 45; z += 55 + R() * 45) {
+      let lat = [-LANE, LANE, 0][Math.floor(R() * 3)];
+      const clash = (l) => this.works.some((w) => Math.abs(w.lane - l) < 2 && z > w.z0 - 6 && z < w.z1 + 6);
+      if (clash(lat)) lat = -lat || LANE;
+      if (clash(lat)) continue;
+      const p = side(z, lat);
+      const pad = new THREE.Group();
+      const base = new THREE.Mesh(baseGeo, new THREE.MeshBasicMaterial({ color: '#0f7f99', transparent: true, opacity: 0.75, depthWrite: false }));
+      base.rotation.x = -Math.PI / 2; base.position.y = 0.03; pad.add(base);
+      const arrows = [];
+      for (let k = 0; k < 3; k++) {
+        const m = new THREE.Mesh(chevGeo, new THREE.MeshBasicMaterial({ color: '#3ff0ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+        m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, -1.1 + k * 1.0); pad.add(m); arrows.push(m);
+      }
+      const glow = glowSprite('#3ff0ff', 5, 0.6); glow.position.y = 0.6; pad.add(glow);
+      pad.position.set(p.x, 0, p.z); pad.rotation.y = p.yaw;
+      grp.add(pad);
+      this.boosts.push({ x: p.x, z: p.z, pad, arrows, used: 0 });
+    }
+  }
+
+  _animBoosts() {
+    const t = performance.now() / 1000;
+    for (const b of this.boosts || []) {
+      const dim = performance.now() < b.used ? 0.25 : 1; // just used: dim for a moment
+      b.arrows.forEach((a, k) => { a.material.opacity = dim * (0.35 + 0.65 * Math.max(0, Math.sin(t * 7 - k * 1.1))); });
+    }
+  }
+
+  _checkBoosts(me) {
+    const now = performance.now();
+    for (const b of this.boosts || []) {
+      if (now < b.used || Math.abs(b.z - me.z) > 3 || Math.hypot(b.x - me.x, b.z - me.z) > BOOST_R) continue;
+      b.used = now + 2500;
+      this.boostT = BOOST_S;
+      me.sp = Math.min(MAX_ROAD * BOOST_K, Math.max(me.sp, 0) + BOOST_KICK);
+      const g = this.game;
+      g.shake = Math.max(g.shake || 0, 0.2);
+      g.app.audio.boost?.();
+      g.flash?.('⚡ BOOST!', 'good');
+      break;
+    }
   }
 
   _shutGarage() {
@@ -829,7 +886,7 @@ export class Race {
       const head = drunkMode
         ? (myHold > 0 ? `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader` : this.racers.length > 1 ? '🏁 Everyone starts on the same line. Floor it on GO!' : '🏁 Floor it on GO!')
         : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
-      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 💥 hit anything and your cart blows up (cones are fine) • 🚔 the cops ride your tail: slow down and you're busted.</div>`;
+      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — ⚡ drive over the glowing blue arrows for a speed boost • 💥 hit anything and your cart blows up (cones are fine) • 🚔 the cops ride your tail: slow down and you're busted.</div>`;
     } else {
       const list = [...this.cars.values()].sort((a, b) => b.rz - a.rz);
       const place = me ? list.indexOf(me) + 1 : 0;

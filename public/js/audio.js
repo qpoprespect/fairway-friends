@@ -191,6 +191,12 @@ export class AudioEngine {
     for (let k = 0; k < 7; k++) this._noiseBurst({ type: 'bandpass', freq: 500 + Math.random() * 1800, q: 3, peak: (0.2 - k * 0.02) * v, a: 0.004, d: 0.07, t: t + 0.35 + k * 0.17 + Math.random() * 0.1 }); // bits coming down
     this._noiseBurst({ type: 'highpass', freq: 1800, q: 0.5, peak: 0.12 * v, a: 0.5, d: 1.8, t: t + 0.5, rate: 1.4 }); // the fire catching
   }
+  boost() {
+    if (!this.ctx) return;
+    this._tone({ type: 'sawtooth', freq: 180, freqEnd: 720, peak: 0.12, a: 0.02, d: 0.45 });
+    this._tone({ type: 'sine', freq: 660, freqEnd: 1320, peak: 0.12, a: 0.01, d: 0.35, t: this.now + 0.05 });
+    this._noiseBurst({ type: 'highpass', freq: 900, freqEnd: 3200, q: 0.6, peak: 0.25, a: 0.02, d: 0.5 });
+  }
   wall(i = 0.5) { if (!this.ctx) return; this._tone({ type: 'triangle', freq: 520, freqEnd: 300, peak: 0.25 * i + 0.05, d: 0.07 }); this._noiseBurst({ freq: 1800, q: 2, peak: 0.12 * i, d: 0.04 }); }
   bumper() { if (!this.ctx) return; this._tone({ type: 'square', freq: 520, freqEnd: 1040, peak: 0.12, d: 0.12 }); this._tone({ type: 'sine', freq: 780, peak: 0.12, d: 0.2 }); }
   portal() { if (!this.ctx) return; this._tone({ type: 'sawtooth', freq: 200, freqEnd: 1600, peak: 0.08, a: 0.05, d: 0.4 }); this._tone({ type: 'sine', freq: 1200, freqEnd: 300, peak: 0.1, d: 0.5, t: this.now + 0.1 }); }
