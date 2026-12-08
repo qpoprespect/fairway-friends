@@ -88,7 +88,8 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => { const me = window.__app.game?.race?.me; return !me || me.home || me.crash || me.busted; }, null, { timeout: 300000 });
   const end = await page.evaluate(() => { const r = window.__app.game?.race, me = r?.me; return { ...(me ? { home: !!me.home, busted: !!me.busted, crash: !!me.crash, time: me.time, z: Math.round(me.z) } : { me: 'over' }), flashes: window.__flashes }; });
   console.log('END:', end);
-  await page.waitForTimeout(3000);
+  // (wait for the door rather than a fixed time: a slow headless browser can run at a handful of fps)
+  await page.waitForFunction(() => window.__shut || !window.__app.game?.race, null, { timeout: 30000 }).catch(() => {});
   const shut = await page.evaluate(() => !!window.__shut);
   if (!crash && !(end.home && shut)) { console.log('FAIL: the autopilot should have parked in the garage and the door should have shut (home=' + end.home + ', shut=' + shut + ')'); process.exitCode = 1; }
   await page.screenshot({ path: out + '/6-end.png' });
