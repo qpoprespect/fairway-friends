@@ -20,7 +20,8 @@ const SEAT_Y = 0.62;
 const LOOP = LEN + 260; // oncoming traffic loops over this stretch
 const BUMP = 1.9; // two racers' carts closer than this bump each other
 // the cops: they show up when the race starts and ride your tail. Basically stopped (under SLOW_SP) for SLOW_S seconds
-// (after a short grace at the start) = busted. So is a real hit on something hard (above BUMP_SP); cones are fine.
+// (after a short grace at the start) = busted. A real hit on anything hard (above BUMP_SP) or any traffic: the cart
+// blows up (wrecked). Cones are fine.
 const COP_GAP = 11, GRACE_S = 4, SLOW_SP = 1.5, SLOW_S = 1.75, BUMP_SP = 4;
 // a stable little number per player (crash tumbles look the same on every screen)
 const hashId = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
@@ -453,7 +454,7 @@ export class Race {
       me.x = Math.max(roadX(me.z) - 150, Math.min(roadX(me.z) + 150, me.x));
       me.z = Math.max(-60, me.z);
       // hit something? Cones: plough through them. Anything hard (a tree, a parked car, a house...): a gentle bump
-      // just bounces you off, a real hit and the cop behind you pulls you over
+      // just bounces you off, a real hit and the cart blows up
       for (const o of this.buckets.get(Math.floor(me.z / 10)) || []) {
         const dx = me.x - o.x, dz = me.z - o.z, d = Math.hypot(dx, dz), rr = o.r + 0.8;
         if (d >= rr || o.hit) continue;
@@ -461,7 +462,7 @@ export class Race {
         const fast = Math.abs(me.sp) > BUMP_SP;
         me.x = o.x + (dx / (d || 1)) * rr; me.z = o.z + (dz / (d || 1)) * rr;
         g.shake = Math.max(g.shake || 0, fast ? 0.5 : 0.2); g.app.audio.wall?.(fast ? 0.8 : 0.4);
-        if (fast) { this._busted(`hit ${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`); break; }
+        if (fast) { this._wreck(`${o.kind.startsWith('your') ? '' : /^[aeiou]/.test(o.kind) ? 'an ' : 'a '}${o.kind}`); break; }
         me.sp *= -0.3;
       }
       // your buddies' carts: you bump and rub (it's a race), nobody dies from that
@@ -476,8 +477,8 @@ export class Race {
           g.app.audio.wall?.(0.6);
         }
       }
-      // other cars on the road: any contact and you're busted
-      if (!me.busted) {
+      // other cars on the road: any contact and the cart blows up
+      if (!me.busted && !me.crash) {
         for (const c of this.traffic) {
           if (c.off || Math.abs(c.z - me.z) > 8) continue;
           const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -486,7 +487,7 @@ export class Race {
             // which end of that car did you meet?
             const ahead = (me.x - c.x) * fx + (me.z - c.z) * fz > 0;
             g.shake = 0.8; g.app.audio.wall?.(1);
-            this._busted(c.v < 0 ? 'hit an oncoming car' : ahead ? 'got rear-ended (keep moving!)' : 'hit the back of a car');
+            this._wreck(c.v < 0 ? 'an oncoming car' : ahead ? 'a car that rear-ended you (keep moving!)' : 'the back of a car');
             break;
           }
           // a near miss with an oncoming car at speed: a little reward for living dangerously
@@ -497,7 +498,7 @@ export class Race {
           }
         }
       }
-      if (!me.busted) this._cops(dt, t);
+      if (!me.busted && !me.crash) this._cops(dt, t);
       if (me.z >= LEN && !me.crash && !me.busted) {
         me.home = true;
         this.homeAt = performance.now();
@@ -619,6 +620,14 @@ export class Race {
     if (this.slowT >= SLOW_S) this._busted('stopped');
   }
 
+  /** I hit something hard: the cart explodes (wrecked, out of the race). */
+  _wreck(what) {
+    const me = this.me;
+    if (!me || me.busted || me.home || me.crash) return;
+    this._crash(me, true, what);
+    me.sp = 0;
+  }
+
   _busted(why) {
     const g = this.game, me = this.me;
     if (me.busted || me.home || me.crash) return;
@@ -679,10 +688,10 @@ export class Race {
     if (mine) { this.crashAt = performance.now(); progress.bump('crashes'); if (this.cop?.state === 'chase') this.cop.state = 'lost'; }
     const g = this.game;
     const p = new THREE.Vector3(c.rx, 1, c.rz);
-    g.particles.emit(p, 60, { speed: 6, up: 5, colors: ['#ffb02e', '#ff5a1f', '#ffe08a'], life: 0.9, gravity: 4, drag: 1.5, spread: 2, shape: 'glow', size: 1.4 });
+    g.particles.emit(p, 90, { speed: 9, up: 7, colors: ['#ffef8a', '#ffb02e', '#ff5a1f', '#ff2a00'], life: 1, gravity: 4, drag: 1.5, spread: 2.5, shape: 'glow', size: 1.6 }); // 💥 the cart blows up
     g.particles.emit(p, 50, { speed: 2, up: 2.5, colors: ['#555555', '#777777', '#3a3a3a'], life: 2.5, gravity: -0.6, drag: 0.8, spread: 2, shape: 'dust', size: 4, alpha: 0.9 });
     g.shake = 0.8;
-    g.app.audio.splash?.();
+    g.app.audio.wood?.(1); g.app.audio.splash?.();
     const ch = g.chars.get(c.pid);
     if (ch) ch.blackout();
     if (mine) {
@@ -765,7 +774,7 @@ export class Race {
       const head = drunkMode
         ? (place === 1 ? '🥇 Pole position, you go first!' : `You're #${place} on the grid, you go ${myHold.toFixed(1)} s after the leader`)
         : place === 1 ? '🥇 You won the round, so you leave first!' : `You came #${place} in the round, so the leader gets a ${myHold.toFixed(1)} s head start on you`;
-      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 🚔 the cops come when it starts: crash into something or stop and you're busted (cones are fine).</div>`;
+      html = `<div class="count">${t < 0 ? Math.ceil(-t) : '⏳ ' + Math.ceil(myHold - t)}</div><div class="sub">${t < 0 ? '🍺 Race your buddies home!' : 'Hold it…'} ${head}</div><div class="sub"><kbd>W</kbd> gas • <kbd>S</kbd> brake • <kbd>A</kbd>/<kbd>D</kbd> steer — 💥 hit anything and your cart blows up (cones are fine) • 🚔 the cops ride your tail: slow down and you're busted.</div>`;
     } else {
       const list = [...this.cars.values()].sort((a, b) => b.rz - a.rz);
       const place = me ? list.indexOf(me) + 1 : 0;
