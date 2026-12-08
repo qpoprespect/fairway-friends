@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getHumanParts, BONES, BONE_PARENT, bonePositions, BODY_TYPES } from './human.js';
 import { weightOf } from './cosmetics.js';
 import { metalEnv } from './envmap.js';
+import { gaitParams, gaitSolve } from './gait.js';
 
 const LEGACY = { robot: 'kenji', bear: 'gus', cat: 'rosa', alien: 'maya' };
 let QUALITY = 'high';
@@ -33,8 +34,8 @@ const LID_GEO = new THREE.SphereGeometry(0.0134, 16, 6, 0, Math.PI * 2, 0, 1.05)
 
 // ---- the hand-drawn look: flat cartoon shading in three tones, plus an ink outline (an "inverted hull":
 // a slightly fattened copy drawn inside-out in dark ink, so only its rim shows around the figure)
-const HEAD_K = 1.2; // cartoon proportions: bigger heads...
-const HAND_K = 1.18; // ...and bigger hands
+const HEAD_K = 1.08; // near-natural proportions (the old cartoon figure had a 1.2x head...
+const HAND_K = 1.08; // ...and 1.18x hands)
 let TOON_RAMP = null;
 function toonRamp() {
   if (TOON_RAMP) return TOON_RAMP;
@@ -45,7 +46,10 @@ function toonRamp() {
   TOON_RAMP.needsUpdate = true;
   return TOON_RAMP;
 }
-function toon(color, opts = {}) { return new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(), ...opts }); }
+function toon(color, opts = {}) {
+  // (the name is historical: this is soft PBR shading now, so people sit in the same light as the course)
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0, envMap: metalEnv(), envMapIntensity: 0.25, emissive: '#0f141b', ...opts }); // (a faint cool fill keeps people readable on the moonlit course)
+}
 const INK = '#1b1510';
 const inkMats = new Map();
 function inkMat(w) {
@@ -165,7 +169,7 @@ function patternTexture(pattern, color) {
 
 // Body material: vertex colours for skin/trousers/belt/shoes, shirt pattern only where shirtW is set.
 function bodyMaterial(map) {
-  const m = new THREE.MeshToonMaterial({ vertexColors: true, map, gradientMap: toonRamp() });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.7, metalness: 0, envMap: metalEnv(), envMapIntensity: 0.25, emissive: '#0f141b' });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float shirtW;\nvarying float vShirtW;')
@@ -470,7 +474,11 @@ export class Character {
     this._thumb = { R: null, L: null }; // last thumb direction per hand, keeps the grip from flipping
     this._prevQ = null; // last bone rotations, for rate-limited (glitch-free) motion
     this._dt = 1 / 60;
-    this.pose = { torso: new THREE.Euler(), head: new THREE.Euler(), legs: [new THREE.Euler(), new THREE.Euler()], knee: 0 };
+    this.gait = 0; // stride phase, 0..1 (right foot strikes at 0)
+    this.moveSpeed = 3; // m/s on the ground, set by roam while walking: picks walk / jog / sprint
+    this._gv = 3;
+    // pose.abs, when set, drives the legs per joint instead of the shared `knee`: { K: [right, left] knee flexion, a: [right, left] ankle roll }
+    this.pose = { torso: new THREE.Euler(), head: new THREE.Euler(), legs: [new THREE.Euler(), new THREE.Euler()], knee: 0, abs: null, pelvis: new THREE.Euler() };
     this.setCosmetics(cosmetics);
   }
 
@@ -500,6 +508,12 @@ export class Character {
       this.restDir['fore' + side] = wr.clone().sub(el).normalize();
     }
     this.UA = parts.joints.UA; this.FA = parts.joints.FA;
+    {
+      const k = this.body.scale.y, d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * k;
+      const th = bp['thigh.L'], sh = bp['shin.L'], ft = bp['foot.L'];
+      this._L = { Lt: d(th, sh), Ls: d(sh, ft), hA: ft[1] * k, lf: 0.14 * k, lh: 0.07 * k, kScale: k };
+      this._L.hipRest = this._L.Lt + this._L.Ls + this._L.hA;
+    }
 
     // materials
     const M = (this.mats = {
@@ -540,7 +554,7 @@ export class Character {
     mesh.bind(new THREE.Skeleton(BONES.map((n) => this.bones[n])));
     this.mesh = mesh;
     // ink outline around the body: the same skinned shape, fattened and drawn inside-out
-    const ink = new THREE.SkinnedMesh(geo, inkMat(0.011));
+    const ink = new THREE.SkinnedMesh(geo, inkMat(0.004));
     ink.frustumCulled = false;
     ink.userData.ink = true;
     this.body.add(ink);
@@ -552,16 +566,16 @@ export class Character {
     const hb = new THREE.Group();
     hb.scale.setScalar(HEAD_K);
     this.bones.head.add(hb);
-    hb.add(inked(new THREE.Mesh(parts.head, M.head), 0.0055));
-    if (parts.hair) hb.add(inked(new THREE.Mesh(parts.hair, M.hair), 0.0055));
+    hb.add(inked(new THREE.Mesh(parts.head, M.head), 0.002));
+    if (parts.hair) hb.add(inked(new THREE.Mesh(parts.hair, M.hair), 0.002));
     for (const s of [1, -1]) {
       const eye = new THREE.Mesh(EYE_GEO, M.eye);
       eye.position.set(s * 0.033, 0.106, 0.079);
       eye.rotation.y = -s * 0.06;
-      eye.scale.setScalar(1.5);
+      eye.scale.setScalar(1.3);
       const lid = new THREE.Mesh(LID_GEO, M.skin);
       lid.position.copy(eye.position);
-      lid.scale.setScalar(1.52);
+      lid.scale.setScalar(1.32);
       lid.rotation.x = 0.3;
       hb.add(eye, lid);
       (this.lids ||= []).push(lid);
@@ -570,7 +584,7 @@ export class Character {
     // hands (the generated hand is a left hand; the right one is mirrored) — golf glove on the left
     this.hands = {};
     for (const side of ['L', 'R']) {
-      const h = inked(new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin), 0.005);
+      const h = inked(new THREE.Mesh(parts.hand, side === 'L' ? M.glove : M.skin), 0.002);
       h.scale.set(side === 'R' ? -HAND_K : HAND_K, HAND_K, HAND_K);
       this.bones['hand.' + side].add(h);
       this.hands[side] = h;
@@ -692,7 +706,7 @@ export class Character {
   }
 
   setState(s) {
-    if (this.state !== s) { this.state = s; this.stateT = 0; }
+    if (this.state !== s) { this.state = s; this.stateT = 0; if (s === 'walk') { this.gait = 0; this._gv = this.moveSpeed; } }
   }
 
   /** Swing control while addressing: power 0..1 (backswing), or play the downswing. */
@@ -724,6 +738,8 @@ export class Character {
     headR.set(0, 0, 0);
     for (const l of legs) l.set(0, 0, 0);
     this.pose.knee = 0;
+    this.pose.abs = null;
+    this.pose.pelvis.set(0, 0, 0);
     const putt = this.clubType === 'putter';
     this._leftThumb = null;
     let clubDir = null;
@@ -775,13 +791,34 @@ export class Character {
         break;
       }
       case 'walk': {
-        const s = Math.sin(t * 9);
-        legs[0].x = s * 0.45; legs[1].x = -s * 0.45;
-        this.pose.knee = Math.max(0, Math.cos(t * 9)) * 0.25;
-        body.position.y = Math.abs(Math.cos(t * 9)) * 0.03;
-        this.handTargets[0].set(-0.26, 0.86, s * 0.16);
-        this.handTargets[1].set(0.26, 0.86, -s * 0.16);
-        clubDir = new THREE.Vector3(0.1, -0.2, 1).normalize();
+        // a real gait: speed picks walk, jog or sprint (see gait.js); feet stay planted, hips rise and fall over them
+        const dt = this._dt || 1 / 60, L = this._L;
+        this._gv += ((this.moveSpeed || 0) - this._gv) * Math.min(1, dt * 6);
+        const GP = gaitParams(this._gv);
+        this.gait = (this.gait + dt * GP.cadence / 2) % 1;
+        const R = gaitSolve(this.gait, this._gv, L, GP);
+        legs[0].x = -R.legs[0].th; legs[1].x = -R.legs[1].th;
+        this.pose.abs = { K: [R.legs[0].K, R.legs[1].K], a: [R.legs[0].a, R.legs[1].a] };
+        body.position.y = R.hipY - L.hipRest;
+        const g2 = this.gait * Math.PI * 2, c2 = Math.cos(g2);
+        const stanceR = Math.cos((this.gait - GP.duty / 2) * Math.PI * 2); // +1 over the planted right foot, -1 over the left
+        const arm = (GP.arm - 0.3) / 0.7;                                   // 0 easy walk .. 1 flat-out
+        const pa = 0.05 + 0.07 * arm;                                       // pelvis turn
+        this.pose.pelvis.y = 1.78 * pa * c2;
+        torso.y = -2.6 * pa * c2;                                           // shoulders turn against the hips
+        this.pose.pelvis.z = -(0.03 + 0.025 * arm) * stanceR;               // the unsupported hip dips a touch
+        torso.z = 1.2 * (0.03 + 0.025 * arm) * stanceR;
+        torso.x = GP.lean;
+        body.position.x += -(0.012 + 0.012 * arm) * stanceR * L.kScale;     // weight over the planted foot
+        headR.y = 1.4 * pa * c2;                                            // eyes stay on the road
+        headR.x = 0.1;
+        const swing = 0.1 + 0.3 * arm;                                      // arm swing (m), against the legs
+        const bendY = 0.86 + 0.3 * arm, bendZ = 0.02 + 0.2 * arm;
+        const bob = Math.abs(Math.cos(g2)) * 0.02 * arm;
+        this.handTargets[0].set(-0.26 + 0.03 * arm, bendY + bob, bendZ - 0.5 * swing * c2);
+        this.handTargets[1].set(0.26 - 0.03 * arm, bendY + 0.02 + bob, bendZ + swing * c2);
+        // the club hangs from the right hand and swings with the arm
+        clubDir = new THREE.Vector3(0.14, -1, 0.15 + 0.6 * (this.handTargets[0].z - bendZ) + 0.5 * arm).normalize();
         break;
       }
       case 'celebrate': {
@@ -858,21 +895,24 @@ export class Character {
         break;
       }
       case 'sit': {
-        // riding in a cart
-        legs[0].x = -0.8; legs[1].x = -0.8;
-        legs[0].z = -0.06; legs[1].z = 0.06;
-        this.pose.knee = 0.75;
+        // riding in a cart: thighs along the seat with the knees a little high, shins straight down, feet flat on the floor
+        legs[0].x = -1.9; legs[1].x = -1.9;
+        legs[0].z = -0.05; legs[1].z = 0.05;
+        this.pose.abs = { K: [1.9, 1.9], a: [this.driving ? 0.14 : 0, 0] }; // the driver's right foot rests on the pedal
         torso.x = -0.08;
         headR.y = Math.sin(t * 0.4) * 0.3;
         if (this.driving) {
-          this.handTargets[0].set(-0.17, 1.12, 0.42 + Math.sin(t * 1.3) * 0.02);
-          this.handTargets[1].set(0.17, 1.12, 0.42 - Math.sin(t * 1.3) * 0.02);
+          // hands ride the rim of the (tilted) steering wheel as it turns: centre 1.33 up / 0.43 ahead, radius 0.15
+          this._steer = (this._steer || 0) + ((this.steerAngle || 0) * 4 - (this._steer || 0)) * Math.min(1, (this._dt || 1 / 60) * 10);
+          const rim = (out, phi) => out.set(0.15 * Math.cos(phi), 1.33 + 0.15 * Math.sin(phi) * 0.825, 0.43 + 0.15 * Math.sin(phi) * 0.565);
+          rim(this.handTargets[0], Math.PI - 0.35 - this._steer);
+          rim(this.handTargets[1], 0.35 - this._steer);
           headR.y *= 0.3;
         } else {
-          this.handTargets[0].set(-0.24, 0.98, 0.32);
-          this.handTargets[1].set(0.22, this.hasBeer ? 1.12 : 0.98, 0.32);
+          this.handTargets[0].set(-0.22, 1.05, 0.27);
+          this.handTargets[1].set(0.22, this.hasBeer ? 1.2 : 1.05, 0.27);
         }
-        clubDir = new THREE.Vector3(-0.2, -0.3, 1).normalize();
+        clubDir = new THREE.Vector3(-0.1, -1, 0.35).normalize(); // the club rides down in the footwell
         break;
       }
       case 'dead': {
@@ -895,7 +935,12 @@ export class Character {
         const br = Math.sin(t * 1.6) * 0.008;
         body.position.y = br;
         torso.y = Math.sin(t * 0.5) * 0.06;
-        torso.z = Math.sin(t * 0.31) * 0.025;
+        // weight drifts from one foot to the other: the free leg softens at the knee, the hip dips on that side
+        const ws = Math.sin(t * 0.37 + this.sipPhase * 0.7), fr = Math.max(0, -ws), fl = Math.max(0, ws);
+        legs[0].x = -0.1 * fr; legs[1].x = -0.1 * fl;
+        this.pose.abs = { K: [0.2 * fr, 0.2 * fl], a: [0, 0] };
+        this.pose.pelvis.z = -0.03 * ws;
+        torso.z = Math.sin(t * 0.31) * 0.02 + 0.035 * ws;
         headR.y = Math.sin(t * 0.37) * 0.35;
         headR.x = Math.sin(t * 0.23) * 0.08;
         this.handTargets[0].set(-0.26, 0.9, 0.16);
@@ -954,6 +999,7 @@ export class Character {
       headR.z += sd * 0.22 * a;
       legs[sd > 0 ? 1 : 0].z += -sd * 0.35 * a;
       this.pose.knee = Math.max(this.pose.knee, 0.3 * a);
+      if (this.pose.abs) this.pose.abs.K = this.pose.abs.K.map((k) => Math.max(k, 0.3 * a));
       if (!this.chugging) {
         const flail = Math.sin(t * 13) * 0.06 * a;
         const hL = this.handTargets[0], hR = this.handTargets[1];
@@ -988,7 +1034,7 @@ export class Character {
     const B = this.bones, P = this.pose;
     const e = new THREE.Euler();
     // spine: bend at the hips first, then the back; twist builds up toward the shoulders
-    B.hips.quaternion.setFromEuler(e.set(P.torso.x * 0.45, P.torso.y * 0.3, P.torso.z * 0.3));
+    B.hips.quaternion.setFromEuler(e.set(P.torso.x * 0.45 + P.pelvis.x, P.torso.y * 0.3 + P.pelvis.y, P.torso.z * 0.3 + P.pelvis.z));
     B.spine.quaternion.setFromEuler(e.set(P.torso.x * 0.3, P.torso.y * 0.3, P.torso.z * 0.35));
     B.chest.quaternion.setFromEuler(e.set(P.torso.x * 0.25, P.torso.y * 0.4, P.torso.z * 0.35));
     B.neck.quaternion.setFromEuler(e.set(P.head.x * 0.4 - P.torso.x * 0.25, P.head.y * 0.4, 0));
@@ -997,9 +1043,17 @@ export class Character {
     const hipsInv = B.hips.quaternion.clone().invert();
     ['L', 'R'].forEach((s, i) => {
       const L = P.legs[i === 0 ? 1 : 0]; // pose.legs[0] is the right leg, like the arms
-      B['thigh.' + s].quaternion.copy(hipsInv).multiply(qb.setFromEuler(e.set(L.x - P.knee, L.y, L.z)));
-      B['shin.' + s].quaternion.setFromEuler(e.set(P.knee * 2, 0, 0));
-      B['foot.' + s].quaternion.setFromEuler(e.set(-P.knee, 0, 0));
+      if (P.abs) {
+        // each joint set directly: thigh pitch L.x, knee flexion K, and the foot's own pitch a (0 = flat on the ground)
+        const K = P.abs.K[i === 0 ? 1 : 0] ?? 0, an = P.abs.a[i === 0 ? 1 : 0] ?? 0;
+        B['thigh.' + s].quaternion.copy(hipsInv).multiply(qb.setFromEuler(e.set(L.x, L.y, L.z)));
+        B['shin.' + s].quaternion.setFromEuler(e.set(K, 0, 0));
+        B['foot.' + s].quaternion.setFromEuler(e.set(-(L.x + K) + an, 0, 0));
+      } else {
+        B['thigh.' + s].quaternion.copy(hipsInv).multiply(qb.setFromEuler(e.set(L.x - P.knee, L.y, L.z)));
+        B['shin.' + s].quaternion.setFromEuler(e.set(P.knee * 2, 0, 0));
+        B['foot.' + s].quaternion.setFromEuler(e.set(-P.knee, 0, 0));
+      }
     });
 
     // arms: each hand closes around its grip point; solve the wrist position, then two-bone IK

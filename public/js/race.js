@@ -4,6 +4,7 @@
 // (a tree, a house, a car...) or come to a stop and you're BUSTED. Cones you can plough through.
 import * as THREE from 'three';
 import { buildCart } from './roam.js';
+import { animateCart } from './cartmesh.js';
 import { radialTexture } from './world.js';
 import { COURSE_MAP } from '/shared/courses.js';
 import { progress } from './progress.js';
@@ -546,7 +547,9 @@ export class Race {
         c.mesh.position.set(c.rx, c.hy || 0, c.rz);
         c.mesh.rotation.set(0, c.ryaw, Math.sin(performance.now() / 90) * 0.01 * Math.min(1, Math.abs(c.sp) / 10));
         for (const w of c.mesh.userData.wheels) w.rotation.x += (c.sp || 0) * dt * 4.3;
+        const steerA = animateCart(c.mesh, c.ryaw, c.sp || 0, dt);
         if (ch) {
+          ch.steerAngle = steerA;
           const cy = Math.cos(c.ryaw), sy = Math.sin(c.ryaw);
           ch.root.position.set(c.rx - 0.12 * sy + 0.3 * cy, SEAT_Y + 0.05 - 0.97 + (c.hy || 0), c.rz - 0.12 * cy - 0.3 * sy);
           ch.root.rotation.set(0, c.ryaw, 0);
