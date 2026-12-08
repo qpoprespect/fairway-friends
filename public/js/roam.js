@@ -91,7 +91,7 @@ export class Roam {
         // a spoiler and a racing stripe
         const red = new THREE.MeshStandardMaterial({ color: '#111111', roughness: 0.4 });
         const sp = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.32), red); sp.position.set(0, 1.25, -1.15); mesh.add(sp);
-        for (const sx of [-0.5, 0.5]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), red); leg.position.set(sx, 1.08, -1.12); mesh.add(leg); }
+        for (const sx of [-0.5, 0.5]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.6, 0.05), red); leg.position.set(sx, 0.95, -1.12); mesh.add(leg); }
       }
       this.game.scene.add(mesh);
       this.carts.push({ id: i, owner: pid, x, z, yaw, sp: 0, rx: x, rz: z, ryaw: yaw, driver: null, pass: null, mesh, roll: 0, tip: null });
@@ -652,6 +652,7 @@ export class Roam {
       gl.ch.root.rotation.y = gl.yaw;
       gl.ch.update(dt);
       for (const w of gl.cart.userData.wheels) w.rotation.x += gl.sp * dt * 18;
+      gl.ch.steerAngle = animateCart(gl.cart, gl.yaw, gl.sp, dt);
     }
     const me = this.pos[this.myId];
     const roam = this.meRoaming() && me;

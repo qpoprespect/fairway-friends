@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Character } from './character.js';
 import { buildCart, SEATS, SEAT_Y } from './roam.js';
+import { animateCart } from './cartmesh.js';
 import { buildScenery, placeTraffic, side, roadYaw, rng, glowSprite, beamMesh, LEN, LANE, HALF, NIGHT_SKY } from './race.js';
 
 const CRUISE = 15; // m/s
@@ -117,6 +118,7 @@ export class MenuDrive {
     this.cart.rotation.set(0, this.yaw, Math.sin(this.t * 1.3 + 0.8) * 0.03);
     this.zPos = p.z;
     for (const w of this.cart.userData.wheels || []) w.rotation.x += this.sp * dt * 2.2;
+    this.ch.steerAngle = animateCart(this.cart, this.yaw, this.sp, dt);
     const [sx, sz] = SEATS.driver, cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
     this.ch.root.position.set(p.x + sz * sy + sx * cy, SEAT_Y + 0.05 - 0.97, p.z + sz * cy - sx * sy);
     this.ch.root.rotation.y = this.yaw;
