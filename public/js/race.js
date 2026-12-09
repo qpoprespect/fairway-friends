@@ -24,6 +24,7 @@ const MAX_ROAD = 20, MAX_GRASS = 9, ACC = 7, BRAKE = 14;
 const SEAT_Y = 0.62;
 const LOOP = LEN + 260; // oncoming traffic loops over this stretch
 const BUMP = 1.9; // two racers' carts closer than this bump each other
+const MISS_HOUSE_M = 30.5; // 100 ft past your house and you're busted
 const BOOST_K = 1.3, BOOST_S = 2.5, BOOST_KICK = 7, BOOST_R = 1.9; // speed pads: +30% top speed for 2.5 s, plus an instant shove
 // the cops: they show up when the race starts and ride your tail. Basically stopped (under SLOW_SP) for SLOW_S seconds
 // (after a short grace at the start) = busted. A real hit on anything hard (above BUMP_SP) or any traffic: the cart
@@ -480,6 +481,8 @@ export class Race {
         }
       }
       if (!me.busted && !me.crash) this._cops(dt, t);
+      // blew straight past your own house (100 ft past it): the cops have you
+      if (!me.busted && !me.crash && !me.home && me.z > LEN + 11 + MISS_HOUSE_M) this._busted('missed your house');
       const mine = g.snap.race?.results?.[g.myId];
       if (mine?.arrested && !me.busted && !me.crash && !me.home) this._arrested(mine.by);
       if (this.house.inside(me.x, me.z) >= 1.2 && !me.crash && !me.busted) { // rolled into the garage: home

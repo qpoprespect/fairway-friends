@@ -2,7 +2,7 @@
 // you only carry 10 (rizz up the cart girl for more). Past 30 the world really starts to go (sway, tunnel
 // vision, muffled ears); put down more than 50 and it's a coin flip: black out, or die and sit the round out.
 import * as THREE from 'three';
-import { mulligansFor, GIMME_BEERS, GIMME_BIG_BEERS } from '/shared/room.js';
+import { mulligansFor, MULLIGAN_BEERS, GIMME_BEERS, GIMME_BIG_BEERS } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById, owns } from './shop.js';
 import { weightOf } from './cosmetics.js';
 import { progress } from './progress.js';
@@ -111,9 +111,9 @@ export class Beer {
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
     if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
-    // the only message while drinking: every 5th beer earns a mulligan (no per-beer chatter — too much on screen)
+    // the only message while drinking: every 10th beer earns a mulligan (no per-beer chatter — too much on screen)
     const slammed = g.snap?.beers?.[this.myId] || 0;
-    if (mulligansFor(slammed) > mulligansFor(slammed - n)) this._later(() => g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)}/3)`, 'good'), 2600);
+    if (mulligansFor(slammed) > mulligansFor(slammed - n)) this._later(() => g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)} so far)`, 'good'), 2600);
     if (this.units > BLACKOUT_AT && !this.flipping) { this.flipping = true; this._later(() => this._coinFlip(), 2500); }
     this.hud();
   }
@@ -413,7 +413,7 @@ export class Beer {
     btn.classList.toggle('hidden', !show);
     const slammed = this.game.snap?.beers?.[this.myId] || 0;
     const mull = mulligansFor(slammed);
-    const perk = mull >= 3 ? 'all 3 mulligans earned 👑' : `${5 - (slammed % 5)} more = −1 stroke`;
+    const perk = `${MULLIGAN_BEERS - (slammed % MULLIGAN_BEERS)} more = −1 stroke`;
     const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
     const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left${owns(this.game.app.profile, 'bong') ? ' • H 🎺 bong 5' : ''}</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
@@ -468,6 +468,7 @@ export class Beer {
   // ---------------------------------------------------------------- the cart girl
   openRizz() {
     const g = this.game;
+    if (this.rizzPending || this.rizzOpen()) return; // one line at a time: no spamming F + click while she's answering
     if (performance.now() < this.rizzUntil) { g.flash(`She's ignoring you for ${Math.ceil((this.rizzUntil - performance.now()) / 1000)}s 🙄`, 'bad'); return; }
     if (this.stock >= this.fx().restock) { g.flash("You've already got a full case 🍺", ''); return; }
     const el = $('rizz');
@@ -478,11 +479,15 @@ export class Beer {
     el.classList.remove('hidden');
     el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.i === 'x') { this._closeRizz(); return; }
+      if (this.rizzPending || el.classList.contains('hidden')) return; // (a second click on the same menu does nothing)
       const [line, chance] = picks[+b.dataset.i];
       this._closeRizz();
+      this.rizzPending = true;
+      this.rizzUntil = performance.now() + 4000; // a breather after every line, yes or no
+      const done = () => { this.rizzPending = false; };
       g.net.send({ t: 'chat', text: `😏 ${line}` });
       // 10% she's had it: gets out and slaps you (only one person a round gets slapped; they're cut off for that hole)
-      if (!g.snap?.slapUsed && !g.snap?.slapped && Math.random() < 0.1) { this._later(() => g.net.send({ t: 'act', act: 'slap' }), 900); return; }
+      if (!g.snap?.slapUsed && !g.snap?.slapped && Math.random() < 0.1) { this._later(() => { g.net.send({ t: 'act', act: 'slap' }); done(); }, 900); return; }
       const ok = Math.random() < Math.min(0.95, chance + this.pity);
       this._later(() => {
         if (ok) {
@@ -497,6 +502,7 @@ export class Beer {
         }
         g.showEmote(this.myId, ok ? '💖' : '💀');
         g.net.send({ t: 'act', act: 'rizz', v: ok ? 1 : 0 });
+        done();
         this.hud();
       }, 1100);
     }));

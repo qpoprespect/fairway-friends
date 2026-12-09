@@ -1,5 +1,5 @@
-// 💰 Bets on the hole: from the start of each hole until the first tee shot, anyone can put $50-$500 on who
-// wins it (themselves included). The server keeps the book and settles it pari-mutuel at the end of the hole;
+// 💰 Bets on the hole: from the start of each hole until the first tee shot, anyone can put $50-$500 on
+// themselves to win it (you can only back yourself). The server keeps the book and settles it pari-mutuel at the end of the hole;
 // money lives in your own profile, so this screen applies your win / loss once (remembered across refreshes).
 import { addMoney } from './shop.js';
 
@@ -49,7 +49,7 @@ export class Bets {
     if (t.dataset.act === 'close') { this.toggle(false); return; }
     if (t.dataset.act === 'place') {
       if (!this.open()) { this.game.flash('💰 Too late — bets are closed', 'bad'); this.toggle(false); return; }
-      if (!this.pick) { this.game.flash('Pick who you think wins the hole', 'bad'); return; }
+      this.pick = this.game.myId; // (only on yourself)
       if (this.amt > this.money()) { this.game.flash(`💸 You only have $${this.money()}`, 'bad'); return; }
       this.game.net.send({ t: 'bet', on: this.pick, amt: this.amt });
       this.game.app.audio.click?.();
@@ -81,10 +81,10 @@ export class Bets {
     if (!this.panel || this.panel.classList.contains('hidden')) return;
     if (!isOpen) { this.panel.classList.add('hidden'); return; }
     const money = this.money(), dead = s.dead || {};
-    const players = (s.order || []).filter((pid) => !dead[pid]);
-    const html = `<div class="bet-title">💰 Who wins this hole?</div>
-      <div class="bet-sub">Lowest score takes it (ties split). Everyone's stakes go in one pot, shared by whoever picked right. You have <b>$${money}</b>.</div>
-      <div class="bet-players">${players.map((pid) => `<button data-pid="${esc(pid)}" class="${this.pick === pid ? 'on' : ''}"><span class="dot" style="background:${g.playerColor(pid)}"></span>${pid === g.myId ? 'Me' : esc(g.playerName(pid))}</button>`).join('')}</div>
+    void dead;
+    this.pick = g.myId; // (you can only bet on yourself)
+    const html = `<div class="bet-title">💰 Bet on yourself to win this hole</div>
+      <div class="bet-sub">Lowest score takes it (ties split). Everyone's stakes go in one pot, shared by whoever won. You can only back yourself. You have <b>$${money}</b>.</div>
       <div class="bet-amts">${AMOUNTS.map((a) => `<button data-amt="${a}" class="${this.amt === a ? 'on' : ''}" ${a > money ? 'disabled' : ''}>$${a}</button>`).join('')}</div>
       <div class="bet-go"><button class="primary" data-act="place" ${!this.pick || this.amt > money ? 'disabled' : ''}>${this.mine() ? 'Change bet' : 'Place bet'}</button><button class="ghost" data-act="close">Close</button></div>`;
     if (html !== this._html) { this._html = html; this.panel.innerHTML = html; }

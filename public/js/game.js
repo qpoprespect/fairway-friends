@@ -1199,7 +1199,7 @@ export class Game {
       // during the tee shots only the golfer on the tee is shown (the rest would be piled up beside it)
       const teeing = this.snap.roam && !this.roam.teeDone() && this.snap.state === 'playing';
       // (once you've hit your tee shot you disappear too: you're just watching now)
-      ch.root.visible = !teeing || (this.playback && this.playback.pid === pid) || (pid === this.turn && !sb.pos && !sb.strokes && this.turnShotDone !== pid);
+      ch.root.visible = !teeing || (this.playback && this.playback.pid === pid) || (pid === this.turn && !sb.pos && this.turnShotDone !== pid); // (re-teeing after a penalty counts too: strokes > 0 but still on the tee)
       const pb = this.playback;
       if (pb && pb.pid === pid) return; // swing in progress, stay put
       if (this.turn === pid && this.snap.state === 'playing' && !sb.done && this.turnShotDone !== pid) {
@@ -1676,10 +1676,12 @@ export class Game {
 
   // ---------------------------------------------------------------- Beer Golf
   /** 0 = sober .. 1 = wasted. Everyone drinks one beer per finished hole. */
-  /** Liquid Courage: the drunker you are, the further you hit (up to +12%). */
+  /** Liquid Courage: the drunker you are, the further you hit. +12% as the buzz builds over the first few beers,
+   *  then +0.4% for every beer after that, with no cap (about +30% at 50 beers, +50% at 100). */
   courage() {
     if (this.beer?.hungover()) return 0.88; // hungover: no Liquid Courage, just a weak, feeble swing
-    return 1 + 0.12 * Math.min(1, this.beerLevel() * beerFx(this.gear()).courage);
+    const k = beerFx(this.gear()).courage, beers = this.snap?.beers?.[this.myId] || 0;
+    return 1 + 0.12 * Math.min(1, this.beerLevel() * k) + 0.004 * k * Math.max(0, beers - 5);
   }
   /** Someone's Pro Shop gear (beer, cart). Mine comes straight from my profile. */
   gear(pid = this.myId) {
@@ -1732,6 +1734,23 @@ export class Game {
         gx = Math.sin(t * 1.6) * amp + amp * 0.6; gy = -Math.cos(t * 1.1) * amp * 0.35;
       }
     }
+    // driving: a little double vision in short spells (lighter than on the course: you still need to see the road)
+    const me = this.race?.me;
+    if (this.race && me && !me.crash && !me.home) {
+      const lv = Math.max(0, Math.min(1, this.race.level ? this.race.level() : 0.5));
+      const rs = (this._rgog ||= { on: false, until: now + 3000 });
+      if (now >= rs.until) {
+        rs.on = !rs.on;
+        rs.until = now + (rs.on ? 1800 + 1800 * lv + Math.random() * 1200 : 3500 - 1500 * lv + Math.random() * 3500);
+        rs.t0 = now;
+      }
+      const fade = rs.on ? Math.min(1, (now - rs.t0) / 500, (rs.until - now) / 500) : 0;
+      if (fade > 0) {
+        const t = now / 1000, amp = (0.008 + 0.012 * lv) * fade;
+        ghost = (0.22 + 0.13 * lv) * fade;
+        gx = Math.sin(t * 1.4) * amp + amp * 0.6; gy = -Math.cos(t * 1.05) * amp * 0.3;
+      }
+    } else this._rgog = null;
     const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || (look.tint || 0) > 0.01 || ghost > 0.001;
     this.drunkFx = any ? { ...look, ghost, gx, gy } : null;
   }

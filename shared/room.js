@@ -611,7 +611,7 @@ export class Room {
     const m = this.match;
     if (!m || this.state !== 'playing' || !m.betsOpen || !m.order.includes(id)) return;
     const on = String(msg.on || ''), amt = +msg.amt;
-    if (!m.order.includes(on) || m.dead?.[on] || !BET_AMOUNTS.includes(amt)) return;
+    if (on !== id || m.dead?.[on] || !BET_AMOUNTS.includes(amt)) return; // (you can only bet on yourself)
     const bets = (m.bets ||= {})[m.holeNum] ||= {};
     const prev = bets[id];
     if (prev && prev.on === on && prev.amt === amt) return;
@@ -913,7 +913,7 @@ export class Room {
         total += s; par += COURSE_MAP[courseId].holes[hole].par; played++;
       });
       const p = this.players.get(pid) || m.names[pid];
-      // Beer Mulligans: every 5 beers slammed takes a stroke off (max 3)
+      // Beer Mulligans: every 10 beers slammed takes a stroke off (no cap)
       const beers = m.beers?.[pid] || 0, mulligans = mulligansFor(beers);
       total -= mulligans;
       return { id: pid, name: p?.name || 'Player', cosmetics: p?.cosmetics || {}, total, toPar: total - par, played, scores: sc, beers, mulligans, died: !!m.dead?.[pid] };
@@ -993,7 +993,8 @@ export function cleanCosmetics(c) {
   return flat(c, 1);
 }
 
-export const mulligansFor = (beers) => Math.min(3, Math.floor((beers || 0) / 5));
+export const MULLIGAN_BEERS = 10;
+export const mulligansFor = (beers) => Math.floor((beers || 0) / MULLIGAN_BEERS); // no cap: every 10 beers all game long
 
 export function cleanSettings(s) {
   const out = { ...DEFAULT_SETTINGS };
