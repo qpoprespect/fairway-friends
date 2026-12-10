@@ -8,8 +8,7 @@ import { AudioEngine } from './audio.js';
 import { NetClient, LocalClient } from './net.js';
 import { Character, setCharacterQuality } from './character.js';
 import { MenuDrive } from './menudrive.js';
-import { NIGHT_SKY } from './race.js';
-const NIGHT_HEMI = NIGHT_SKY.hemiSky;
+import { DRIVE_SKY } from './race.js';
 import { Post } from './post.js';
 import { watchIcons } from './icons.js';
 import { getField } from '/shared/field.js';
@@ -485,8 +484,8 @@ class App {
       const custom = this.screenId === 'scr-custom' && this.previewChar;
       // light the golfer up a bit while you're dressing them (it's night out there)
       const hemi = this.world.hemi;
-      hemi.intensity = custom ? 1.7 : 0.45;
-      hemi.color.set(custom ? '#fff1dc' : NIGHT_HEMI);
+      hemi.intensity = custom ? 1.7 : DRIVE_SKY.hemiI;
+      hemi.color.set(custom ? '#fff1dc' : DRIVE_SKY.hemiSky);
       if (this.debugCam) {
         this.camera.position.set(...this.debugCam.pos);
         this.camera.lookAt(...this.debugCam.look);

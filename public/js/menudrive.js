@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Character } from './character.js';
 import { buildCart, SEATS, SEAT_Y } from './roam.js';
 import { animateCart } from './cartmesh.js';
-import { buildScenery, placeTraffic, side, roadYaw, rng, glowSprite, beamMesh, LEN, LANE, HALF, NIGHT_SKY } from './race.js';
+import { buildScenery, placeTraffic, side, roadYaw, rng, glowSprite, beamMesh, LEN, LANE, HALF, DRIVE_SKY } from './race.js';
 
 const CRUISE = 15; // m/s
 const START = -60;
@@ -16,7 +16,7 @@ export class MenuDrive {
     world.clearHole();
     world.field = null;
     // a moonlit night you can actually see into (the road and yards used to sink into pure black)
-    world.applyTheme({ ...(world.course || {}), sky: { ...NIGHT_SKY, sunI: 1.7, hemiSky: '#6f88cf', hemiGround: '#34443c', hemiI: 1.0, fogD: 0.0032 } });
+    world.applyTheme({ ...(world.course || {}), sky: { ...DRIVE_SKY, fogD: 0.0032 } });
     const grp = (this.group = new THREE.Group());
     world.scene.add(grp);
     const seed = (Math.random() * 1e9) | 0;

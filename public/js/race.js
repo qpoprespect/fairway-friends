@@ -44,6 +44,10 @@ export const side = (z, lat) => { const a = roadYaw(z); return { x: roadX(z) + M
 
 export const NIGHT_SKY = Object.values(COURSE_MAP).find((c) => c.sky?.stars)?.sky || { top: '#050a1f', horizon: '#1b2a52', sunDir: [-0.35, 0.6, -0.55], sun: '#a9c2ff', sunI: 1.4, hemiSky: '#4a62a8', hemiGround: '#121a24', hemiI: 0.6, fog: '#101a33', fogD: 0.0016, stars: true };
 
+// the drive home: a clear moonlit night. Bright enough that the road, lawns and trees show as colour (at the old 0.9 / 0.45 they rendered
+// near-black and only the lit windows and lamps showed), while the lamps, headlights and windows still glow.
+export const DRIVE_SKY = { ...NIGHT_SKY, sunI: 2.3, hemiSky: '#6f88cf', hemiGround: '#34443c', hemiI: 1.1, fogD: 0.004 };
+
 const GLOW = {};
 const glowTex = (color) => (GLOW[color] ||= radialTexture(color));
 export function glowSprite(color, size, opacity = 0.8) {
@@ -340,7 +344,7 @@ export class Race {
     g.arc.visible = false; g.landRing.visible = false;
     // it's dark by the time you head home
     this.prevCourse = g.world.course;
-    g.world.applyTheme({ ...(this.prevCourse || {}), sky: { ...NIGHT_SKY, sunI: 0.9, hemiI: 0.45, fogD: 0.004 } });
+    g.world.applyTheme({ ...(this.prevCourse || {}), sky: DRIVE_SKY });
     buildScenery(this, grp, R, this.seed);
     this.boom = new Boom(g, grp, this.seed);
     this._buildBoosts(grp, rng((this.seed ^ 0x5bd1e995) >>> 0));
