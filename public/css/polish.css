@@ -156,3 +156,14 @@ input[type='checkbox']:focus-visible { outline: 2px solid var(--paper); outline-
 .boom-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 16; background: radial-gradient(circle at 50% 55%, #fffbe0 0%, #ffd27a 35%, #ff8a2a 75%, #c93a10 100%); }
 .boom-flash.go { animation: boomflash 0.7s ease-out; }
 @keyframes boomflash { 0% { opacity: calc(var(--boom, 1) * 0.95); } 18% { opacity: calc(var(--boom, 1) * 0.8); } 100% { opacity: 0; } }
+
+/* speed pad boost: streaks racing in from the edges of the screen (opacity follows --b, set from the race) */
+.boost-lines { position: absolute; inset: -12%; pointer-events: none; z-index: 14; display: none; opacity: calc(var(--b, 0) * 0.6); mix-blend-mode: screen;
+  background:
+    repeating-conic-gradient(from 2deg at 50% 54%, transparent 0 4.6deg, rgba(200, 250, 255, 0.85) 4.8deg 5.1deg, transparent 5.3deg 9.1deg, rgba(120, 225, 255, 0.7) 9.3deg 9.5deg, transparent 9.7deg 15.7deg),
+    repeating-conic-gradient(from 7deg at 50% 54%, transparent 0 11deg, rgba(160, 240, 255, 0.55) 11.2deg 11.45deg, transparent 11.65deg 20deg);
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 54%, transparent 50%, #000 88%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 54%, transparent 50%, #000 88%);
+  animation: boostlines 0.14s steps(1) infinite; }
+.boost-lines.on { display: block; }
+@keyframes boostlines { 0% { transform: rotate(0deg); } 34% { transform: rotate(3.1deg); } 67% { transform: rotate(-2.4deg); } }

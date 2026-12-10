@@ -8,7 +8,7 @@ import { animateCart } from './cartmesh.js';
 import { radialTexture } from './world.js';
 import { COURSE_MAP } from '/shared/courses.js';
 import { progress } from './progress.js';
-import { buildCar, CAR_KINDS } from './carmesh.js';
+import { buildCar, CAR_KINDS, liteDevice } from './carmesh.js';
 import { buildHouse, buildHome } from './housemesh.js';
 import { showArrested as arrestScreen } from './arrest.js';
 import { Boom } from './boom.js';
@@ -60,6 +60,113 @@ export function beamMesh(w, l, z, opacity) {
   beam.rotation.x = -Math.PI / 2; beam.scale.set(w, l, 1); beam.position.set(0, 0.07, z);
   return beam;
 }
+
+// ---------------------------------------------------------------- street lights (made once, shared)
+function joinGeo(geos) {
+  const pos = [], nor = [];
+  for (let g of geos) { g = g.index ? g.toNonIndexed() : g; for (const v of g.attributes.position.array) pos.push(v); for (const v of g.attributes.normal.array) nor.push(v); }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+let LAMP = null;
+/** A street light pole centred on its middle (5.5 m tall) with a curved arm and a flat luminaire reaching out along local +x. */
+export function lampArt() {
+  if (LAMP) return LAMP;
+  const arm = new THREE.CubicBezierCurve3(new THREE.Vector3(0, 2.4, 0), new THREE.Vector3(0, 3.0, 0), new THREE.Vector3(0.65, 3.05, 0), new THREE.Vector3(1.4, 2.84, 0));
+  LAMP = {
+    pole: joinGeo([
+      new THREE.CylinderGeometry(0.075, 0.105, 5.5, 8),
+      new THREE.CylinderGeometry(0.15, 0.2, 0.55, 8).translate(0, -2.5, 0), // the base
+      new THREE.TubeGeometry(arm, 10, 0.04, 5),
+      new THREE.BoxGeometry(1.0, 0.1, 0.38).translate(1.62, 2.8, 0), // the luminaire
+      new THREE.BoxGeometry(0.55, 0.09, 0.26).translate(1.45, 2.9, 0), // its driver housing
+    ]),
+    lens: new THREE.BoxGeometry(0.84, 0.02, 0.28).translate(1.62, 2.735, 0),
+    lensMat: new THREE.MeshBasicMaterial({ color: '#fff0cc' }),
+    // a lamp seen from a distance: a tight white-hot core, a warm halo and a long faint falloff (a flat soft disc reads as a plastic ball)
+    glow: (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d'), im = x.createImageData(128, 128);
+      for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
+        const r = Math.hypot(i - 63.5, j - 63.5) / 64, k = (j * 128 + i) * 4;
+        const a = (0.95 * Math.exp(-Math.pow(r / 0.07, 2)) + 0.4 * Math.exp(-Math.pow(r / 0.2, 2)) + 0.17 * Math.exp(-Math.pow(r / 0.5, 1.6))) * Math.max(0, Math.min(1, (1 - r) / 0.3));
+        const w = Math.min(1, r * 3);
+        im.data[k] = 255; im.data[k + 1] = 244 - 52 * w; im.data[k + 2] = 214 - 120 * w; im.data[k + 3] = Math.min(1, a) * 255;
+      }
+      x.putImageData(im, 0, 0);
+      return new THREE.CanvasTexture(c);
+    })(),
+  };
+  return LAMP;
+}
+export function lampGlow(size, opacity) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: lampArt().glow, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
+  s.scale.set(size, size, 1);
+  return s;
+}
+
+// ---------------------------------------------------------------- speed pads (made once, shared)
+const PADART = {};
+function canvasMap(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function padArt() {
+  if (PADART.plate) return PADART;
+  // the pad itself: dark panel with a fine grip texture and a lit border, like a painted-and-lit road marking
+  PADART.plate = canvasMap(116, 160, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#071c25'); g.addColorStop(0.5, '#0a2f3b'); g.addColorStop(1, '#071c25');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(80,210,240,0.10)'; x.lineWidth = 1;
+    for (let i = -h; i < w; i += 7) { x.beginPath(); x.moveTo(i, h); x.lineTo(i + h, 0); x.stroke(); }
+    x.strokeStyle = '#3ee6ff'; x.lineWidth = 4; x.strokeRect(4, 4, w - 8, h - 8);
+    x.strokeStyle = 'rgba(62,230,255,0.32)'; x.lineWidth = 2; x.strokeRect(12, 12, w - 24, h - 24);
+    x.fillStyle = '#d8fcff';
+    for (const [cx, cy] of [[4, 4], [w - 4, 4], [4, h - 4], [w - 4, h - 4]]) { x.beginPath(); x.arc(cx, cy, 5, 0, 6.3); x.fill(); }
+  });
+  // a chevron pointing down the canvas (that is forward along the road once the plane is laid flat), with a soft glow
+  PADART.chev = canvasMap(128, 64, (x) => {
+    x.shadowColor = '#2fe4ff'; x.shadowBlur = 9;
+    const g = x.createLinearGradient(0, 4, 0, 56); g.addColorStop(0, '#effeff'); g.addColorStop(1, '#2bd6f0');
+    x.fillStyle = g;
+    x.beginPath(); x.moveTo(14, 8); x.lineTo(64, 36); x.lineTo(114, 8); x.lineTo(114, 22); x.lineTo(64, 52); x.lineTo(14, 22); x.closePath(); x.fill();
+  });
+  PADART.wall = canvasMap(8, 64, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, 'rgba(63,240,255,0)'); g.addColorStop(1, 'rgba(63,240,255,0.95)');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+  });
+  // the streak behind a boosting cart: brightest at the cart, fading out down its length, soft across
+  PADART.trail = canvasMap(32, 128, (x, w, h) => {
+    const im = x.createImageData(w, h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const a = Math.pow(j / (h - 1), 1.7), dx = (i - (w - 1) / 2) / (w / 2), k = (j * w + i) * 4;
+      im.data[k] = 175 + 80 * a; im.data[k + 1] = 245; im.data[k + 2] = 255; im.data[k + 3] = 255 * a * Math.exp(-dx * dx * 3.4);
+    }
+    x.putImageData(im, 0, 0);
+  });
+  PADART.plateGeo = new THREE.PlaneGeometry(2.6, 3.6).rotateX(-Math.PI / 2);
+  PADART.chevGeo = new THREE.PlaneGeometry(2.0, 1.0).rotateX(-Math.PI / 2);
+  PADART.glowGeo = new THREE.PlaneGeometry(4.8, 6.2).rotateX(-Math.PI / 2);
+  PADART.ringGeo = new THREE.RingGeometry(0.64, 0.68, 48).rotateX(-Math.PI / 2);
+  // a thin raised steel frame round the pad
+  const frame = new THREE.Shape(); frame.moveTo(-1.44, -1.94); frame.lineTo(1.44, -1.94); frame.lineTo(1.44, 1.94); frame.lineTo(-1.44, 1.94); frame.closePath();
+  const hole = new THREE.Path(); hole.moveTo(-1.3, -1.8); hole.lineTo(-1.3, 1.8); hole.lineTo(1.3, 1.8); hole.lineTo(1.3, -1.8); hole.closePath(); frame.holes.push(hole);
+  PADART.rimGeo = new THREE.ExtrudeGeometry(frame, { depth: 0.06, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, 0.03, 0);
+  PADART.rimMat = new THREE.MeshLambertMaterial({ color: '#2b343b' });
+  // two low walls of light along the long edges
+  const wp = [], wi = [];
+  for (const [n, x] of [[0, -1.2], [4, 1.2]]) { wp.push(x, 0.09, -1.75, x, 0.09, 1.75, x, 0.7, 1.75, x, 0.7, -1.75); wi.push(n, n + 1, n + 2, n, n + 2, n + 3); }
+  PADART.wallGeo = new THREE.BufferGeometry();
+  PADART.wallGeo.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3));
+  PADART.wallGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
+  PADART.wallGeo.setIndex(wi);
+  PADART.trailGeo = new THREE.PlaneGeometry(0.55, 1).translate(0, 0.5, 0).rotateX(-Math.PI / 2);
+  return PADART;
+}
+const additive = (map, color, opacity) => new THREE.MeshBasicMaterial({ map, color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 
 /** The drive home: road, houses, parked cars, street lights, trees, roadworks and traffic, added to `grp`.
  * Fills o.obstacles / o.works / o.traffic / o.buckets / o.stars / o.moon. Shared by the race and the menu backdrop. */
@@ -181,22 +288,25 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   for (let k = 0; k < 5; k++) { const w = home.toWorld(home.drive.x, home.drive.z0 + (home.drive.z1 - home.drive.z0) * (k / 4)); houses.push({ x: w.x, z: w.z }); }
   for (const ob of home.obs) { const w = home.toWorld(ob.x, ob.z); o.obstacles.push({ x: w.x, z: w.z, r: ob.r, kind: 'your own house' }); }
   // street lights
-  const poleGeo = new THREE.CylinderGeometry(0.08, 0.1, 5.5, 6), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
+  const L = lampArt(), poleMat = new THREE.MeshLambertMaterial({ color: '#3d4247' });
   const nLights = Math.ceil((LEN + 30) / 38) + 1;
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, nLights); // (poles and light pools are instanced: one draw call each, and one light can be knocked out of them)
+  const poles = new THREE.InstancedMesh(L.pole, poleMat, nLights); // (poles, lenses and light pools are instanced: one draw call each, and one light can be knocked out of them)
+  const lens = new THREE.InstancedMesh(L.lens, L.lensMat, nLights);
   const pool = new THREE.MeshBasicMaterial({ map: glowTex('#ffdca0'), color: '#ffdca0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false });
   const pools = new THREE.InstancedMesh(new THREE.CircleGeometry(6, 24), pool, nLights);
   let li = 0;
   for (let z = 10; z < LEN + 40; z += 38, li++) {
     const sgn = li % 2 ? 1 : -1;
     const p = side(z, sgn * (HALF + 1.2));
-    poles.setMatrixAt(li, new THREE.Matrix4().makeTranslation(p.x, 2.75, p.z));
+    const a = roadYaw(z), yaw = Math.atan2(-sgn * Math.sin(a), -sgn * Math.cos(a)); // (the arm reaches over the road)
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, 2.75, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+    poles.setMatrixAt(li, m); lens.setMatrixAt(li, m);
     const lamp = side(z, sgn * (HALF - 0.4));
-    const bulb = glowSprite('#ffe2a8', 2.6, 0.95); bulb.position.set(lamp.x, 5.4, lamp.z); grp.add(bulb);
+    const bulb = lampGlow(4.4, 0.9); bulb.position.set(lamp.x, 5.45, lamp.z); grp.add(bulb);
     pools.setMatrixAt(li, new THREE.Matrix4().compose(new THREE.Vector3(lamp.x, 0.07, lamp.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), new THREE.Vector3(1, 1, 1)));
-    o.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light', inst: poles, pools, pi: li, bulb });
+    o.obstacles.push({ x: p.x, z: p.z, r: 0.25, kind: 'street light', inst: poles, lens, pools, pi: li, bulb, yaw });
   }
-  poles.count = pools.count = li; grp.add(poles, pools);
+  poles.count = lens.count = pools.count = li; grp.add(poles, lens, pools);
   // trees in the yards and beyond (not inside houses)
   const NT = trees;
   const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.3, 2.4, 6), new THREE.MeshLambertMaterial({ color: '#4a3420' }), NT);
@@ -263,6 +373,34 @@ export function buildScenery(o, grp, R, seed, { trees = 300 } = {}) {
   }
 }
 
+// the moon: a pale disc with soft grey seas and a cool halo (a flat white sphere read as a ping-pong ball). A sprite 520 m across at ~2.6 km.
+let MOON = null;
+function moonSprite() {
+  if (!MOON) {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d');
+    const halo = x.createRadialGradient(128, 128, 18, 128, 128, 128);
+    halo.addColorStop(0, 'rgba(196,214,255,0.42)'); halo.addColorStop(0.3, 'rgba(160,188,255,0.14)'); halo.addColorStop(1, 'rgba(120,150,255,0)');
+    x.fillStyle = halo; x.fillRect(0, 0, 256, 256);
+    x.save(); x.beginPath(); x.arc(128, 128, 36, 0, Math.PI * 2); x.clip();
+    const d = x.createRadialGradient(117, 115, 3, 128, 128, 36);
+    d.addColorStop(0, '#fffef2'); d.addColorStop(0.75, '#efead6'); d.addColorStop(1, '#cdc8b0');
+    x.fillStyle = d; x.fillRect(88, 88, 80, 80);
+    let a = 20241208; const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let i = 0; i < 11; i++) {
+      const px = 128 + (rnd() - 0.5) * 46, py = 128 + (rnd() - 0.5) * 46, pr = 5 + rnd() * 11, g = x.createRadialGradient(px, py, 0, px, py, pr);
+      g.addColorStop(0, 'rgba(140,138,122,0.42)'); g.addColorStop(1, 'rgba(140,138,122,0)');
+      x.fillStyle = g; x.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+    }
+    x.restore();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    MOON = new THREE.SpriteMaterial({ map: t, fog: false, transparent: true, depthWrite: false });
+  }
+  const s = new THREE.Sprite(MOON);
+  s.scale.set(520, 520, 1);
+  return s;
+}
+
 function buildStars(o, grp, R) {
   const N = 1500, pos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) {
@@ -273,7 +411,7 @@ function buildStars(o, grp, R) {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   o.stars = new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85 }));
   o.stars.frustumCulled = false;
-  o.moon = new THREE.Mesh(new THREE.SphereGeometry(70, 20, 12), new THREE.MeshBasicMaterial({ color: '#f4f1e0', fog: false }));
+  o.moon = moonSprite();
   grp.add(o.stars, o.moon);
 }
 
@@ -347,6 +485,11 @@ export class Race {
     g.world.applyTheme({ ...(this.prevCourse || {}), sky: DRIVE_SKY });
     buildScenery(this, grp, R, this.seed);
     this.boom = new Boom(g, grp, this.seed);
+    // the boost rush: speed lines over the 3D view (made once, shown with --b)
+    this._fov0 = g.camera.fov;
+    this.linesEl = document.createElement('div');
+    this.linesEl.className = 'boost-lines';
+    (document.getElementById('blackout')?.parentNode || document.body).appendChild(this.linesEl);
     this._buildBoosts(grp, rng((this.seed ^ 0x5bd1e995) >>> 0));
     placeTraffic(this, (g.net.serverNow() - this.at) / 1000);
     // the grid: the round's winner on pole, then by finishing place, single file in your lane
@@ -412,7 +555,7 @@ export class Race {
     const L = this.level();
     placeTraffic(this, t);
     this.house.update(dt);
-    this._animBoosts();
+    this._animBoosts(dt);
     const cp = g.camera.position;
     this.stars.position.copy(cp);
     this.moon.position.set(cp.x - 900, cp.y + 1400, cp.z + 2200);
@@ -577,17 +720,16 @@ export class Race {
     }
     if (this.cop) this._copAnim(dt);
     this.boom.update(dt);
+    this._boostFx(dt);
     this._camera(dt, L);
     this._hud(t);
   }
 
-  /** Speed pads: glowing chevrons on the tarmac every so often, in either lane (same spots for everyone: seeded). */
+  /** Speed pads: a lit panel in a steel frame with chevrons that run down it, low walls of light and a glow on the road, every so
+   * often in either lane (same spots for everyone: seeded). b.arrows are the chevrons; b.fl is the flash when you hit it. */
   _buildBoosts(grp, R) {
     this.boosts = [];
-    const chev = new THREE.Shape();
-    chev.moveTo(-0.9, -0.35); chev.lineTo(0, 0.35); chev.lineTo(0.9, -0.35); chev.lineTo(0.9, 0.05); chev.lineTo(0, 0.75); chev.lineTo(-0.9, 0.05); chev.closePath();
-    const chevGeo = new THREE.ShapeGeometry(chev);
-    const baseGeo = new THREE.PlaneGeometry(2.6, 3.6);
+    const A = padArt(), lite = liteDevice();
     for (let z = 55 + R() * 25; z < LEN - 45; z += 55 + R() * 45) {
       let lat = [-LANE, LANE, 0][Math.floor(R() * 3)];
       const clash = (l) => this.works.some((w) => Math.abs(w.lane - l) < 2 && z > w.z0 - 6 && z < w.z1 + 6);
@@ -595,25 +737,74 @@ export class Race {
       if (clash(lat)) continue;
       const p = side(z, lat);
       const pad = new THREE.Group();
-      const base = new THREE.Mesh(baseGeo, new THREE.MeshBasicMaterial({ color: '#0f7f99', transparent: true, opacity: 0.75, depthWrite: false }));
-      base.rotation.x = -Math.PI / 2; base.position.y = 0.03; pad.add(base);
+      const glow = new THREE.Mesh(A.glowGeo, additive(glowTex('#3ff0ff'), '#3ff0ff', 0.5)); glow.position.y = 0.045; pad.add(glow);
+      const plate = new THREE.Mesh(A.plateGeo, new THREE.MeshBasicMaterial({ map: A.plate })); plate.position.y = 0.075; pad.add(plate);
+      const rim = new THREE.Mesh(A.rimGeo, A.rimMat); pad.add(rim);
       const arrows = [];
       for (let k = 0; k < 3; k++) {
-        const m = new THREE.Mesh(chevGeo, new THREE.MeshBasicMaterial({ color: '#3ff0ff', transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
-        m.rotation.x = -Math.PI / 2; m.position.set(0, 0.05, -1.1 + k * 1.0); pad.add(m); arrows.push(m);
+        const m = new THREE.Mesh(A.chevGeo, additive(A.chev, '#ffffff', 0.9)); m.position.y = 0.09; pad.add(m); arrows.push(m);
       }
-      const glow = glowSprite('#3ff0ff', 5, 0.6); glow.position.y = 0.6; pad.add(glow);
+      let walls = null;
+      if (!lite) { walls = new THREE.Mesh(A.wallGeo, additive(A.wall, '#ffffff', 0.55)); pad.add(walls); }
+      const halo = glowSprite('#3ff0ff', 3.4, 0.3); halo.position.y = 0.55; pad.add(halo);
+      const ring = new THREE.Mesh(A.ringGeo, additive(null, '#7ff4ff', 0)); ring.position.y = 0.1; ring.visible = false; pad.add(ring);
       pad.position.set(p.x, 0, p.z); pad.rotation.y = p.yaw;
       grp.add(pad);
-      this.boosts.push({ x: p.x, z: p.z, pad, arrows, used: 0 });
+      this.boosts.push({ x: p.x, z: p.z, pad, arrows, used: 0, plate, glow, walls, halo, ring, fl: 0 });
     }
   }
 
-  _animBoosts() {
-    const t = performance.now() / 1000;
+  _animBoosts(dt = 0.016) {
+    const now = performance.now(), t = now / 1000;
     for (const b of this.boosts || []) {
-      const dim = performance.now() < b.used ? 0.25 : 1; // just used: dim for a moment
-      b.arrows.forEach((a, k) => { a.material.opacity = dim * (0.35 + 0.65 * Math.max(0, Math.sin(t * 7 - k * 1.1))); });
+      const idle = now >= b.used, dim = idle ? 1 : 0.3;
+      b.fl = Math.max(0, b.fl - dt * 2.2);
+      const n = b.arrows.length;
+      // chevrons run down the pad in the direction of travel, fading in at the near end and out at the far one
+      b.arrows.forEach((a, k) => {
+        const ph = (t * (idle ? 1.1 : 0.45) + k / n) % 1;
+        a.position.z = -1.45 + ph * 2.9;
+        a.material.opacity = Math.min(1, dim * Math.pow(Math.sin(Math.PI * ph), 1.3) * (0.82 + 0.18 * Math.sin(t * 8 - k)) + b.fl * 0.4);
+      });
+      b.plate.material.color.setScalar(dim * (0.85 + 0.15 * Math.sin(t * 4 + b.z)) + b.fl * 1.2);
+      b.glow.material.opacity = dim * (0.42 + 0.1 * Math.sin(t * 4 + b.z)) + b.fl * 0.5;
+      if (b.walls) b.walls.material.opacity = dim * (0.45 + 0.15 * Math.sin(t * 5 + b.x)) + b.fl * 0.4;
+      b.halo.material.opacity = dim * (0.26 + 0.06 * Math.sin(t * 4 + b.z)) + b.fl * 0.5;
+      b.ring.visible = b.fl > 0.01;
+      if (b.ring.visible) { const k = 1 + (1 - b.fl) * 3.4; b.ring.scale.set(k, 1, k); b.ring.material.opacity = b.fl * 0.9; }
+    }
+  }
+
+  /** The rush while you're boosting: the view stretches (wider lens, camera drops back), speed lines streak in from the edges, the
+   * cart trails two light streaks and glows blue underneath, and sparks fly off the back. */
+  _boostFx(dt) {
+    const g = this.game, me = this.me, cam = g.camera;
+    const on = !!me && !me.crash && !me.home && !me.busted && !me.dnf && (this.boostT || 0) > 0;
+    let e = this._boostE || 0;
+    e = !me || me.crash || me.busted ? 0 : e + ((on ? 1 : 0) - e) * damp(on ? 9 : 3.5, dt);
+    if (e < 0.003) e = 0;
+    const was = this._boostE || 0;
+    this._boostE = e;
+    if (e === 0 && was === 0) return;
+    const fov = this._fov0 + 12 * e;
+    if (Math.abs(cam.fov - fov) > 0.02) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    if (this.linesEl) { this.linesEl.style.setProperty('--b', e.toFixed(3)); this.linesEl.classList.toggle('on', e > 0.01); }
+    if (!me?.mesh) return;
+    if (!this.trail) {
+      const A = padArt(), grpT = new THREE.Group(), mk = (x) => { const m = new THREE.Mesh(A.trailGeo, additive(A.trail, '#ffffff', 0)); m.position.set(x, 0.32, -1.3); return m; };
+      const under = new THREE.Mesh(new THREE.CircleGeometry(1.7, 24), additive(glowTex('#3ff0ff'), '#3ff0ff', 0)); under.rotation.x = -Math.PI / 2; under.position.set(0, 0.09, 0);
+      this.trail = { group: grpT, streaks: [mk(-0.55), mk(0.55)], under };
+      grpT.add(...this.trail.streaks, under); me.mesh.add(grpT);
+    }
+    const T = this.trail;
+    T.group.visible = e > 0.01;
+    if (!T.group.visible) return;
+    const flick = 0.85 + 0.15 * Math.sin(performance.now() / 40);
+    for (const m of T.streaks) { m.scale.z = (2.5 + 4.5 * e) * flick; m.material.opacity = Math.min(1, e * 1.05); }
+    T.under.material.opacity = e * 0.55;
+    if (on && Math.random() < dt * 60 * 0.6) {
+      const sy = Math.sin(me.ryaw ?? me.yaw), cy = Math.cos(me.ryaw ?? me.yaw), sx = Math.random() < 0.5 ? -0.55 : 0.55;
+      g.particles.emit(new THREE.Vector3(me.rx - sy * 1.3 + cy * sx, 0.3, me.rz - cy * 1.3 - sy * sx), 1, { speed: 1.6, up: 0.5, colors: ['#bff8ff', '#3ff0ff', '#ffffff'], life: 0.5, gravity: 0, drag: 1.6, spread: 1, shape: 'glow', size: 0.22 });
     }
   }
 
@@ -622,10 +813,12 @@ export class Race {
     for (const b of this.boosts || []) {
       if (now < b.used || Math.abs(b.z - me.z) > 3 || Math.hypot(b.x - me.x, b.z - me.z) > BOOST_R) continue;
       b.used = now + 2500;
+      b.fl = 1;
       this.boostT = BOOST_S;
       me.sp = Math.min(MAX_ROAD * BOOST_K, Math.max(me.sp, 0) + BOOST_KICK);
       const g = this.game;
       g.shake = Math.max(g.shake || 0, 0.2);
+      g.particles.emit(new THREE.Vector3(b.x, 0.25, b.z), 28, { speed: 4.5, up: 3.5, colors: ['#bff8ff', '#3ff0ff', '#ffffff'], life: 0.75, gravity: 8, drag: 0.7, spread: 4, shape: 'glow', size: 0.24 });
       g.app.audio.boost?.();
       g.flash?.('⚡ BOOST!', 'good');
       break;
@@ -859,7 +1052,7 @@ export class Race {
     // a cop right on your tail: lift the camera so you can see over the squad car
     const cop = this.cop, near = c === this.me && cop && cop.state !== 'lost' ? Math.max(0, Math.min(1, 1.4 - Math.hypot(cop.x - c.rx, cop.z - c.rz) / 14)) : 0;
     this.camLift = (this.camLift || 0) + (near - (this.camLift || 0)) * damp(3, dt);
-    let desired = base.clone().addScaledVector(dir, c.crash ? -9 : -(6.5 + sp * 0.12 + this.camLift * 1)).add(new THREE.Vector3(0, c.crash ? 5 : 2.8 + sp * 0.03 + this.camLift * 6.5, 0));
+    let desired = base.clone().addScaledVector(dir, c.crash ? -9 : -(6.5 + sp * 0.12 + this.camLift * 1 + (c === this.me ? (this._boostE || 0) * 1.4 : 0))).add(new THREE.Vector3(0, c.crash ? 5 : 2.8 + sp * 0.03 + this.camLift * 6.5, 0));
     let look = base.clone().addScaledVector(dir, c.crash ? 0 : 8).add(new THREE.Vector3(0, 1.1, 0));
     // home: don't follow the cart into the garage (all you'd see is the back wall) - pull out to the footpath and watch the door come down
     if (c.home && !c.crash) {
@@ -932,6 +1125,8 @@ export class Race {
     const g = this.game;
     this.disposed = true;
     this.boom?.dispose();
+    this.linesEl?.remove();
+    if (this._fov0 && g.camera.fov !== this._fov0) { g.camera.fov = this._fov0; g.camera.updateProjectionMatrix(); }
     g.app.audio.sirenStop?.();
     this.group.traverse((o) => { if (o.isMesh || o.isPoints) o.geometry.dispose(); });
     this.group.parent?.remove(this.group);

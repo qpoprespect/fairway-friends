@@ -2,7 +2,7 @@
 // tumble with gravity, bounce and settle, and what's left burns: fireball, shockwave ring, white flash, sparks, smoke that
 // lingers, scorched ground and flames on the wreck. Purely visual: race.js decides when anything crashes and calls in here.
 import * as THREE from 'three';
-import { glowSprite, beamMesh } from './race.js';
+import { glowSprite, beamMesh, lampArt } from './race.js';
 import { buildCar, liteDevice } from './carmesh.js';
 
 const PI = Math.PI;
@@ -426,9 +426,11 @@ export class Boom {
     const away = new THREE.Vector3(o.x - fromX, 0, o.z - fromZ); if (away.lengthSq() < 1e-4) away.set(1, 0, 0); away.normalize();
     if (o.inst) { o.inst.setMatrixAt(o.pi, new THREE.Matrix4().makeScale(0, 0, 0)); o.inst.instanceMatrix.needsUpdate = true; }
     if (o.pools) { o.pools.setMatrixAt(o.pi, new THREE.Matrix4().makeScale(0, 0, 0)); o.pools.instanceMatrix.needsUpdate = true; }
+    if (o.lens) { o.lens.setMatrixAt(o.pi, new THREE.Matrix4().makeScale(0, 0, 0)); o.lens.instanceMatrix.needsUpdate = true; }
     if (o.bulb) o.bulb.visible = false;
     const piv = new THREE.Group(); piv.position.set(o.x, 0, o.z); this._add(piv);
-    const pole = new THREE.Mesh(geo().cyl, M.pole); pole.scale.set(0.09, 5.5, 0.09); pole.position.y = 2.75; piv.add(pole);
+    const L = lampArt(), pole = new THREE.Mesh(L.pole, M.pole); pole.rotation.y = o.yaw || 0; pole.position.y = 2.75; piv.add(pole);
+    const lens = new THREE.Mesh(L.lens, L.lensMat); lens.rotation.y = o.yaw || 0; lens.position.y = 2.75; piv.add(lens);
     const axis = new THREE.Vector3(away.z, 0, -away.x), st = { th: 0, w: 0.2, done: false };
     this.anims.push({ t: 0, dur: 2.4, f: (k, dt) => {
       if (st.done) return;
