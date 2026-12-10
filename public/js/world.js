@@ -359,19 +359,23 @@ function grassTuftGeo() {
 }
 
 // wind sway for instanced vegetation
-const swayUniforms = { uTime: { value: 0 } };
+const swayUniforms = { uTime: { value: 0 }, uTrip: { value: 0 } };
+/** Magic Mushrooms: how hard the trees and grass sway and breathe (0 = normal wind, 1 = tripping). */
+export function setTripSway(k) { swayUniforms.uTrip.value = k; }
 function addSway(material, amount, base = 1.0) {
   material.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = swayUniforms.uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.uniforms.uTime = swayUniforms.uTime; sh.uniforms.uTrip = swayUniforms.uTrip;
+    sh.vertexShader = 'uniform float uTime;\nuniform float uTrip;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       #ifdef USE_INSTANCING
         vec4 ip = instanceMatrix * vec4(0.0,0.0,0.0,1.0);
       #else
         vec4 ip = vec4(0.0);
       #endif
       float sh = max(0.0, position.y - ${base.toFixed(2)});
-      transformed.x += sin(uTime*1.4 + ip.x*0.13 + ip.z*0.07) * sh * ${amount.toFixed(3)};
-      transformed.z += cos(uTime*1.1 + ip.z*0.11) * sh * ${(amount * 0.6).toFixed(3)};`);
+      float tw = 1.0 + uTrip * 3.5;
+      transformed.x += sin(uTime*1.4 + ip.x*0.13 + ip.z*0.07) * sh * ${amount.toFixed(3)} * tw;
+      transformed.z += cos(uTime*1.1 + ip.z*0.11) * sh * ${(amount * 0.6).toFixed(3)} * tw;
+      transformed.y += sh * uTrip * 0.07 * sin(uTime*2.1 + ip.x*0.21 + ip.z*0.17);`);
   };
   return material;
 }

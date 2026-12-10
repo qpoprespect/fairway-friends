@@ -37,10 +37,29 @@ const DrunkShader = {
       c += (texture2D(tDiffuse, uv + p * 0.7).rgb + texture2D(tDiffuse, uv - p * 0.7).rgb + texture2D(tDiffuse, uv + vec2(p.x, -p.y) * 0.7).rgb + texture2D(tDiffuse, uv + vec2(-p.x, p.y) * 0.7).rgb) * 0.0625;
       return c;
     }
+    vec2 mirrorUv(vec2 u) { return 1.0 - abs(1.0 - mod(u, 2.0)); } // (so the warped edges fold back into the picture instead of smearing)
+    vec3 hueRot(vec3 c, float a) { float cs = cos(a), sn = sin(a); const vec3 k = vec3(0.57735); return c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs); }
     void main() {
-      vec2 uv = vUv;
-      if (uTrip > 0.001) uv = clamp(uv + uTrip * 0.006 * vec2(sin(uv.y * 14.0 + uTime * 1.7), cos(uv.x * 11.0 + uTime * 1.3)), 0.0, 1.0); // the world breathes
+      vec2 uv = vUv, tq = vec2(0.0);
+      float tedge = 0.0;
+      if (uTrip > 0.001) {
+        // the middle of the screen stays calm (you can still see the hole); the edges swirl, breathe and fold into a kaleidoscope
+        float asp = uRes.x / uRes.y;
+        vec2 q = (vUv - 0.5) * vec2(asp, 1.0);
+        float r = length(q);
+        tedge = smoothstep(0.16, 0.85, r);
+        float sw = uTrip * tedge * (0.24 * sin(uTime * 0.5) + 0.1);
+        q = mat2(cos(sw), -sin(sw), sin(sw), cos(sw)) * q;
+        q *= 1.0 - uTrip * (0.02 + 0.018 * sin(uTime * 0.9)) * (0.4 + tedge);
+        float seg = 6.2831853 / 6.0, an = atan(q.y, q.x) + uTime * 0.04;
+        float fan = abs(mod(an, seg) - seg * 0.5) - seg * 0.25 - uTime * 0.04;
+        vec2 kq = length(q) * vec2(cos(fan), sin(fan));
+        q = mix(q, kq, smoothstep(0.45, 1.0, r) * uTrip * 0.42);
+        uv = mirrorUv(q / vec2(asp, 1.0) + 0.5 + uTrip * 0.006 * vec2(sin(vUv.y * 14.0 + uTime * 1.7), cos(vUv.x * 11.0 + uTime * 1.3))); // (+ the whole world breathes)
+        tq = (vUv - 0.5) * (0.004 + 0.015 * tedge) * uTrip * (1.0 + 0.5 * sin(uTime * 1.3)); // colour fringes grow toward the edges
+      }
       vec3 c = tap(uv);
+      if (uTrip > 0.001) { c.r = texture2D(tDiffuse, mirrorUv(uv + tq)).r; c.b = texture2D(tDiffuse, mirrorUv(uv - tq)).b; }
       if (uGhost > 0.001) c = mix(c, tap(clamp(uv - uGhostOff, 0.0, 1.0)), uGhost);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, uSat);
@@ -50,12 +69,15 @@ const DrunkShader = {
       float tk = uTint * (0.7 + 0.6 * dot(e, e) * 2.0);
       c = mix(c, c * vec3(1.08, 0.95, 0.55) + vec3(0.06, 0.04, 0.0), clamp(tk, 0.0, 1.0));
       if (uTrip > 0.001) {
-        // purple haze, with slow rainbow bands rolling across the screen
+        // purple haze (heavier toward the edges), slow rainbow bands rolling across, the colours breathing round the wheel and a pulsing violet glow
         vec3 purple = c * vec3(0.95, 0.6, 1.3) + vec3(0.1, 0.0, 0.16);
+        c = mix(c, purple, uTrip * (0.5 + 0.22 * tedge));
+        c = hueRot(c, uTrip * (0.42 * sin(uTime * 0.35) + 0.2 * sin(uTime * 0.93 + vUv.x * 2.0)));
         float w = uTime * 0.6 + (vUv.x + vUv.y) * 3.0;
         vec3 rainbow = 0.5 + 0.5 * cos(6.2831 * (vec3(0.0, 0.33, 0.67) + w * 0.25));
-        c = mix(c, purple, uTrip * 0.55);
         c = mix(c, c * (0.75 + 0.5 * rainbow), uTrip * 0.35);
+        c += vec3(0.3, 0.05, 0.42) * tedge * uTrip * (0.3 + 0.3 * sin(uTime * 0.8)); // (the glow breathes in and out)
+        c += max(c - 0.72, 0.0) * uTrip * 0.45; // (highlights bloom a little)
       }
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`,

@@ -14,6 +14,7 @@ import { Pickups } from './pickups.js';
 import { Bets } from './bets.js';
 import { Dares } from './dares.js';
 import { makeTextSprite, makeBallPin, radialTexture } from './world.js';
+import { TripWorld } from './trip.js';
 import { CATALOG, PLAYER_COLORS, scoreName, fmtToPar } from './cosmetics.js';
 import { gearOf, beerFx } from './shop.js';
 import { progress, badgeOf } from './progress.js';
@@ -1378,6 +1379,7 @@ export class Game {
     this._pump();
     if (!this.field || this.finished) return; // (the round just ended and the game was torn down)
     if (this.race) {
+      if (this.trip3d) this._tripWorld(dt); // (the drive home is never a trip: this just puts the colours back)
       this.race.update(dt);
       this.particles.update(dt);
       this._raceDrunkFx();
@@ -1432,6 +1434,7 @@ export class Game {
     if (this.party) {
       if (this.snap?.state !== 'party') { this.party.dispose(); this.party = null; } else this.party.update(dt);
     } else if (this.snap?.state === 'party' && this.snap.party && !this.party) this.party = new Party(this); // (refreshed mid-party)
+    this._tripWorld(dt);
     this.particles.update(dt);
     this.fireworks.update(dt);
     this._updateRipples(dt);
@@ -1768,6 +1771,14 @@ export class Game {
     }
     const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || (look.tint || 0) > 0.01 || (look.trip || 0) > 0.001 || ghost > 0.001;
     this.drunkFx = any ? { ...look, ghost, gx, gy } : null;
+  }
+
+  /** Magic mushrooms: the hallucinations out in the world (trip.js), made when the trip starts and put away when it ends. */
+  _tripWorld(dt) {
+    const b = this.beer, tr = !this.race && b && !b.dead && !b.died && b.trip;
+    if (!tr) { if (this.trip3d) { this.trip3d.dispose(); this.trip3d = null; } return; }
+    if (!this.trip3d && !tr.noWorld) { try { this.trip3d = new TripWorld(this); } catch (e) { console.warn('trip world off', e); tr.noWorld = true; return; } }
+    this.trip3d?.update(dt, Math.min(1, (performance.now() - tr.t0) / 4000));
   }
 
   _raceDrunkFx() {
@@ -2189,6 +2200,7 @@ export class Game {
     this.bets.dispose();
     this.dares?.dispose();
     this.beer.dispose();
+    this.trip3d?.dispose(); this.trip3d = null;
     this.race?.dispose();
     this.scene.remove(this.arc, this.track, this.landRing);
     this.particles.dispose();
