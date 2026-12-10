@@ -219,7 +219,7 @@ export class Room {
         this.broadcast({ t: 'emote', playerId: id, emote: String(msg.emote || '').slice(0, 16) });
         break;
       case 'act': { // beer button: drink / throw up / black out
-        if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'slip', 'slap'].includes(msg.act)) return;
+        if (!['drink', 'puke', 'dead', 'died', 'wake', 'rizz', 'tip', 'knock', 'zyn', 'shroom', 'slip', 'slap'].includes(msg.act)) return;
         const m = this.match;
         if (msg.act === 'slap') {
           // the cart girl slaps ONE person a round, and they're cut off for the rest of that hole

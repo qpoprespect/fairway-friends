@@ -674,3 +674,16 @@ input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--acc); }
 #loading .load-logo { text-align: center; max-width: 100%; }
 #loading .load-text { text-align: center; padding-left: 4px; } /* (letter-spacing adds a gap after the last letter) */
 #loading .load-text::after { margin-left: auto; margin-right: auto; }
+
+/* magic mushrooms: things that aren't really there drift across the screen */
+#trip-layer { position: fixed; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+.trip-thing { position: absolute; left: 0; font-size: var(--sz); opacity: 0; filter: hue-rotate(0deg) drop-shadow(0 0 12px #d38cff);
+  animation: trip-drift var(--dur) ease-in-out forwards, trip-hue 3s linear infinite; }
+@keyframes trip-drift {
+  0% { transform: translate(var(--x0), 0) rotate(0) scale(.6); opacity: 0; }
+  15% { opacity: .85; }
+  50% { transform: translate(calc((var(--x0) + var(--x1)) / 2), var(--dy)) rotate(calc(var(--spin) / 2)) scale(1.25); }
+  85% { opacity: .85; }
+  100% { transform: translate(var(--x1), 0) rotate(var(--spin)) scale(.7); opacity: 0; }
+}
+@keyframes trip-hue { to { filter: hue-rotate(360deg) drop-shadow(0 0 12px #d38cff); } }

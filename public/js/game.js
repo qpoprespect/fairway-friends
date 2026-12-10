@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { getField } from '/shared/field.js';
 import { simulateShot, CLUBS, CLUB_ORDER, FRAME_DT, SURFACES } from '/shared/physics.js';
+const TRIP_POWER = 1.15; // magic mushrooms: +15% distance while you're tripping
 import { COURSE_MAP } from '/shared/courses.js';
 import { mulligansFor } from '/shared/room.js';
 import { Character } from './character.js';
@@ -385,6 +386,7 @@ export class Game {
       if (e.code === 'KeyB' && !e.repeat) { this.beer.drink(); return; }
       if (e.code === 'KeyH' && !e.repeat) { this.beer.bong(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
+      if (e.code === 'KeyM' && !e.repeat) { this.beer.shroom(); return; }
       if (e.code === 'KeyP' && !e.repeat) { this.beer.pedialyte(); return; }
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }
@@ -1681,7 +1683,8 @@ export class Game {
   courage() {
     if (this.beer?.hungover()) return 0.88; // hungover: no Liquid Courage, just a weak, feeble swing
     const k = beerFx(this.gear()).courage, beers = this.snap?.beers?.[this.myId] || 0;
-    return 1 + 0.12 * Math.min(1, this.beerLevel() * k) + 0.004 * k * Math.max(0, beers - 5);
+    const trip = this.beer?.trip ? TRIP_POWER : 1; // magic mushrooms: you're one with the ball
+    return (1 + 0.12 * Math.min(1, this.beerLevel() * k) + 0.004 * k * Math.max(0, beers - 5)) * trip;
   }
   /** Someone's Pro Shop gear (beer, cart). Mine comes straight from my profile. */
   gear(pid = this.myId) {
@@ -1695,7 +1698,7 @@ export class Game {
     if (this.beer?.steady) return 0; // just gagged it all up at the ball: rock steady for this shot
     // by beer count (see beer.stage()): slight for the first 10, more by 20, and so on up to 1.8 at the blackout
     const wob = this.beer ? this.beer.stage().wobble : this.beerLevel(pid);
-    return (wob + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1); // hungover: shaky hands
+    return (wob + (this.beer?.hungover() ? 0.35 : 0)) * (this.beer?.zynFactor ?? 1) * (this.beer?.trip ? 0.5 : 1); // hungover: shaky hands; tripping: weirdly zen
   }
 
   beerLevel(pid = this.myId) {
@@ -1714,7 +1717,7 @@ export class Game {
     // Beer goggles: past 20 beers you see double now and then. Drawn on the GPU by the drunk pass (post.js) along
     // with the blur and colour; this just works out how strong it is and where the second image sits.
     const b = this.beer, now = performance.now();
-    const look = (!this.race && this._drunkLook) || { blur: 0, sat: 1, bright: 1, contrast: 1 }; // (the drive home: no blur)
+    const look = { ...((!this.race && this._drunkLook) || { blur: 0, sat: 1, bright: 1, contrast: 1 }) }; // (the drive home: no blur)
     let ghost = 0, gx = 0, gy = 0;
     const can = !!b && !b.dead && !b.died && b.goggled() && !this.race; // (never on the drive home: you need to see the road)
     if (!can) this._gog = null;
@@ -1751,7 +1754,19 @@ export class Game {
         gx = Math.sin(t * 1.4) * amp + amp * 0.6; gy = -Math.cos(t * 1.05) * amp * 0.3;
       }
     } else this._rgog = null;
-    const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || (look.tint || 0) > 0.01 || ghost > 0.001;
+    // magic mushrooms: colours go wild and the world breathes and drifts (the course only, never the drive home)
+    const tr = !this.race && b && !b.dead && !b.died && b.trip;
+    if (tr) {
+      const t = (now - tr.t0) / 1000, k = Math.min(1, t / 4); // it creeps up on you over a few seconds
+      look.sat = (look.sat ?? 1) + k * (0.9 + 0.5 * Math.sin(t * 0.7));
+      look.contrast = (look.contrast ?? 1) * (1 + k * 0.12 * Math.sin(t * 0.45));
+      look.bright = (look.bright ?? 1) * (1 + k * 0.06 * Math.sin(t * 1.3));
+      const amp = k * (0.006 + 0.004 * Math.sin(t * 0.3));
+      ghost = Math.max(ghost, k * (0.28 + 0.12 * Math.sin(t * 0.9)));
+      gx += Math.sin(t * 0.8) * amp; gy += Math.cos(t * 0.6) * amp;
+      look.trip = k;
+    }
+    const any = look.blur > 0.05 || look.sat < 0.999 || look.bright !== 1 || look.contrast !== 1 || (look.tint || 0) > 0.01 || (look.trip || 0) > 0.001 || ghost > 0.001;
     this.drunkFx = any ? { ...look, ghost, gx, gy } : null;
   }
 

@@ -10,6 +10,9 @@ import { progress } from './progress.js';
 const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
+const BONG_BEERS = 4; // a bong chugs this many (it used to be 5, with no limit: way too strong)
+const BONG_HIT = 1.3; // ...and they hit harder than sipping them one at a time
+const TRIP_THINGS = ['🐸', '🦄', '👁️', '🍄', '🐙', '🦋', '🌀', '🐌', '👽', '🧚', '🐉', '🌈', '🦩', '🐬', '🪼', '🌻', '🐢', '✨'];
 const GAG_COST = 5; // beers you lose when you gag it up for a steady shot
 const BLACKOUT_AT = 50; // the 51st beer is the coin flip
 const WASTED_AT = 20; // after this many a little tunnel vision starts...
@@ -69,7 +72,7 @@ export class Beer {
     return !!ch && (ch.chugging || ['puke', 'dead'].includes(ch.state));
   }
   _later(fn, ms) { const t = setTimeout(() => { if (!this.game.finished) fn(); }, ms); this._timers.push(t); }
-  dispose() { for (const t of this._timers) clearTimeout(t); this.flipping = false; $('coinflip')?.classList.remove('on'); this._closeRizz(); $('blackout')?.classList.remove('on'); try { sessionStorage.removeItem('ff.beer'); } catch {} }
+  dispose() { this._clearTrip(); for (const t of this._timers) clearTimeout(t); this.flipping = false; $('coinflip')?.classList.remove('on'); this._closeRizz(); $('blackout')?.classList.remove('on'); try { sessionStorage.removeItem('ff.beer'); } catch {} }
 
   // ---------------------------------------------------------------- my beer button
   /** H with a Beer Bong: five at once. */
@@ -77,13 +80,17 @@ export class Beer {
     const g = this.game;
     if (!owns(g.app.profile, 'bong')) { g.flash('🎺 No beer bong — get one in the Pro Shop', 'bad'); return; }
     if (this.stock < 2) { g.flash(this.stock ? 'Need at least 2 beers to bong — just press B' : 'Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
-    this.drink(Math.min(5, this.stock));
+    const hole = g.snap?.holeNum;
+    if (this.bongHole === hole) { g.flash('🎺 One bong per hole — use B', 'bad'); return; }
+    const before = this.stock;
+    this.drink(Math.min(BONG_BEERS, this.stock), false, false, true);
+    if (this.stock < before) this.bongHole = hole;
   }
 
   /** Lost a drinking game: one on the house (doesn't come out of your cooler). */
   penaltyDrink() { this.drink(1, true); }
 
-  drink(n = 1, free = false, dare = false) {
+  drink(n = 1, free = false, dare = false, bong = false) {
     const g = this.game;
     const ch = g.chars.get(this.myId);
     if (!ch || !g.snap || g.finished) return;
@@ -107,7 +114,7 @@ export class Beer {
       if (g.snap.beer && before < GIMME_BEERS && before + n >= GIMME_BEERS) this._later(() => g.bigText('🦯 GIMME STICK', 'great', `${GIMME_BEERS} beers deep: anything that stops within 10 ft of the cup is a tap-in (+1 stroke)`), 1800);
       if (g.snap.beer && before < GIMME_BIG_BEERS && before + n >= GIMME_BIG_BEERS) this._later(() => g.bigText('🦯 LONG GIMME STICK', 'great', `${GIMME_BIG_BEERS} beers deep: the stick now reaches 20 ft (+1 stroke)`), 1800);
     }
-    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n);
+    const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n * (bong ? BONG_HIT : 1));
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
     if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
@@ -287,6 +294,7 @@ export class Beer {
 
   /** The hole is over (no automatic puking any more - gag with X at your ball if you want to steady up). */
   holeOver() {
+    if (this.trip) { this._clearTrip(); this.game.flash('🍄 The trip wears off. The grass is just grass again', ''); }
     this.zynFactor = 1;
     this.steady = false;
     if (this.hangover > 0 && --this.hangover === 0) this.game.flash('😮‍💨 Your hangover finally wore off', 'good');
@@ -303,6 +311,42 @@ export class Beer {
     g.flash('🧃 Pedialyte — hangover cured!', 'good');
     this.hud();
   }
+
+  /** M: eat a magic mushroom. You trip for the rest of the hole (game.js goggles() draws it). */
+  shroom() {
+    const g = this.game, p = g.app.profile;
+    if (!g.snap || g.snap.state !== 'playing' || g.finished || this.dead || this.died) return;
+    if (this.trip) { g.flash("🍄 Already tripping... it's fine, everything's fine", ''); return; }
+    if (!consume(p, 'shroom')) { g.flash('🍄 No mushrooms — buy some in the Pro Shop', 'bad'); return; }
+    this.trip = { t0: performance.now() };
+    this._hallucinate();
+    g.showEmote(this.myId, '🍄');
+    g.net.send({ t: 'act', act: 'shroom' });
+    g.flash('🍄 Whoa... the grass is breathing. +15% distance and steady hands for the rest of the hole', 'good');
+    g.hl(35, `🍄 ${g.playerName(this.myId)} ate the mushrooms`, { frames: 8 });
+    this.hud();
+  }
+
+  /** While tripping: things float across the screen that aren't really there. */
+  _hallucinate() {
+    if (!this.trip || this.dead || this.died || this.game.finished || this.game.race) return;
+    const layer = $('trip-layer') || Object.assign(document.body.appendChild(document.createElement('div')), { id: 'trip-layer' });
+    const el = document.createElement('div');
+    el.className = 'trip-thing';
+    el.textContent = TRIP_THINGS[(Math.random() * TRIP_THINGS.length) | 0];
+    const fromLeft = Math.random() < 0.5, y = 8 + Math.random() * 70;
+    el.style.top = y + 'vh';
+    el.style.setProperty('--x0', fromLeft ? '-12vw' : '112vw');
+    el.style.setProperty('--x1', fromLeft ? '112vw' : '-12vw');
+    el.style.setProperty('--dy', (Math.random() * 30 - 15).toFixed(1) + 'vh');
+    el.style.setProperty('--sz', (2.5 + Math.random() * 5).toFixed(1) + 'rem');
+    el.style.setProperty('--dur', (5 + Math.random() * 5).toFixed(1) + 's');
+    el.style.setProperty('--spin', ((Math.random() < 0.5 ? -1 : 1) * (90 + Math.random() * 540)).toFixed(0) + 'deg');
+    layer.appendChild(el);
+    el.addEventListener('animationend', () => el.remove());
+    this._later(() => this._hallucinate(), 900 + Math.random() * 2200);
+  }
+  _clearTrip() { this.trip = null; $('trip-layer')?.remove(); }
 
   /** Z: pop a zyn (the strongest you've got). Steadies you for the rest of the hole. */
   zyn() {
@@ -326,6 +370,7 @@ export class Beer {
     switch (m.act) {
       case 'drink': this._shotgun(m.playerId, m.v); break;
       case 'puke': this._puke(m.playerId, false); break;
+      case 'shroom': g.showEmote(m.playerId, '🍄'); break;
       case 'dead': this.deadOf[m.playerId] = true; ch?.blackout(); g.hl(70, `💀 ${g.playerName(m.playerId)} blacked out`, { frames: 10, delay: 200 }); break;
       case 'died': this.deadOf[m.playerId] = 'forever'; ch?.blackout(); g.hl(85, `☠️ ${g.playerName(m.playerId)} drank themselves to death`, { frames: 10, delay: 200 }); g.flash(`☠️ ${g.playerName(m.playerId)} drank themselves to death`, 'bad'); break;
       case 'wake': if (this.deadOf[m.playerId] === 'forever') break; this.deadOf[m.playerId] = false; this.personal[m.playerId] = 0; if (ch && ch.state === 'dead') ch.setState('idle'); break;
@@ -415,7 +460,7 @@ export class Beer {
     const mull = mulligansFor(slammed);
     const perk = `${MULLIGAN_BEERS - (slammed % MULLIGAN_BEERS)} more = −1 stroke`;
     const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
-    const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left${owns(this.game.app.profile, 'bong') ? ' • H 🎺 bong 5' : ''}</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left${owns(this.game.app.profile, 'bong') ? ' • H 🎺 bong 4 (1/hole)' : ''}</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
     // zyn tin (made here so it needs no markup): how many you've got and whether one's in
@@ -426,6 +471,15 @@ export class Beer {
       const zt = !show ? '' : this.zynFactor < 1 ? '🟢 pouch in — steady' : n > 0 ? `🟢 Z pillow pouch ×${n}` : '';
       if (z._t !== zt) { z._t = zt; z.textContent = zt; }
       z.classList.toggle('hidden', !zt);
+    }
+    // mushroom chip
+    let sc = $('hud-shroom');
+    if (!sc && btn.parentElement) { sc = document.createElement('div'); sc.id = 'hud-shroom'; sc.className = 'hud-puke'; btn.parentElement.appendChild(sc); }
+    if (sc) {
+      const n = count(this.game.app.profile, 'shroom');
+      const st = !show ? '' : this.trip ? '🍄 tripping' : n > 0 ? `🍄 M mushrooms ×${n}` : '';
+      if (sc._t !== st) { sc._t = st; sc.textContent = st; }
+      sc.classList.toggle('hidden', !st);
     }
     // hangover chip
     let hc = $('hud-hang');

@@ -205,7 +205,7 @@ export class UI {
     const p = this.app.profile;
     $('shop-money').textContent = `$${p.money}`;
     this._renderProfileChip();
-    const sections = [['beer', '🍺 Beer', 'What your B button shotguns'], ['zyn', '🟢 Pillow Pouches', 'Press Z mid-round to pop one'], ['recovery', '🧃 Recovery', 'Press P mid-round to cure a hangover'], ['cart', '🛺 Golf Carts', 'Your ride between shots'], ['party', '🎉 Party Gear', 'Buy once, keep forever']];
+    const sections = [['beer', '🍺 Beer', 'What your B button shotguns'], ['zyn', '🟢 Pillow Pouches', 'Press Z mid-round to pop one'], ['recovery', '🧃 Recovery', 'Press P mid-round to cure a hangover'], ['trip', '🍄 Mushrooms', 'Press M mid-round to trip'],['cart', '🛺 Golf Carts', 'Your ride between shots'], ['party', '🎉 Party Gear', 'Buy once, keep forever']];
     $('shop-items').innerHTML = sections.map(([cat, title, sub]) => `<div class="shop-sec"><div class="shop-sec-head"><b>${title}</b><small>${sub}</small></div><div class="shop-grid">` +
       SHOP_ITEMS.filter((i) => i.cat === cat).map((it) => {
         const own = it.kind === 'equip' && owns(p, it.id), on = own && equipped(p, it.cat) === it.id;

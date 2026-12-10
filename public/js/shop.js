@@ -15,6 +15,8 @@ export const SHOP_ITEMS = [
   { id: 'beer-champ', cat: 'beer', kind: 'equip', name: 'Champagne', icon: '🍾', price: 2400, desc: 'Classy. Never makes you puke, and the cart girl gives you 15 instead of 10.' },
   // ---- recovery: press P during a round
   { id: 'pedialyte', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialyte (3)', icon: '🧃', price: 450, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
+  // ---- trip: press M during a round
+  { id: 'shroom', cat: 'trip', kind: 'consumable', qty: 3, name: 'Magic Mushrooms (3)', icon: '🍄', price: 900, desc: 'Press M mid-round: trip for the rest of the hole. +15% distance and steadier hands, but your screen goes purple and you start seeing things.' },
   // ---- zyns: press Z during a round to pop one
   { id: 'zyn', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Pillow Pouches Wintergreen (5)', icon: '🟢', price: 300, desc: 'Press Z mid-round: steady hands — drunk sway halved for the rest of the hole.' },
   { id: 'zyn-max', cat: 'zyn', kind: 'consumable', qty: 5, name: 'Pillow Pouches Cool Mint 15mg (5)', icon: '🧊', price: 750, desc: 'Press Z mid-round: dead calm — no drunk sway at all for the rest of the hole.' },
@@ -22,7 +24,7 @@ export const SHOP_ITEMS = [
   { id: 'cart-basic', cat: 'cart', kind: 'equip', name: 'Club Cart', icon: '🛺', price: 0, desc: 'Standard issue.' },
   { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 1500, desc: '+40% top speed and quicker off the line.' },
   // ---- party gear: buy once, use with its key
-  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 1650, desc: 'Press H mid-round: chug 5 beers in one go (uses 5 from your cooler). Mulligans come fast, so does the floor.' },
+  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 1650, desc: 'Press H mid-round: chug 4 beers in one go (uses 4 from your cooler). Once per hole, and it hits you harder than drinking them one by one.' },
   { id: 'cart-monster', cat: 'cart', kind: 'equip', name: 'Monster Cart', icon: '🛻', price: 3400, desc: '+20% speed, nobody can tip you over, and you tip others at lower speed.' },
 ];
 export const DEFAULT_GEAR = { beer: 'beer-basic', cart: 'cart-basic' };
