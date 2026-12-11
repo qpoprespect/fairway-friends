@@ -143,19 +143,21 @@ export class Beer {
     this.game.particles.emit(p, n, { speed, up: 1.2, colors: ['#ffffff', '#fff3c8', '#f2c14e', '#e8a33a'], life: 0.8, gravity: 7, drag: 1.2, spread: 0.4 });
   }
 
-  /** X at your ball (your turn): gag it up. You lose 5 beers' worth of drunk, and the next shot has zero sway. */
+  /** X at your ball (your turn): gag it up. You lose 5 beers' worth of drunk, and the next shot has zero sway. Once per hole. */
   gag() {
     const g = this.game, ch = g.chars.get(this.myId);
     if (!ch || this.dead || g.finished) return;
     if (!g.isMyTurn() || g._swinging()) { g.flash('🤢 Gag at your ball when it\'s your turn', ''); return; }
     if (this.steady) { g.flash('Already steady — hit it!', ''); return; }
     if (this.gagging() || this.busy()) return;
+    if (this.gagHole === g.snap?.holeNum) { g.flash('🤢 Nothing left to bring up — one gag per hole', 'bad'); return; }
     if ((this.personal[this.myId] || 0) <= 0 && this.wasted() <= 0) { g.flash("You're sober — nothing to bring up", ''); return; }
     if (this.fx().noPuke) { g.flash('🍾 Champagne stays down — you can\'t gag it up', ''); return; }
     this._puke(this.myId, false);
     g.net.send({ t: 'act', act: 'puke' });
     this.gagUntil = performance.now() + 3900;
     this.steady = true;
+    this.gagHole = g.snap?.holeNum; // once per hole
     // the price: 5 beers come back up (less drunk, less Liquid Courage)
     const w = this._weight().drunk;
     const lost = Math.min(GAG_COST, Math.ceil(this.units / w - 1e-9));
@@ -514,8 +516,8 @@ export class Beer {
     }
     const sb = g.snap?.balls?.[this.myId];
     const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
-    const can = !!(g.snap && g.snap.state === 'playing' && g.isMyTurn() && !this.dead && !this.died && sb && sb.strokes > 0 && !this.fx().noPuke && (drunk || this.steady) && !g._swinging());
-    const html = !can ? '' : this.steady ? '<kbd>✓</kbd><span><b>Steady</b> — no sway this shot. Swing!</span>' : this.gagging() ? '<span>🤮 Bringing it up…</span>' : '<kbd>X</kbd><span><b>Gag</b> — throw up 5 beers, next shot has zero sway</span>';
+    const can = !!(g.snap && g.snap.state === 'playing' && g.isMyTurn() && !this.dead && !this.died && sb && sb.strokes > 0 && !this.fx().noPuke && (drunk || this.steady) && !g._swinging() && (this.steady || this.gagging() || this.gagHole !== g.snap.holeNum));
+    const html = !can ? '' : this.steady ? '<kbd>✓</kbd><span><b>Steady</b> — no sway this shot. Swing!</span>' : this.gagging() ? '<span>🤮 Bringing it up…</span>' : '<kbd>X</kbd><span><b>Gag</b> — throw up 5 beers, next shot has zero sway (once a hole)</span>';
     if (html !== this._gagHtml) { this._gagHtml = html; el.innerHTML = html; el.classList.toggle('hidden', !html); el.classList.toggle('on', !!this.steady); }
   }
 
