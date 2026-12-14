@@ -7,6 +7,7 @@ import { cartFx } from './shop.js';
 import { buildCart, SEATS, SEAT_Y, WHEEL_POS, animateCart } from './cartmesh.js';
 import { Tracks } from './tracks.js';
 import { progress } from './progress.js';
+import { SLAP_LINES } from './beer.js';
 
 const $ = (id) => document.getElementById(id);
 const damp = (k, dt) => 1 - Math.exp(-k * dt);
@@ -449,8 +450,9 @@ export class Roam {
         g.app.audio.splash?.();
         g.shake = Math.max(g.shake || 0, sl.pid === this.myId ? 0.45 : 0.15);
         g.showEmote?.(sl.pid, '🖐️');
-        if (sl.pid === this.myId) g.bigText('SLAPPED 🖐️😵', 'bad', 'The cart girl is done with you — no more beers from her this hole');
-        else g.flash(`🖐️ The cart girl SLAPPED ${g.playerName(sl.pid)}! (she's still serving everyone else)`, '');
+        const say = SLAP_LINES[Math.floor(Math.random() * SLAP_LINES.length)];
+        if (sl.pid === this.myId) g.bigText('SLAPPED 🖐️😵', 'bad', `"${say}" — no more beers from her this hole`);
+        else g.flash(`🖐️ The cart girl SLAPPED ${g.playerName(sl.pid)}: "${say}"`, '');
       }
     } else if (t < END) { const k = (t - OUT - SLAP - 0.9) / BACK; p = { x: stand.x + (seat.x - stand.x) * k, z: stand.z + (seat.z - stand.z) * k }; yaw = Math.atan2(seat.x - stand.x, seat.z - stand.z); ch.setState('walk'); }
     else { gl.slap = null; ch.driving = true; ch.setState('sit'); return false; }

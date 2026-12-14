@@ -50,6 +50,7 @@ const PAGES = [
       [k('B'), 'Shotgun a beer. You carry 10 — the cart girl has more.'],
       [k('X'), 'At your ball: throw up 5 beers for one perfectly steady shot.'],
       [k('H') + ' ' + k('Z') + ' ' + k('P') + ' ' + k('M'), 'Beer bong (4 beers, 5 times a hole), Pillow Pouch (steady hands), Pedialyte (cures a hangover), Magic Mushrooms (trip for the hole). Buy them in the Pro Shop.'],
+      [k('L'), 'Fireball shot: counts as 10 beers in one go (Pro Shop). A Guardian Angel from the shop saves you once if the blackout coin lands on the skull.'],
       ['Too many', 'Past 20 you start seeing double. Past 50 it\'s a coin flip — black out, or die and sit the round out.'],
     ],
   },

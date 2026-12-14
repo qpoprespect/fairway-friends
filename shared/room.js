@@ -230,7 +230,8 @@ export class Room {
         }
         const out = { t: 'act', playerId: id, act: msg.act, v: Math.max(0, Math.min(1, +msg.v || 0)) };
         if (msg.act === 'drink' && m && m.noBeer?.[id] === m.holeNum && this.state === 'playing') return; // (dared: no beer this hole)
-        if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + Math.max(1, Math.min(5, msg.count | 0)); out.n = m.beers[id]; } // (a beer bong is 5)
+        if (msg.act === 'drink' && m) { m.beers[id] = (m.beers[id] || 0) + Math.max(1, Math.min(10, msg.count | 0)); out.n = m.beers[id]; } // (a beer bong is 4, a Fireball shot 10)
+        if (msg.act === 'puke' && msg.gag && m) { m.beers[id] = Math.max(0, (m.beers[id] || 0) - 5); out.n = m.beers[id]; } // gagging: 5 beers come off the board
         if (msg.act === 'slip') out.dir = +msg.dir || 0;
         if (msg.act === 'tip' || msg.act === 'knock') {
           // ramming: target is a cart id or a golfer id; dir is the push direction

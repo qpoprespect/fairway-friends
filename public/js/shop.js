@@ -15,6 +15,10 @@ export const SHOP_ITEMS = [
   { id: 'beer-champ', cat: 'beer', kind: 'equip', name: 'Champagne', icon: '🍾', price: 2400, desc: 'Classy. Never makes you puke, and the cart girl gives you 15 instead of 10.' },
   // ---- recovery: press P during a round
   { id: 'pedialyte', cat: 'recovery', kind: 'consumable', qty: 3, name: 'Pedialyte (3)', icon: '🧃', price: 450, desc: 'Press P mid-round: cures a hangover instantly. Does nothing if you\'re not hungover (it won\'t sober you up).' },
+  // ---- shots: press L during a round
+  { id: 'fireball', cat: 'shots', kind: 'consumable', qty: 3, name: 'Fireball Shots (3)', icon: '🔥', price: 700, desc: 'Press L mid-round: one shot counts as 10 beers. Instant Liquid Courage and Mulligan progress, and instant regret.' },
+  // ---- lifesaver: used up automatically
+  { id: 'angel', cat: 'life', kind: 'consumable', qty: 1, name: 'Guardian Angel', icon: '😇', price: 1200, desc: 'If the blackout coin lands on the skull, your angel flips it: you black out hungover instead of dying. Works once, then buy another.' },
   // ---- trip: press M during a round
   { id: 'shroom', cat: 'trip', kind: 'consumable', qty: 3, name: 'Magic Mushrooms (3)', icon: '🍄', price: 900, desc: 'Press M mid-round: trip for the rest of the hole. +15% distance and steadier hands, but your screen goes purple and you start seeing things.' },
   // ---- zyns: press Z during a round to pop one

@@ -244,7 +244,7 @@ export class Game {
       net.on('cart', (m) => this.roam.onCart(m)),
       net.on('act', (m) => {
         if (m.act === 'tip' || m.act === 'knock' || m.act === 'slip' || m.act === 'slap') { this.roam.onAct(m); return; }
-        if (m.act === 'drink' && this.snap && m.n) { (this.snap.beers ||= {})[m.playerId] = m.n; this._refreshHud(); }
+        if ((m.act === 'drink' || m.act === 'puke') && this.snap && m.n != null) { (this.snap.beers ||= {})[m.playerId] = m.n; this._refreshHud(); }
         this.beer.onAct(m);
       }),
       net.on('raceMove', (m) => this.race?.onMove(m)),
@@ -388,6 +388,7 @@ export class Game {
       if (e.code === 'KeyH' && !e.repeat) { this.beer.bong(); return; }
       if (e.code === 'KeyZ' && !e.repeat) { this.beer.zyn(); return; }
       if (e.code === 'KeyM' && !e.repeat) { this.beer.shroom(); return; }
+      if (e.code === 'KeyL' && !e.repeat) { this.beer.fireball(); return; }
       if (e.code === 'KeyP' && !e.repeat) { this.beer.pedialyte(); return; }
       if (e.code === 'KeyX' && !e.repeat) { this.beer.gag(); return; }
       if (e.code === 'KeyU' && !e.repeat) { this.unstuck(); return; }

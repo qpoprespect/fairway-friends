@@ -14,7 +14,8 @@ const BONG_BEERS = 4; // a bong chugs this many (it used to be 5, with no limit:
 const BONGS_PER_HOLE = 5; // bongs allowed per hole
 const BONG_HIT = 1.3; // ...and they hit harder than sipping them one at a time
 const TRIP_THINGS = ['🐸', '🦄', '👁️', '🍄', '🐙', '🦋', '🌀', '🐌', '👽', '🧚', '🐉', '🌈', '🦩', '🐬', '🪼', '🌻', '🐢', '✨'];
-const GAG_COST = 5; // beers you lose when you gag it up for a steady shot
+const GAG_COST = 5;
+const FIREBALL_BEERS = 10; // a Fireball shot counts as this many beers (and hits that hard) // beers you lose when you gag it up for a steady shot
 const BLACKOUT_AT = 50; // the 51st beer is the coin flip
 const WASTED_AT = 20; // after this many a little tunnel vision starts...
 const DOUBLE_AT = 30; // beer goggles (double vision) from here
@@ -32,9 +33,39 @@ const LINES = [
   ['Hey. Beer. Please. I\'m begging.', 0.35],
   ["I'd let you mark my ball any day.", 0.4],
   ['Nice cart. Wanna see my handicap?', 0.25],
+  ["Are you a sand trap? Because I keep ending up next to you.", 0.55],
+  ["You're like a fresh divot: I just want to put you back where you belong... in my cart.", 0.4],
+  ['Is it hot out here or is that just the beer cooler?', 0.5],
+  ['I lost my ball. Can I look for it in your eyes?', 0.6],
+  ["My doctor said I need more fluids. You're the cure.", 0.45],
+  ["I'm 3 over par but 10 out of 10 for you.", 0.65],
+  ['Fore! ...that was a warning, I\'m about to fall for you.', 0.6],
+  ["I'll give you my scorecard if you give me your number. (Please don't look at the scorecard.)", 0.55],
+  ["Do you have a map? I keep getting lost on the 9th hole of your heart.", 0.5],
+  ["I'm not saying I'm the best golfer here... but I'm definitely the drunkest.", 0.35],
+  ["Hey, I'm in the market for a caddie. Pay is beer. Benefits are me.", 0.3],
+  ["Roses are red, fairways are green, give me a beer, you sweet golf queen.", 0.55],
+  ["I'd drive the cart, but I've had like 14 of these. Wanna drive me home?", 0.3],
+  ["You must be a hole-in-one, because I've never seen one before either.", 0.45],
+  ["Can I buy you a drink? Actually can YOU buy ME a drink? It's literally your job.", 0.4],
+  ["*does finger guns* ...beer?", 0.25],
+  ["I'll trade you my putter for a beer. It's never made a putt anyway.", 0.5],
+  ["Quick question: are your beers as cold as my short game?", 0.45],
 ];
-const REPLIES_OK = ['Okay that was smooth 😏 Here, take a case.', 'Haha fine, you earned it 🍺', "You're lucky you're cute. Ten more.", 'Wow. Corny. Here you go 💖'];
-const REPLIES_NO = ['Ew. No. 💀', "I'm calling the marshal.", 'Did you just... no.', 'Try again when you can stand up straight.', 'Left on read 🙄'];
+const REPLIES_OK = ['Okay that was smooth 😏 Here, take a case.', 'Haha fine, you earned it 🍺', "You're lucky you're cute. Ten more.", 'Wow. Corny. Here you go 💖',
+  "That was so bad it was good. Take the beers and go.", "My manager says I can't say no to confidence like that 🍺", "Fine. But you're tipping me in the clubhouse.",
+  "I've heard worse. Not much worse, but worse. Here 🍻", "You get the beers. You do NOT get my number.", "Okay you made me laugh. Restocked 😂",
+  "Take them before I change my mind 🙄💖", "That one actually worked on me. Don't tell anyone."];
+const REPLIES_NO = ['Ew. No. 💀', "I'm calling the marshal.", 'Did you just... no.', 'Try again when you can stand up straight.', 'Left on read 🙄',
+  "I'd rather drive this cart into the pond.", "Sir, this is a golf course.", "My boyfriend is the groundskeeper. He has a very big mower.",
+  "That line has a higher handicap than you.", "You smell like a sand trap and bad decisions.", "Is that your pickup line or did you just hiccup?",
+  "Sorry, I only serve people who can see one of me.", "I'm going to pretend I didn't hear that for both our sakes.",
+  "Nope. And I'm telling the other cart girl.", "Hard pass. Like, double bogey hard.", "You've had enough. You've had everyone's enough.",
+  "Did your caddie write that? Fire him.", "Bold of you to talk to me with that swing.", "I've seen better rizz from a ball washer.",
+  "Even the geese on hole 7 have more game than you 🪿", "Ma'am/sir, please step away from the cart.", "Error 404: beer not found. Neither is your dignity."];
+const SLAP_LINES = ["THAT'S for the 'hole-in-one' line!", "Keep your hands on your clubs, buddy.", "I said NO MORE BEER.", "Fore-head!", "Mulligan THIS.",
+  "That's a two-stroke penalty for being gross.", "Consider yourself carded.", "You're cut off. Forever. Or at least this hole."];
+export { SLAP_LINES };
 
 const HANGOVER_HOLES = 2;
 const SICK_CHANCE = 0.1; // once a round, 1 in 10: out of nowhere you throw up and you're hungover
@@ -89,10 +120,13 @@ export class Beer {
     if (this.stock < before) { this.bongs++; this.hud(); }
   }
 
+  /** L: slam a Fireball shot. Counts as 10 beers (doesn't touch your cooler). */
+  fireball() { this.drink(FIREBALL_BEERS, false, false, false, true); }
+
   /** Lost a drinking game: one on the house (doesn't come out of your cooler). */
   penaltyDrink() { this.drink(1, true); }
 
-  drink(n = 1, free = false, dare = false, bong = false) {
+  drink(n = 1, free = false, dare = false, bong = false, shot = false) {
     const g = this.game;
     const ch = g.chars.get(this.myId);
     if (!ch || !g.snap || g.finished) return;
@@ -103,10 +137,11 @@ export class Beer {
       if (g.snap.roam && !g.roam?.teeDone()) { g.flash('No beers till everyone has teed off 🍺⛳', 'bad'); return; }
       if (g.isMyTurn() || g._swinging() || (g.playback && g.playback.pid === this.myId) || ch.state === 'address') { g.flash('Not mid-shot! 🍺', 'bad'); return; }
       if (this.busy()) return;
-      if (this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
+      if (!shot && this.stock <= 0) { g.flash('Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     }
-    n = free ? 1 : Math.max(1, Math.min(5, this.stock, n | 0));
-    if (!free) this.stock -= n;
+    if (shot && !consume(g.app.profile, 'fireball')) { g.flash('🔥 No Fireball — buy some in the Pro Shop', 'bad'); return; }
+    n = shot ? FIREBALL_BEERS : free ? 1 : Math.max(1, Math.min(5, this.stock, n | 0));
+    if (!free && !shot) this.stock -= n;
     this.total += n;
     progress.bump('beers', n);
     this.units += this._weight().drunk * n;
@@ -119,7 +154,8 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n * (bong ? BONG_HIT : 1));
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
-    if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
+    if (shot) { g.hl(45, `🔥 ${g.playerName(this.myId)} took a Fireball (${n} beers deep)`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.5); g.showEmote(this.myId, '🔥'); g.flash(`🔥 FIREBALL! That's ${n} beers in one shot`, 'good'); }
+    else if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
     // the only message while drinking: every 10th beer earns a mulligan (no per-beer chatter — too much on screen)
     const slammed = g.snap?.beers?.[this.myId] || 0;
     if (mulligansFor(slammed) > mulligansFor(slammed - n)) this._later(() => g.flash(`🍺 BEER MULLIGAN! −1 stroke off your total (${mulligansFor(slammed)} so far)`, 'good'), 2600);
@@ -145,28 +181,25 @@ export class Beer {
     this.game.particles.emit(p, n, { speed, up: 1.2, colors: ['#ffffff', '#fff3c8', '#f2c14e', '#e8a33a'], life: 0.8, gravity: 7, drag: 1.2, spread: 0.4 });
   }
 
-  /** X at your ball (your turn): gag it up. You lose 5 beers' worth of drunk, and the next shot has zero sway. Once per hole. */
+  /** X at your ball (your turn): gag it up. 5 beers come off the leaderboard, the next shot has zero sway, and you stay as drunk as you were. */
   gag() {
     const g = this.game, ch = g.chars.get(this.myId);
     if (!ch || this.dead || g.finished) return;
     if (!g.isMyTurn() || g._swinging()) { g.flash('🤢 Gag at your ball when it\'s your turn', ''); return; }
     if (this.steady) { g.flash('Already steady — hit it!', ''); return; }
     if (this.gagging() || this.busy()) return;
-    if (this.gagHole === g.snap?.holeNum) { g.flash('🤢 Nothing left to bring up — one gag per hole', 'bad'); return; }
-    if ((this.personal[this.myId] || 0) <= 0 && this.wasted() <= 0) { g.flash("You're sober — nothing to bring up", ''); return; }
+    const onBoard = g.snap?.beers?.[this.myId] || 0;
+    if (onBoard <= 0) { g.flash("You're sober — nothing to bring up", ''); return; }
     if (this.fx().noPuke) { g.flash('🍾 Champagne stays down — you can\'t gag it up', ''); return; }
     this._puke(this.myId, false);
-    g.net.send({ t: 'act', act: 'puke' });
+    g.net.send({ t: 'act', act: 'puke', gag: 1 });
     this.gagUntil = performance.now() + 3900;
     this.steady = true;
-    this.gagHole = g.snap?.holeNum; // once per hole
-    // the price: 5 beers come back up (less drunk, less Liquid Courage)
-    const w = this._weight().drunk;
-    const lost = Math.min(GAG_COST, Math.ceil(this.units / w - 1e-9));
-    this.units = Math.max(0, this.units - GAG_COST * w);
-    this.personal[this.myId] = Math.max(0, (this.personal[this.myId] || 0) - PER_BEER * this.fx().drowsy * w * GAG_COST);
+    // the price: 5 beers come off the leaderboard (and your Beer Mulligan progress). You're still just as drunk after the shot.
+    const lost = Math.min(GAG_COST, onBoard);
+    g.snap.beers[this.myId] = onBoard - lost; g._refreshHud();
     progress.unlock('gag');
-    g.flash(`🤮 Threw up ${lost} beer${lost === 1 ? '' : 's'} — steady hands for this shot`, 'good');
+    g.flash(`🤮 Threw up ${lost} beer${lost === 1 ? '' : 's'} (off the leaderboard) — steady hands for this shot, still drunk after`, 'good');
     this.hud();
   }
   gagging() { return performance.now() < (this.gagUntil || 0) || (!!this.gagUntil && this.game.chars.get(this.myId)?.state === 'puke'); }
@@ -190,7 +223,9 @@ export class Beer {
   _coinFlip() {
     const g = this.game;
     if (this.dead || this.died) { this.flipping = false; return; }
-    const die = Math.random() < 0.5;
+    let die = Math.random() < 0.5;
+    const saved = die && consume(g.app.profile, 'angel'); // a Guardian Angel from the Pro Shop: the skull turns into a hangover, once
+    if (saved) die = false;
     g.roam?.leaveCart();
     let el = $('coinflip');
     if (!el) {
@@ -199,6 +234,7 @@ export class Beer {
       document.body.appendChild(el);
     }
     const coin = el.querySelector('.cf-coin'), res = el.querySelector('.cf-res');
+    // (the skull lands first if your angel is about to save you)
     res.textContent = ''; res.className = 'cf-res';
     // lots of spins that slow down and land on the right face (skull = front, hangover = back)
     const turns = 9 + Math.floor(Math.random() * 3);
@@ -206,10 +242,11 @@ export class Beer {
     el.classList.add('on');
     void coin.offsetWidth;
     coin.style.transition = 'transform 4.2s cubic-bezier(0.12, 0.6, 0.18, 1)';
-    coin.style.transform = `rotateY(${turns * 360 + (die ? 0 : 180)}deg)`;
+    coin.style.transform = `rotateY(${turns * 360 + (die || saved ? 0 : 180)}deg)`;
+    if (saved) this._later(() => { coin.style.transition = 'transform 0.9s ease-in-out'; coin.style.transform = `rotateY(${turns * 360 + 180}deg)`; }, 3700); // the angel flips it over
     g.app.audio.click?.();
     this._later(() => {
-      res.textContent = die ? 'SKULL 💀 — you didn\'t make it' : 'HUNGOVER 🤕 — you\'ll live… barely';
+      res.textContent = saved ? 'SKULL 💀... 😇 your Guardian Angel flipped it! Hungover, but alive' : die ? 'SKULL 💀 — you didn\'t make it' : 'HUNGOVER 🤕 — you\'ll live… barely';
       res.classList.add(die ? 'bad' : 'meh');
       g.shake = Math.max(g.shake || 0, 0.4);
     }, 4300);
@@ -476,6 +513,15 @@ export class Beer {
       if (z._t !== zt) { z._t = zt; z.textContent = zt; }
       z.classList.toggle('hidden', !zt);
     }
+    // fireball chip
+    let fc = $('hud-fire');
+    if (!fc && btn.parentElement) { fc = document.createElement('div'); fc.id = 'hud-fire'; fc.className = 'hud-puke'; btn.parentElement.appendChild(fc); }
+    if (fc) {
+      const n = count(this.game.app.profile, 'fireball');
+      const ft = show && n > 0 && !this.dead && !this.died ? `🔥 L Fireball ×${n}` : '';
+      if (fc._t !== ft) { fc._t = ft; fc.textContent = ft; }
+      fc.classList.toggle('hidden', !ft);
+    }
     // mushroom chip
     let sc = $('hud-shroom');
     if (!sc && btn.parentElement) { sc = document.createElement('div'); sc.id = 'hud-shroom'; sc.className = 'hud-puke'; btn.parentElement.appendChild(sc); }
@@ -518,8 +564,8 @@ export class Beer {
     }
     const sb = g.snap?.balls?.[this.myId];
     const drunk = (this.personal[this.myId] || 0) > 0 || this.wasted() > 0;
-    const can = !!(g.snap && g.snap.state === 'playing' && g.isMyTurn() && !this.dead && !this.died && sb && sb.strokes > 0 && !this.fx().noPuke && (drunk || this.steady) && !g._swinging() && (this.steady || this.gagging() || this.gagHole !== g.snap.holeNum));
-    const html = !can ? '' : this.steady ? '<kbd>✓</kbd><span><b>Steady</b> — no sway this shot. Swing!</span>' : this.gagging() ? '<span>🤮 Bringing it up…</span>' : '<kbd>X</kbd><span><b>Gag</b> — throw up 5 beers, next shot has zero sway (once a hole)</span>';
+    const can = !!(g.snap && g.snap.state === 'playing' && g.isMyTurn() && !this.dead && !this.died && sb && sb.strokes > 0 && !this.fx().noPuke && ((g.snap.beers?.[this.myId] || 0) > 0 || this.steady) && !g._swinging());
+    const html = !can ? '' : this.steady ? '<kbd>✓</kbd><span><b>Steady</b> — no sway this shot. Swing!</span>' : this.gagging() ? '<span>🤮 Bringing it up…</span>' : '<kbd>X</kbd><span><b>Gag</b> — −5 beers off the board, next shot has zero sway</span>';
     if (html !== this._gagHtml) { this._gagHtml = html; el.innerHTML = html; el.classList.toggle('hidden', !html); el.classList.toggle('on', !!this.steady); }
   }
 
