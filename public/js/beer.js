@@ -11,6 +11,7 @@ const $ = (id) => document.getElementById(id);
 const STOCK = 10;
 const PER_BEER = 0.22;
 const BONG_BEERS = 4; // a bong chugs this many (it used to be 5, with no limit: way too strong)
+const BONGS_PER_HOLE = 5; // bongs allowed per hole
 const BONG_HIT = 1.3; // ...and they hit harder than sipping them one at a time
 const TRIP_THINGS = ['🐸', '🦄', '👁️', '🍄', '🐙', '🦋', '🌀', '🐌', '👽', '🧚', '🐉', '🌈', '🦩', '🐬', '🪼', '🌻', '🐢', '✨'];
 const GAG_COST = 5; // beers you lose when you gag it up for a steady shot
@@ -81,10 +82,11 @@ export class Beer {
     if (!owns(g.app.profile, 'bong')) { g.flash('🎺 No beer bong — get one in the Pro Shop', 'bad'); return; }
     if (this.stock < 2) { g.flash(this.stock ? 'Need at least 2 beers to bong — just press B' : 'Out of beer! Find the cart girl 🛺💖', 'bad'); return; }
     const hole = g.snap?.holeNum;
-    if (this.bongHole === hole) { g.flash('🎺 One bong per hole — use B', 'bad'); return; }
+    if (this.bongHole !== hole) { this.bongHole = hole; this.bongs = 0; }
+    if (this.bongs >= BONGS_PER_HOLE) { g.flash(`🎺 That's ${BONGS_PER_HOLE} bongs this hole — use B`, 'bad'); return; }
     const before = this.stock;
     this.drink(Math.min(BONG_BEERS, this.stock), false, false, true);
-    if (this.stock < before) this.bongHole = hole;
+    if (this.stock < before) { this.bongs++; this.hud(); }
   }
 
   /** Lost a drinking game: one on the house (doesn't come out of your cooler). */
@@ -462,7 +464,7 @@ export class Beer {
     const mull = mulligansFor(slammed);
     const perk = `${MULLIGAN_BEERS - (slammed % MULLIGAN_BEERS)} more = −1 stroke`;
     const teeing = !!(this.game.snap?.roam && !this.game.roam?.teeDone());
-    const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left${owns(this.game.app.profile, 'bong') ? ' • H 🎺 bong 4 (1/hole)' : ''}</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
+    const txt = this.died ? '☠️ Dead' : this.dead ? '💀 Blacked out' : teeing ? '🍺 Beers after tee-off<small>wait for everyone to tee off</small>' : this.stock > 0 ? `${this._beerIcon()} Shotgun ${this._beerName()} <b>B</b><small>${perk} • +distance</small><small>${this.stock} left${owns(this.game.app.profile, 'bong') ? ` • H 🎺 bong 4 (${BONGS_PER_HOLE - (this.bongHole === this.game.snap?.holeNum ? this.bongs || 0 : 0)} left this hole)` : ''}</small>` : '🍺 Out of beer<small>rizz the cart girl 💖</small>';
     if (txt !== this._txt) { this._txt = txt; btn.innerHTML = txt; }
     btn.classList.toggle('empty', this.stock <= 0 || this.dead || teeing);
     // zyn tin (made here so it needs no markup): how many you've got and whether one's in

@@ -24,7 +24,7 @@ export const SHOP_ITEMS = [
   { id: 'cart-basic', cat: 'cart', kind: 'equip', name: 'Club Cart', icon: '🛺', price: 0, desc: 'Standard issue.' },
   { id: 'cart-turbo', cat: 'cart', kind: 'equip', name: 'Turbo Cart', icon: '🏎️', price: 1500, desc: '+40% top speed and quicker off the line.' },
   // ---- party gear: buy once, use with its key
-  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 1650, desc: 'Press H mid-round: chug 4 beers in one go (uses 4 from your cooler). Once per hole, and it hits you harder than drinking them one by one.' },
+  { id: 'bong', cat: 'party', kind: 'tool', name: 'Beer Bong', icon: '🎺', price: 1650, desc: 'Press H mid-round: chug 4 beers in one go (uses 4 from your cooler). Up to 5 times per hole, and it hits you harder than drinking them one by one.' },
   { id: 'cart-monster', cat: 'cart', kind: 'equip', name: 'Monster Cart', icon: '🛻', price: 3400, desc: '+20% speed, nobody can tip you over, and you tip others at lower speed.' },
 ];
 export const DEFAULT_GEAR = { beer: 'beer-basic', cart: 'cart-basic' };
