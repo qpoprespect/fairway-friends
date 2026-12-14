@@ -1,6 +1,7 @@
 // The beer button: shotgun a beer whenever you like. You get drowsy, and once the hole is over you throw it all up,
 // you only carry 10 (rizz up the cart girl for more). Past 30 the world really starts to go (sway, tunnel
 // vision, muffled ears); put down more than 50 and it's a coin flip: black out, or die and sit the round out.
+import { shopArt } from './itemart.js';
 import * as THREE from 'three';
 import { mulligansFor, MULLIGAN_BEERS, GIMME_BEERS, GIMME_BIG_BEERS } from '/shared/room.js';
 import { gearOf, beerFx, count, consume, itemById, owns } from './shop.js';
@@ -154,7 +155,7 @@ export class Beer {
     const v = Math.min(1, (this.personal[this.myId] || 0) + PER_BEER * this.fx().drowsy * this._weight().drunk * n * (bong ? BONG_HIT : 1));
     this._shotgun(this.myId, v);
     g.net.send({ t: 'act', act: 'drink', v, count: n });
-    if (shot) { g.hl(45, `🔥 ${g.playerName(this.myId)} took a Fireball (${n} beers deep)`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.5); g.showEmote(this.myId, '🔥'); g.flash(`🔥 FIREBALL! That's ${n} beers in one shot`, 'good'); }
+    if (shot) { g.hl(45, `🔥 ${g.playerName(this.myId)} took a Fireball (${n} beers deep)`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.5); g.showEmote(this.myId, '🔥'); this._flame(this.myId); g.flash(`🔥 FIREBALL! That's ${n} beers in one shot`, 'good'); }
     else if (n > 1 && !dare) { g.hl(40, `🎺 ${g.playerName(this.myId)} bonged ${n} beers`, { frames: 10 }); g.shake = Math.max(g.shake || 0, 0.35); }
     // the only message while drinking: every 10th beer earns a mulligan (no per-beer chatter — too much on screen)
     const slammed = g.snap?.beers?.[this.myId] || 0;
@@ -174,6 +175,37 @@ export class Beer {
     this._later(() => this._spray(ch, 26, 2.2), 450);
     for (let i = 1; i < 6; i++) this._later(() => this._spray(ch, 5, 0.6), 600 + i * 260);
     this._later(() => { if (pid !== this.myId) g.showEmote(pid, '🍺'); }, 2500);
+  }
+
+  /** The Guardian Angel swoops in over the coin as it gets flipped off the skull. */
+  _angelFx(coin) {
+    if (!coin?.isConnected) return;
+    const r = coin.getBoundingClientRect(), size = Math.max(96, r.width * 1.5);
+    const el = document.createElement('div');
+    el.innerHTML = shopArt({ id: 'angel' }).replace('<svg', `<svg style="width:100%;height:100%;display:block;filter:drop-shadow(0 0 14px rgba(255,230,120,.95))"`);
+    el.style.cssText = `position:fixed;left:${r.left + r.width / 2 - size / 2}px;top:${r.top + r.height / 2 - size / 2 - r.height * 0.5}px;width:${size}px;height:${size}px;pointer-events:none;z-index:9999`;
+    document.body.appendChild(el);
+    const a = el.animate?.([{ opacity: 0, transform: 'translateY(30px) scale(.4)' }, { opacity: 1, transform: 'translateY(0) scale(1)', offset: 0.14 }, { opacity: 1, transform: 'translateY(-14px) scale(1.05)', offset: 0.8 }, { opacity: 0, transform: 'translateY(-60px) scale(1.1)' }], { duration: 2300, easing: 'ease-out' });
+    if (a) a.onfinish = () => el.remove(); else setTimeout(() => el.remove(), 2300);
+  }
+
+  /** A Fireball: a hot flash across the screen and flames breathed out of the mouth. */
+  _flame(pid) {
+    const g = this.game, ch = g.chars.get(pid);
+    if (pid === this.myId) {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:60;background:radial-gradient(ellipse at 50% 60%,rgba(255,190,70,0) 20%,rgba(255,110,20,.4) 62%,rgba(200,30,0,.78) 100%)';
+      document.body.appendChild(el);
+      const a = el.animate?.([{ opacity: 0 }, { opacity: 1, offset: 0.18 }, { opacity: 0.55, offset: 0.55 }, { opacity: 0 }], { duration: 1700, easing: 'ease-out' });
+      if (a) a.onfinish = () => el.remove(); else setTimeout(() => el.remove(), 1700);
+    }
+    if (!ch) return;
+    const burst = (n, speed, up) => this._later(() => {
+      const p = ch.mouthWorld();
+      g.particles.emit(p, n, { speed, up, colors: ['#fff3a0', '#ffd23f', '#ff9a2a', '#f2561a', '#c9300e'], life: 0.7, gravity: -2.5, drag: 1.4, spread: 0.35, shape: 'glow', size: 0.55 });
+    }, 0);
+    this._later(() => burst(22, 3.2, 0.6), 450);
+    for (let i = 1; i < 5; i++) this._later(() => burst(8, 1.6, 1.2), 600 + i * 240);
   }
 
   _spray(ch, n, speed) {
@@ -243,6 +275,7 @@ export class Beer {
     void coin.offsetWidth;
     coin.style.transition = 'transform 4.2s cubic-bezier(0.12, 0.6, 0.18, 1)';
     coin.style.transform = `rotateY(${turns * 360 + (die || saved ? 0 : 180)}deg)`;
+    if (saved) this._later(() => this._angelFx(coin), 3500);
     if (saved) this._later(() => { coin.style.transition = 'transform 0.9s ease-in-out'; coin.style.transform = `rotateY(${turns * 360 + 180}deg)`; }, 3700); // the angel flips it over
     g.app.audio.click?.();
     this._later(() => {
