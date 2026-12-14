@@ -190,6 +190,20 @@ function polish(model, pos, res) {
   return nrm;
 }
 
+/** Baked ambient occlusion from the distance field: how much of the space just above each vertex is taken up by other parts of the body
+ *  (armpits, between the legs, under the chin, around the ears). 1 = open, lower = tucked in. */
+function bakeAO(model, pos, nrm, strength = 0.65) {
+  const nv = pos.length / 3, ao = new Float32Array(nv), f = model.field;
+  const H = [0.012, 0.03, 0.06], W = [0.4, 0.35, 0.25];
+  for (let i = 0; i < nv; i++) {
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], nx = nrm[i * 3], ny = nrm[i * 3 + 1], nz = nrm[i * 3 + 2];
+    let occ = 0;
+    for (let k = 0; k < 3; k++) occ += W[k] * clamp((H[k] - f(x + nx * H[k], y + ny * H[k], z + nz * H[k])) / H[k], 0, 1);
+    ao[i] = 1 - strength * occ;
+  }
+  return ao;
+}
+
 // cylindrical UVs so shirt patterns wrap around the body
 function wrapUVs(pos, scale = 3.2) {
   const uv = new Float32Array((pos.length / 3) * 2);
@@ -322,13 +336,11 @@ function bodyPrims(t, J) {
     return Math.max(0.01 * shirt, 0.013 * pants) + 0.006 * belt;
   };
   // polo collar
-  add(prim(sdTorusY(0, 1.458, -0.01, f ? 0.06 : 0.068, 0.013, 1, 1.05), 'chest', 0, [-0.1, 1.42, -0.1, 0.1, 1.5, 0.1], { layer: 'collar' }));
-  // shoes
+  add(prim(sdTorusY(0, 1.45, -0.012, f ? 0.054 : 0.062, 0.017, 1, 1.05), 'chest', 0, [-0.1, 1.41, -0.1, 0.1, 1.5, 0.1], { layer: 'collar' }));
+  // ankle sock (the shoes themselves are separate, finer meshes: see buildShoe)
   both((s, n) => {
     const an = J['an' + n];
-    const shoe = sdRoundCone([an[0], 0.064, an[2] - 0.055], [an[0] + s * 0.012, 0.05, an[2] + 0.185], 0.062, 0.054); // chunky cartoon shoes
-    P.push(prim((x, y, z) => Math.max(shoe(x, y, z), -y), 'foot.' + n, 0, boxAround([[an[0], 0.06, an[2] - 0.12], [an[0], 0.06, an[2] + 0.24]], 0.08), { layer: 'shoes' }));
-    P.push(prim(sdRoundCone([an[0], 0.1, an[2]], [an[0], 0.06, an[2] - 0.01], 0.04, 0.045), 'foot.' + n, 0.02, boxAround([[an[0], 0.08, an[2]]], 0.07), { layer: 'shoes' }));
+    P.push(prim(sdRoundCone([an[0], 0.1, an[2]], [an[0], 0.064, an[2] - 0.01], 0.04, 0.043), 'foot.' + n, 0.02, boxAround([[an[0], 0.08, an[2]]], 0.07), { layer: 'shoes' }));
   });
   return { prims: P, cloth, inflate };
 }
@@ -350,7 +362,7 @@ function headPrims(t) {
   }
   add(C([-0.04, 0.124, 0.077], [0.04, 0.124, 0.077], 0.011, 0.011, 'head', 0.022)); // brow ridge
   for (const s of [1, -1]) add(tag(C([s * 0.016, 0.132, 0.093], [s * 0.05, 0.13, 0.084], f ? 0.0058 : 0.0078, f ? 0.004 : 0.0062, 'head', 0.003), 'hair')); // eyebrows (bold, cartoon)
-  add(C([0, 0.118, 0.092], [0, 0.07, 0.116], 0.009, f ? 0.016 : 0.019, 'head', 0.012)); // nose (a bit of a schnoz)
+  add(C([0, 0.118, 0.091], [0, 0.074, 0.108], 0.0075, f ? 0.0115 : 0.0135, 'head', 0.01)); // nose
   add(tag(E([0, 0.049, 0.091], [0.023, 0.008, 0.011], 'head', 0.008), 'lips')); // upper lip
   add(tag(E([0, 0.036, 0.089], [0.02, 0.009, 0.011], 'head', 0.008), 'lips')); // lower lip
   add(E([0, 0.008, 0.072], [0.02, 0.017, 0.017], 'head', 0.022)); // chin
@@ -483,6 +495,11 @@ function buildBody(t, J, res, boneIndex) {
   }
   g.setAttribute('uv', wrapUVs(pos));
   g.setAttribute('shirtW', new THREE.BufferAttribute(shirtW, 1));
+  const collarW = new Float32Array(nv), pantsW = new Float32Array(nv);
+  for (let i = 0; i < nv; i++) { pantsW[i] = cw[i * 4 + 1]; collarW[i] = model.layerAt(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) === 'collar' ? 1 : 0; }
+  g.setAttribute('collarW', new THREE.BufferAttribute(collarW, 1));
+  g.setAttribute('pantsW', new THREE.BufferAttribute(pantsW, 1));
+  g.setAttribute('ao', new THREE.BufferAttribute(bakeAO(model, pos, g.attributes.normal.array, 0.6), 1));
   const { si, sw } = skinWeights(model, pos, boneIndex);
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
@@ -501,6 +518,7 @@ function buildHead(t, res) {
   const lipP = byTag('lips'), hairP = byTag('hair');
   const col = new Float32Array(nv * 3);
   const c = new THREE.Color();
+  const ao = bakeAO(model, pos, g.attributes.normal.array, 0.7);
   const near = (list, x, y, z) => { let d = 1; for (const p of list) d = Math.min(d, p.d(x, y, z)); return d; };
   for (let i = 0; i < nv; i++) {
     const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
@@ -518,6 +536,45 @@ function buildHead(t, res) {
   return g;
 }
 
+/** One golf shoe (the left one, in the ankle bone's local space): a thin wider sole, a heel cup, a long low vamp with a toe cap, a tongue
+ *  and a padded collar. Colours are painted per vertex: white upper, brown saddle across the middle, white laces, dark sole. */
+function buildShoe(J, res) {
+  const an = J.anL, x0 = an[0], z0 = an[2];
+  const ell2 = (cx, cz, rx, rz) => (x, z) => { const px = (x - cx) / rx, pz = (z - cz) / rz, k = Math.hypot(px, pz); return (k - 1) * Math.min(rx, rz) * 0.9; };
+  const fore = ell2(x0 + 0.008, z0 + 0.1, 0.0485, 0.11), back = ell2(x0, z0 - 0.025, 0.041, 0.07);
+  const sole = (x, y, z) => smax(smin(fore(x, z), back(x, z), 0.045), Math.abs(y - 0.0135) - 0.0135, 0.004);
+  const vamp = sdEllipsoid(x0 + 0.008, 0.048, z0 + 0.092, 0.0465, 0.033, 0.11);
+  const cup = sdEllipsoid(x0, 0.062, z0 - 0.03, 0.041, 0.04, 0.054);
+  const collar = sdRoundCone([x0, 0.072, z0 - 0.012], [x0, 0.094, z0 - 0.014], 0.047, 0.041);
+  const tongue = sdRoundCone([x0 + 0.004, 0.066, z0 + 0.075], [x0, 0.098, z0 + 0.006], 0.022, 0.02);
+  const upper = (x, y, z) => smin(smin(smin(vamp(x, y, z), cup(x, y, z), 0.035), collar(x, y, z), 0.02), tongue(x, y, z), 0.015);
+  const d = (x, y, z) => Math.max(smin(sole(x, y, z), upper(x, y, z), 0.006), -y);
+  const model = makeModel([prim(d, 'foot.L', 0, [x0 - 0.075, -0.01, z0 - 0.11, x0 + 0.075, 0.12, z0 + 0.255], { layer: 'shoe' })]);
+  const g = meshModel(model, [x0 - 0.075, -0.01, z0 - 0.11, x0 + 0.075, 0.12, z0 + 0.255], res);
+  const pos = g.attributes.position.array, nv = pos.length / 3;
+  const white = new THREE.Color('#f3efe4'), brown = new THREE.Color('#6b3f22'), sole_ = new THREE.Color('#2a221d'), welt = new THREE.Color('#d9d2c2'), c = new THREE.Color();
+  const col = new Float32Array(nv * 3);
+  for (let i = 0; i < nv; i++) {
+    const x = pos[i * 3] - x0, y = pos[i * 3 + 1], z = pos[i * 3 + 2] - z0;
+    if (y < 0.018) c.copy(sole_);
+    else if (y < 0.026) c.copy(welt); // the pale welt stitched round the top of the sole
+    else {
+      c.copy(white);
+      // brown saddle band across the mid-foot, white laces down the middle of the instep
+      const band = ss(-0.012, -0.004, z) * ss(0.075, 0.067, z);
+      c.lerp(brown, band);
+      if (y > 0.058 && Math.abs(x) < 0.013 && z > -0.04 && z < 0.1) c.lerp(white, 0.9 * ss(0.013, 0.008, Math.abs(x)));
+    }
+    // darken toward the ground and in the crease under the collar so it doesn't look moulded in one piece
+    c.multiplyScalar(0.78 + 0.22 * ss(0.0, 0.05, y));
+    col.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.translate(-x0, -an[1], -z0);
+  g.computeBoundingSphere();
+  return g;
+}
+
 function buildHair(t, res) {
   const prims = hairPrims(t);
   if (!prims.length) return null;
@@ -527,11 +584,12 @@ function buildHair(t, res) {
   const nv = pos.length / 3;
   const hair = new THREE.Color(t.hairColor), band = new THREE.Color('#202226');
   const col = new Float32Array(nv * 3);
+  const ao = bakeAO(model, pos, g.attributes.normal.array, 0.55);
   for (let i = 0; i < nv; i++) {
     const L = model.layerAt(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]);
     const c = L === 'band' ? band : hair;
     // subtle streaks so hair isn't a flat colour
-    const k = 1 + Math.sin(pos[i * 3] * 380 + pos[i * 3 + 2] * 210) * 0.06;
+    const k = (1 + Math.sin(pos[i * 3] * 380 + pos[i * 3 + 2] * 210) * 0.06) * ao[i];
     col.set([c.r * k, c.g * k, c.b * k], i * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -551,6 +609,7 @@ export function getHumanParts(typeId, quality = 'high') {
     body: buildBody(t, J, R.body, boneIndex),
     head: buildHead(t, R.head),
     hair: buildHair(t, R.head * 1.15),
+    shoe: buildShoe(J, R.hand),
     hand: meshModel(makeModel(handPrims()), [-0.05, -0.13, -0.035, 0.065, 0.05, 0.075], R.hand),
   };
   cache.set(key, parts);

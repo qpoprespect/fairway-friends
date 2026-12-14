@@ -167,18 +167,63 @@ function patternTexture(pattern, color) {
 }
 
 
-// Body material: vertex colours for skin/trousers/belt/shoes, shirt pattern only where shirtW is set.
-function bodyMaterial(map) {
+// Body material: vertex colours for skin/trousers/belt/shoes, the shirt (pattern, crisp neckline and hems, placket and buttons) drawn per pixel
+// from the bind-pose position so its edges don't follow the triangles, and baked ambient occlusion on top.
+function bodyMaterial(map, J) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, map, roughness: 0.7, metalness: 0, envMap: metalEnv(), envMapIntensity: 0.25, emissive: '#0f141b' });
+  const arm = (n) => { const sh = J['sh' + n], el = J['el' + n], wr = J['wr' + n]; const u = new THREE.Vector3(wr[0] - sh[0], wr[1] - sh[1], wr[2] - sh[2]); const len = u.length(); u.divideScalar(len); return { sh: new THREE.Vector3(...sh), u, len, up: Math.hypot(el[0] - sh[0], el[1] - sh[1], el[2] - sh[2]) }; };
+  const A = [arm('L'), arm('R')];
+  const U = { uSh0: { value: A[0].sh }, uSh1: { value: A[1].sh }, uU0: { value: A[0].u }, uU1: { value: A[1].u }, uLen: { value: new THREE.Vector4(A[0].len, A[0].up, A[1].len, A[1].up) } };
   m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float shirtW;\nvarying float vShirtW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShirtW = shirtW;');
+      .replace('#include <common>', '#include <common>\nattribute float shirtW; attribute float collarW; attribute float pantsW; attribute float ao;\nvarying float vShirtW; varying float vCollar; varying float vPants; varying float vAo; varying vec3 vBind;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShirtW = shirtW; vCollar = collarW; vPants = pantsW; vAo = ao; vBind = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vShirtW;')
-      .replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec3 shirtTex = texture2D( map, vMapUv ).rgb;\n  float shirtSharp = smoothstep( 0.35, 0.65, vShirtW );\n#endif')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n#ifdef USE_MAP\n  diffuseColor.rgb = mix( diffuseColor.rgb, shirtTex, shirtSharp );\n#endif');
+      .replace('#include <common>', `#include <common>
+varying float vShirtW; varying float vCollar; varying float vPants; varying float vAo; varying vec3 vBind;
+uniform vec3 uSh0, uSh1, uU0, uU1; uniform vec4 uLen;
+float ssx( float e0, float e1, float x ) { float t = clamp( ( x - e0 ) / ( e1 - e0 ), 0.0, 1.0 ); return t * t * ( 3.0 - 2.0 * t ); }
+// (mask, hem): where the shirt is, computed from the body's landmarks exactly like the geometry's own cloth map (human.js), but per pixel
+vec2 shirtInfo( vec3 p ) {
+  float armness = 0.0, sleeve = 0.0, hem = 0.0;
+  for ( int i = 0; i < 2; i++ ) {
+    vec3 sh = i == 0 ? uSh0 : uSh1, u = i == 0 ? uU0 : uU1; float len = i == 0 ? uLen.x : uLen.z, up = i == 0 ? uLen.y : uLen.w;
+    vec3 d = p - sh; float tt = dot( d, u ); float tc = clamp( tt, 0.0, len );
+    float dist = length( d - u * tc );
+    float w = ssx( -0.012, 0.03, tt ) * ssx( 0.11, 0.075, dist );
+    armness = max( armness, w );
+    sleeve = max( sleeve, w * ssx( up * 0.56, up * 0.5, tt ) );
+    hem = max( hem, w * clamp( 1.0 - abs( tt - up * 0.505 ) / 0.011, 0.0, 1.0 ) );
+  }
+  // a polo's neckline: a round neck with a short V opening down the front
+  float vopen = 0.05 * ssx( 0.03, 0.0, abs( p.x ) ) * ssx( 0.0, 0.035, p.z );
+  float neck = ssx( 1.425 - vopen, 1.448 - vopen, p.y ) * ssx( 0.072, 0.06, length( vec2( p.x, p.z + 0.012 - max( 0.0, p.z ) * 0.6 ) ) );
+  float torso = ( 1.0 - armness ) * ssx( 0.965, 0.98, p.y ) * ( 1.0 - neck ) * ssx( 1.62, 1.58, p.y );
+  hem = max( hem, ( 1.0 - armness ) * ssx( 0.962, 0.968, p.y ) * ssx( 0.985, 0.975, p.y ) );
+  return vec2( max( torso, sleeve ), hem );
+}`)
+      .replace('#include <map_fragment>', '#ifdef USE_MAP\n  vec3 shirtTex = texture2D( map, vMapUv ).rgb;\n#endif')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef USE_MAP
+  vec2 si = shirtInfo( vBind );
+  float aa = max( fwidth( si.x ) * 0.8, 0.015 );
+  float shirtSharp = max( smoothstep( 0.5 - aa, 0.5 + aa, si.x ), vCollar );
+  vec3 shirtC = shirtTex;
+  // placket down the front: a pale strip between two thin seams, with buttons
+  float front = ssx( 0.025, 0.07, vBind.z );
+  float pk = front * ssx( 1.275, 1.29, vBind.y ) * ssx( 1.41, 1.39, vBind.y );
+  float ax = abs( vBind.x );
+  shirtC *= 1.0 - 0.16 * pk * ( ssx( 0.0125, 0.0105, ax ) - ssx( 0.0105, 0.0085, ax ) ) - 0.05 * pk * ssx( 0.0105, 0.0085, ax ) * 0.0;
+  float btn = 0.0;
+  for ( int k = 0; k < 2; k++ ) { float by = 1.352 - float( k ) * 0.034; btn = max( btn, front * ssx( 0.0052, 0.0036, length( vec2( vBind.x, vBind.y - by ) ) ) ); }
+  shirtC = mix( shirtC, shirtC * 0.45 + vec3( 0.04 ), btn * 0.85 );
+  shirtC *= 1.0 - 0.18 * si.y; // sleeve cuffs and the bottom hem: a darker stitched line
+  diffuseColor.rgb = mix( diffuseColor.rgb, shirtC, shirtSharp );
+#endif
+  diffuseColor.rgb *= vAo;`);
   };
+  m.customProgramCacheKey = () => 'bodyshirt2';
   return m;
 }
 
@@ -209,11 +254,40 @@ function buildHat(id, color) {
   const dark = toon(new THREE.Color(color).multiplyScalar(0.6));
   switch (id) {
     case 'cap': {
-      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.182, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), m);
-      crown.position.y = 0.02;
-      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.015, 16, 1, false, -Math.PI / 2, Math.PI), m);
-      brim.scale.set(1, 1, 1.25); brim.position.set(0, 0.03, 0.12);
-      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), dark); btn.position.y = 0.2;
+      // a six-panel baseball cap: a slightly squared dome with seams, eyelets and a button, and a curved, drooping brim
+      const base = new THREE.Color(color), n = 40, rings = 12, pos = [], col = [], idx = [];
+      const seam = new THREE.Color(color).multiplyScalar(0.55);
+      for (let j = 0; j <= rings; j++) {
+        const v = (j / rings) * (Math.PI / 2), y = Math.sin(v) * 0.205 + 0.02, r = Math.cos(v) * 0.188 * (1 + 0.04 * Math.sin(v * 2));
+        for (let i = 0; i <= n; i++) {
+          const a = (i / n) * Math.PI * 2, x = Math.sin(a) * r, z = Math.cos(a) * r * (a < Math.PI * 0.5 || a > Math.PI * 1.5 ? 1.02 : 0.98);
+          pos.push(x, y, z);
+          const per = ((i / n) * 6) % 1, d = Math.min(per, 1 - per); // distance to the nearest of six seams
+          const k = Math.exp(-Math.pow(d / 0.022, 2)) * (0.15 + 0.85 * Math.min(1, Math.cos(v) * 1.6));
+          const c = base.clone().lerp(seam, k);
+          col.push(c.r, c.g, c.b);
+        }
+      }
+      for (let j = 0; j < rings; j++) for (let i = 0; i < n; i++) { const a0 = j * (n + 1) + i, b0 = a0 + n + 1; idx.push(a0, a0 + 1, b0, a0 + 1, b0 + 1, b0); }
+      const dome = new THREE.BufferGeometry();
+      dome.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dome.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); dome.setIndex(idx); dome.computeVertexNormals();
+      { const nm = dome.attributes.normal; for (let j = 0; j <= rings; j++) { const a0 = j * (n + 1), a1 = a0 + n; const x = (nm.getX(a0) + nm.getX(a1)) / 2, y = (nm.getY(a0) + nm.getY(a1)) / 2, z = (nm.getZ(a0) + nm.getZ(a1)) / 2; nm.setXYZ(a0, x, y, z); nm.setXYZ(a1, x, y, z); } }
+      const crown = new THREE.Mesh(dome, toon('#ffffff', { vertexColors: true, roughness: 0.85 }));
+      // brim: a plate that curves down at the sides and tip
+      const bp = [], bi = [], bc = [], arcs = 18, steps = 5;
+      for (let j = 0; j <= steps; j++) {
+        const t = j / steps;
+        for (let i = 0; i <= arcs; i++) {
+          const a = (i / arcs - 0.5) * 1.75, R = 0.178 + t * 0.1;
+          bp.push(Math.sin(a) * R * (1 - 0.1 * t), 0.05 - t * t * 0.03 - Math.abs(a) * Math.abs(a) * 0.006, Math.cos(a) * R + t * 0.02);
+          const e = (j === steps || i === 0 || i === arcs) ? 0.82 : 1; const c = base.clone().multiplyScalar(e); bc.push(c.r, c.g, c.b);
+        }
+      }
+      for (let j = 0; j < steps; j++) for (let i = 0; i < arcs; i++) { const a0 = j * (arcs + 1) + i, b0 = a0 + arcs + 1; bi.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1); }
+      const bg = new THREE.BufferGeometry();
+      bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('color', new THREE.Float32BufferAttribute(bc, 3)); bg.setIndex(bi); bg.computeVertexNormals();
+      const brim = new THREE.Mesh(bg, toon('#ffffff', { vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
+      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), dark); btn.position.y = 0.222;
       g.add(crown, brim, btn);
       break;
     }
@@ -520,11 +594,12 @@ export class Character {
 
     // materials
     const M = (this.mats = {
-      body: bodyMaterial(patternTexture(c.pattern || 'solid', c.shirt || '#3a7bff')),
+      body: bodyMaterial(patternTexture(c.pattern || 'solid', c.shirt || '#3a7bff'), parts.joints),
       skin: toon(t.skin),
       head: toon('#ffffff', { vertexColors: true }),
       hair: toon('#ffffff', { vertexColors: true }),
       glove: toon('#f6f5ef'),
+      shoe: toon('#ffffff', { vertexColors: true, roughness: 0.5 }),
       eye: new THREE.MeshBasicMaterial({ map: eyeTexture(t.eyes) }),
     });
     // per-golfer colours on top of the shared body shape: skin, trousers, belt, shoes (shirt comes from the pattern map)
@@ -542,7 +617,7 @@ export class Character {
     const tmpC = new THREE.Color(), shoeC = new THREE.Color();
     for (let i = 0; i < nv; i++) {
       const y = P[i * 3 + 1], z = P[i * 3 + 2];
-      shoeC.copy(y < 0.024 ? cSole : z > -0.03 && z < 0.075 && y > 0.03 ? cSaddle : cShoe);
+      shoeC.copy(y < 0.03 ? cSole : z > -0.03 && z < 0.075 && y > 0.036 ? cSaddle : cShoe);
       tmpC.copy(cSkin).lerp(cPants, cw[i * 4 + 1]).lerp(cBelt, cw[i * 4 + 2]).lerp(shoeC, cw[i * 4 + 3]); // (the shirt itself is mixed in per pixel by the shader, with a crisp edge, instead of being blended toward white per vertex: that made pale fuzzy halos at hems and the neckline)
       col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
     }
@@ -591,6 +666,12 @@ export class Character {
       h.scale.set(side === 'R' ? -HAND_K : HAND_K, HAND_K, HAND_K);
       this.bones['hand.' + side].add(h);
       this.hands[side] = h;
+    }
+    // golf shoes ride on the foot bones (the right one is the left one mirrored)
+    for (const side of ['L', 'R']) {
+      const sh = inked(new THREE.Mesh(parts.shoe, M.shoe), 0.0025);
+      if (side === 'R') sh.scale.x = -1;
+      this.bones['foot.' + side].add(sh);
     }
     this.beer = beerBottle();
     this.beer.position.copy(GRIP_LOCAL); // in the fist
