@@ -1,6 +1,7 @@
 // Menu screens, lobby, customization, settings, pause & results UI.
 import { COURSES, COURSE_MAP } from '/shared/courses.js';
 import { itemArt, portrait, shopArt } from './itemart.js';
+import { exportSave, importSave } from './save.js';
 import { BODY_TYPES } from './human.js';
 import { CATALOG, SHIRT_COLORS, PANTS_COLORS, HAT_COLORS, PLAYER_COLORS, isUnlocked, saveProfile, saveSettings, xpForLevel, fmtToPar, WEIGHTS, weightOf, randomName } from './cosmetics.js';
 import { escapeHtml, renderScorecard } from './game.js';
@@ -359,6 +360,7 @@ export class UI {
     const sync = () => { go.disabled = !clean(input.value); };
     input.oninput = sync;
     $('gate-dice').onclick = () => { input.value = randomName(); sync(); input.focus(); };
+    $('gate-load').onclick = () => this.openImport();
     $('gate-form').onsubmit = (e) => {
       e.preventDefault();
       const n = clean(input.value);
@@ -604,8 +606,28 @@ export class UI {
       const n = $('set-name').value.replace(/[<>&"'`]/g, '').trim().slice(0, 16);
       if (n) { this.app.profile.name = n; saveProfile(this.app.profile); this.app.onProfileChanged(); this._renderProfileChip(); }
     };
+    $('set-export').onclick = async () => {
+      let code;
+      try { code = await exportSave(); } catch { this.toast("Couldn't make a save code", 'error'); return; }
+      this.modal('Your save code', `<p>Copy this whole code and keep it somewhere safe (notes app, a message to yourself). On the new link, go to <b>Settings → Load a save code</b> and paste it.</p><textarea id="save-code-out" class="save-code" readonly rows="5">${code}</textarea>`,
+        [['Copy', () => { navigator.clipboard?.writeText(code).then(() => this.toast('Save code copied 📋', 'ok'), () => this.toast('Select the code and copy it yourself', 'error')); }, 'primary'], ['Close', null, 'ghost']]);
+      setTimeout(() => { const t = $('save-code-out'); t?.focus(); t?.select(); }, 50);
+    };
+    $('set-import').onclick = () => this.openImport();
     $('set-reset').onclick = () => this.modal('Reset progress?', '<p>This resets your level, XP, stats, money and everything you bought in the Pro Shop. This cannot be undone.</p>', [['Reset', () => { localStorage.removeItem('fairwayFriends.profile.v1'); location.reload(); }, 'danger'], ['Cancel', null, 'ghost']]);
     this.show('scr-settings');
+  }
+
+  /** Paste a save code from another link / computer: replaces this browser's progress, then reloads. */
+  openImport() {
+    this.modal('Load a save code', '<p>Paste the code you copied from the old link (<b>Settings → Copy my save code</b> there). <b>This replaces the progress on this one.</b></p><textarea id="save-code-in" class="save-code" rows="5" placeholder="BB1-..."></textarea>',
+      [['Load', async () => {
+        const r = await importSave($('save-code-in')?.value);
+        if (!r.ok) { this.toast(r.msg, 'error'); return; }
+        this.toast(`Welcome back, ${r.name}! (level ${r.level})`, 'ok');
+        setTimeout(() => location.reload(), 900);
+      }, 'primary'], ['Cancel', null, 'ghost']]);
+    setTimeout(() => $('save-code-in')?.focus(), 50);
   }
 
   // ---------------------------------------------------------------- pause

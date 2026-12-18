@@ -85,6 +85,8 @@ Choose one of these options:
 
 **Fun Golf:** there's no automatic beer between holes; you only get drunk from the beers you slam with B.
 
+**📤 Moving your progress (save codes):** your level, XP, money, Pro Shop items, achievements and season book are kept in your browser, and a browser keeps a separate box for every web address. So if the game moves to a new link, or you play on another computer, you'd start fresh. To take your progress with you: on the old link go to **Settings → Copy my save code** and keep the code somewhere (a note, a message to yourself); on the new link press **Played before on another link? Load my save code** on the welcome screen (or **Settings → Load a save code**) and paste it. The code is just a copy of your save, so keep it private: anyone with it gets your progress.
+
 ## Controls
 
 | Action | Input |
